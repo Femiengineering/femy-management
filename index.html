@@ -3578,6 +3578,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     document.body.appendChild(el);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.classList.contains('show')) closeFilePreview(); });
     window.addEventListener('hashchange', () => closeFilePreview());
+    // A click anywhere outside the panel closes it (except on a file that opens a preview, which replaces it,
+    // and on windows and messages opened from the panel: a new mail, a dialog, a toast).
+    document.addEventListener('pointerdown', (e) => {
+      if (!el.classList.contains('show') || el.contains(e.target)) return;
+      if (e.target.closest && e.target.closest('[data-file],[data-fpv],[data-fi],.mr-file,.mb-file,.mb-cw,.mb-dlg,.mb-menu,.modal,.modal-bg,.toast')) return;
+      closeFilePreview();
+    }, true);
     return el;
   }
   function closeFilePreview() {
@@ -3667,6 +3674,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <button type="button" class="btn primary" data-fpdown title="הורדת הקובץ למחשב">⬇ הורדה</button>
         <button type="button" class="btn" data-fptab title="פתיחת הקובץ בלשונית חדשה" disabled>↗ לשונית חדשה</button>
         ${IS_MOBILE || !pdf ? '' : '<button type="button" class="btn" data-fpprint title="הדפסת הקובץ" disabled>🖨 הדפסה</button>'}
+        <button type="button" class="btn" data-fpmail title="שליחת הקובץ במייל חדש, כקובץ מצורף">✉ שלח במייל</button>
+        <button type="button" class="btn" data-fpwa title="שליחת הקובץ בוואטסאפ">🟢 שלח ב-WhatsApp</button>
       </div>
       ${f.size ? `<div class="fpv-meta">${esc(fmtSize(Number(f.size)))}</div>` : ''}
       <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>`;
@@ -3677,6 +3686,22 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const read = G.gmail.attachment(m.id, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
     $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
+    // By mail: a new message with the file attached. By WhatsApp: the share sheet with the file itself where the
+    // browser can share files (phones); otherwise the file is downloaded and WhatsApp opens, to attach it there.
+    $('[data-fpmail]', el).addEventListener('click', () => mbCompose({ subject: f.name, fwdFiles: [{ name: f.name, size: f.size, src: { mid: m.id, f } }] }));
+    $('[data-fpwa]', el).addEventListener('click', async () => {
+      let b; try { b = await read; } catch (x) { toast('הקובץ לא נטען: ' + gErr(x)); return; }
+      if (navigator.share && navigator.canShare && IS_MOBILE) {
+        const file = new File([b], f.name, { type: b.type || 'application/octet-stream' });
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file] }); } catch (e) { if (!e || e.name !== 'AbortError') toast('השיתוף נכשל: ' + ((e && e.message) || '')); }
+          return;
+        }
+      }
+      downloadBlob(f.name, b);
+      window.open('https://wa.me/?text=' + encodeURIComponent(f.name), '_blank', 'noopener');
+      toast('הקובץ הורד למחשב. בוואטסאפ בחרו איש קשר וגררו אליו את הקובץ מההורדות (או 📎 > מסמך)');
+    });
     const pb = $('[data-fpprint]', el);
     if (pb) pb.addEventListener('click', () => {
       const fr = $('iframe', body);
