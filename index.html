@@ -122,7 +122,32 @@ td .progress { min-width: 80px; }
 .top-logo-link { display: flex; flex-shrink: 0; padding-inline-end: 18px; border-inline-end: 1px solid var(--border); }
 .top-logo { height: 120px; width: auto; display: block; }
 .menu-btn { display: none; background: none; border: 0; font-size: 22px; cursor: pointer; padding: 4px 8px; }
-.content { padding: 24px 28px 48px; max-width: 1400px; width: 100%; }
+.content { padding: 24px 28px 48px; max-width: 2400px; width: 100%; box-sizing: border-box; margin-inline: auto; }
+/* דף הבית: יומן, משימות ופרוטוקולים - במסך רחב שלושה טורים זה לצד זה */
+.dash-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: start; }
+.dash-cols > * { min-width: 0; }
+.dash-cols .dash-cal { grid-column: 1 / -1; }
+@media (min-width: 1500px) {
+  .dash-cols.has-cal { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); }
+  .dash-cols.has-cal .dash-cal { grid-column: auto; }
+}
+/* מסך מחשב רחב: ריווח וטיפוגרפיה מעט גדולים יותר */
+@media (min-width: 1600px) {
+  .content { padding: 28px 40px 56px; }
+  .topbar { padding-inline: 40px; }
+  .kpis { gap: 18px; margin-bottom: 24px; }
+  .kpi { padding: 20px 24px; }
+  .kpi .label { font-size: 14px; }
+  .kpi .value { font-size: 34px; }
+  .kpi .sub { font-size: 14px; }
+  .card-pad { padding: 22px 26px; }
+  .card h2 { font-size: 18px; }
+  .grid-2, .dash-cols { gap: 24px; margin-bottom: 24px; }
+  .list li { padding: 11px 0; }
+  .list .title { font-size: 15.5px; }
+  .dstat { gap: 16px; }
+  .proj-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; }
+}
 
 /* Buttons */
 .btn {
@@ -791,7 +816,8 @@ label.ptk-photo { margin: 0; }
 
 /* Responsive */
 @media (max-width: 1000px) {
-  .grid-2 { grid-template-columns: 1fr; }
+  .grid-2, .dash-cols { grid-template-columns: 1fr; }
+  .dash-cols .dash-cal { grid-column: auto; }
 }
 @media (max-width: 800px) {
   .sidebar {
@@ -1699,10 +1725,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         ${openG ? `<div class="dstat-open">${openG.list.length ? `<div class="proj-grid">${openG.list.map(projCard).join('')}</div>` : '<div class="empty">אין פרויקטים בקבוצה הזו</div>'}</div>` : ''}
       </div>
 
-      ${GOOGLE && G.valid() ? `<div class="card card-pad" style="margin-bottom:18px">
+      <div class="dash-cols ${GOOGLE && G.valid() ? 'has-cal' : ''}">
+      ${GOOGLE && G.valid() ? `<div class="card card-pad dash-cal">
         <div class="card-head"><h2>היומן שלי היום ומחר</h2><a href="#google">ליומן המלא</a></div>
         <div id="dashCal"><div class="hint">טוען...</div></div></div>` : ''}
-      <div class="grid-2">
         <div class="card card-pad">
           <div class="card-head"><h2>משימות קרובות</h2><a href="#tasks">לכל המשימות</a></div>
           ${upcoming.length ? `<ul class="list">${upcoming.map((t) => {
