@@ -355,8 +355,8 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cpanel-inner { min-height: 0; overflow: hidden; }
 .cpanel-box { background: var(--surface); border: 1px solid var(--primary); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 /* The client's parent row ("<client> כללי"): above its projects, opens the client's statuses and reports. */
-.cgen { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--primary); border-radius: 10px; background: var(--primary-soft); color: var(--text); text-decoration: none; font-size: 13px; }
-.cgen:hover { background: #d5e3f7; }
+.cgen { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #e2e5e9; border-radius: 10px; background: #f3f4f6; color: var(--text); text-decoration: none; font-size: 13px; }
+.cgen:hover { background: #eaecef; border-color: #c9ced5; }
 .cgen-name { font-weight: 700; font-size: 14.5px; color: var(--primary); display: inline-flex; align-items: center; gap: 6px; }
 .cgen-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; color: #475569; }
 .cgen-sum span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -373,6 +373,9 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cl-logo { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
 .cl-logo img { max-width: 40px; max-height: 40px; object-fit: contain; }
 .cl-av { width: 34px; height: 34px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.cl-status { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-self: flex-start; }
+.cl-status .pill { font-size: 13.5px; padding: 5px 12px; }
+.cl-status .pill b { font-size: 16px; margin-inline-end: 2px; }
 .cl-table tr[data-pid] { cursor: pointer; }
 .cl-table tr[data-pid]:hover td { background: var(--primary-soft); }
 .cl-table td:first-child { min-width: 150px; }
@@ -2835,7 +2838,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <a href="#projects" class="back-link">→ כל הפרויקטים</a>
       <div class="card proj-bar">
         <span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>
-        <div class="pb-main"><h2>${esc(clientGenName(name))}</h2><div class="pb-meta"><span>${d.projects.length} פרויקטים</span><span class="cgen-sum">${clientStatusSum(d.projects)}</span>${budget ? `<span>💵 ${fmtMoney(budget)}</span>` : ''}</div></div>
+        <div class="pb-main"><h2>${esc(clientGenName(name))}</h2><div class="pb-meta"><span>${d.projects.length} פרויקטים</span>${budget ? `<span>💵 ${fmtMoney(budget)}</span>` : ''}</div></div>
+        <div class="cl-status" title="סטטוס הפרויקטים של הלקוח">${STATUS_ORDER.map((s) => { const n = d.projects.filter((p) => p.status === s).length; const st = byId(PROJECT_STATUS, s);
+          return n ? `<span class="pill ${st.color}"><b>${n}</b> ${esc(st.label)}</span>` : ''; }).join('')}</div>
         <div class="acts">${cf ? `${clientFolderLink(name, 'btn sm', '📁 תיקיית הלקוח ב-Drive')}<a class="btn sm" href="#" data-clpath ${TITLE_LP}>📋 נתיב</a>` : ''}<button type="button" class="btn sm" data-clfolder title="קישור לתיקייה הכללית של הלקוח ב-Drive">${cf ? '✏️' : '📁 קישור לתיקיית הלקוח'}</button></div>
       </div>
       <div class="kpis">
