@@ -923,7 +923,8 @@ label.ptk-photo { margin: 0; }
 .g-file.fp-on { background: var(--primary-soft); border-radius: 6px; }
 .fpv { position: fixed; top: 0; bottom: 0; left: 0; width: min(560px, 40vw); background: var(--surface); box-shadow: 4px 0 24px rgba(0,0,0,.18); z-index: 55; display: flex; flex-direction: column; transform: translateX(-105%); transition: transform .18s ease; }
 .fpv.show { transform: none; }
-@media (max-width: 900px) { .fpv { width: 100%; } }
+.fpv.fpv-half { width: 50vw; } /* a mail attachment: half the screen */
+@media (max-width: 900px) { .fpv, .fpv.fpv-half { width: 100%; } }
 .fpv-head { display: flex; gap: 8px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 .fpv-head img { width: 18px; height: 18px; flex-shrink: 0; }
 .fpv-title { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
@@ -3465,6 +3466,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
   function openFilePreview(f, parts, row) {
     const el = filePreviewEl();
+    el.classList.remove('fpv-half');
     if (fpv.row) fpv.row.classList.remove('fp-on');
     if (fpv.url) URL.revokeObjectURL(fpv.url);
     Object.assign(fpv, { f, parts: Promise.resolve(parts || null), hasParts: !!parts, url: '', blob: null, row: row || null, el });
@@ -3525,6 +3527,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       return;
     }
     const el = filePreviewEl();
+    el.classList.add('fpv-half');
     if (fpv.row) fpv.row.classList.remove('fp-on');
     if (fpv.url) URL.revokeObjectURL(fpv.url);
     Object.assign(fpv, { f, parts: Promise.resolve(null), hasParts: false, url: '', blob: null, row: row || null, el });
