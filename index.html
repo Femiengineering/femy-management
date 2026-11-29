@@ -3687,20 +3687,20 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
     $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
     // By mail: a new message with the file attached. By WhatsApp: the share sheet with the file itself where the
-    // browser can share files (phones); otherwise the file is downloaded and WhatsApp opens, to attach it there.
+    // browser can share files (phones, and Chrome/Edge on Windows, where WhatsApp is in the computer's share window);
+    // otherwise WhatsApp opens with the file's name. Nothing is saved on the computer.
     $('[data-fpmail]', el).addEventListener('click', () => mbCompose({ subject: f.name, fwdFiles: [{ name: f.name, size: f.size, src: { mid: m.id, f } }] }));
     $('[data-fpwa]', el).addEventListener('click', async () => {
       let b; try { b = await read; } catch (x) { toast('הקובץ לא נטען: ' + gErr(x)); return; }
-      if (navigator.share && navigator.canShare && IS_MOBILE) {
+      if (navigator.share && navigator.canShare) {
         const file = new File([b], f.name, { type: b.type || 'application/octet-stream' });
         if (navigator.canShare({ files: [file] })) {
           try { await navigator.share({ files: [file] }); } catch (e) { if (!e || e.name !== 'AbortError') toast('השיתוף נכשל: ' + ((e && e.message) || '')); }
           return;
         }
       }
-      downloadBlob(f.name, b);
       window.open('https://wa.me/?text=' + encodeURIComponent(f.name), '_blank', 'noopener');
-      toast('הקובץ הורד למחשב. בוואטסאפ בחרו איש קשר וגררו אליו את הקובץ מההורדות (או 📎 > מסמך)');
+      toast('הדפדפן הזה לא יכול לשתף קבצים ישירות: וואטסאפ נפתח עם שם הקובץ');
     });
     const pb = $('[data-fpprint]', el);
     if (pb) pb.addEventListener('click', () => {
