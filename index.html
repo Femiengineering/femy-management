@@ -364,6 +364,9 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cl-logo { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
 .cl-logo img { max-width: 40px; max-height: 40px; object-fit: contain; }
 .cl-av { width: 34px; height: 34px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.cl-status { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-self: flex-start; }
+.cl-status .pill { font-size: 13.5px; padding: 5px 12px; }
+.cl-status .pill b { font-size: 16px; margin-inline-end: 2px; }
 .cl-table tr[data-pid] { cursor: pointer; }
 .cl-table tr[data-pid]:hover td { background: var(--primary-soft); }
 .cl-table td:first-child { min-width: 150px; }
@@ -2771,7 +2774,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <a href="#projects" class="back-link">→ כל הפרויקטים</a>
       <div class="card proj-bar">
         <span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>
-        <div class="pb-main"><h2>${esc(clientGenName(name))}</h2><div class="pb-meta"><span>${d.projects.length} פרויקטים</span><span class="cgen-sum">${clientStatusSum(d.projects)}</span>${budget ? `<span>💵 ${fmtMoney(budget)}</span>` : ''}</div></div>
+        <div class="pb-main"><h2>${esc(clientGenName(name))}</h2><div class="pb-meta"><span>${d.projects.length} פרויקטים</span>${budget ? `<span>💵 ${fmtMoney(budget)}</span>` : ''}</div></div>
+        <div class="cl-status" title="סטטוס הפרויקטים של הלקוח">${STATUS_ORDER.map((s) => { const n = d.projects.filter((p) => p.status === s).length; const st = byId(PROJECT_STATUS, s);
+          return n ? `<span class="pill ${st.color}"><b>${n}</b> ${esc(st.label)}</span>` : ''; }).join('')}</div>
       </div>
       <div class="kpis">
         <div class="card kpi"><div class="label">פרויקטים פעילים</div><div class="value">${d.running.length}</div><div class="sub">${d.projects.filter((p) => p.status === 'active').length} בביצוע · ${d.projects.filter((p) => p.status === 'planning').length} בתכנון · ${d.projects.length} בסך הכול</div></div>
