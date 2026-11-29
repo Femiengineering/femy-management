@@ -326,7 +326,34 @@
     const bin = atob(p.body.data.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    try { return new TextDecoder(cs === 'iso-8859-8-i' ? 'iso-8859-8' : cs).decode(bytes); } catch (e) { return new TextDecoder('utf-8').decode(bytes); }
+    return textOf(bytes, cs);
+  }
+  // Text that was already garbled before it was sent (UTF-8 read as windows-1255 on the way, e.g. ׳©׳œ׳•׳):
+  // turned back into windows-1255 bytes and read again as UTF-8. Left as is when it isn't that.
+  let w1255 = null;
+  function unmangle(t) {
+    if (!/(?:\u05f3[\u0080-\u05ea\u2000-\u20ff]){3}/.test(t)) return t;
+    if (!w1255) {
+      w1255 = new Map();
+      const dec = new TextDecoder('windows-1255');
+      for (let b = 0x80; b < 0x100; b++) { const c = dec.decode(new Uint8Array([b])); if (c !== '\ufffd') w1255.set(c, b); }
+    }
+    const out = [];
+    for (const ch of t) {
+      const c = ch.codePointAt(0);
+      if (c < 0x80) out.push(c); else if (w1255.has(ch)) out.push(w1255.get(ch)); else return t;
+    }
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(out)); } catch (e) { return t; }
+  }
+  // Bytes to text. Many mails say windows-1255 / iso-8859-8 while the text is really UTF-8, which then shows
+  // as gibberish (׳©׳œ׳•׳). Bytes that read cleanly as UTF-8 are UTF-8 (Hebrew in an old charset never does),
+  // so that is tried first; only otherwise is the declared charset used.
+  function textOf(bytes, cs) {
+    try { return unmangle(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch (e) { /* not UTF-8 */ }
+    cs = String(cs || '').toLowerCase();
+    if (cs === 'iso-8859-8-i' || cs === 'iso-8859-8-e') cs = 'iso-8859-8';
+    if (!cs || cs === 'utf-8' || cs === 'utf8' || cs === 'us-ascii') cs = 'windows-1255';
+    try { return new TextDecoder(cs).decode(bytes); } catch (e) { return new TextDecoder('utf-8').decode(bytes); }
   }
   // A whole conversation, for reading on the site: every mail in it, oldest first.
   async function conversation(threadId) {
@@ -365,10 +392,9 @@
   // The newest thread with a mail the user sent that matches a Gmail search, or null.
   const findSent = (query) => findThread('in:sent ' + query);
   const hdr = (m, name) => ((m && m.payload && m.payload.headers) || []).reduce((v, x) => (!v && x.name.toLowerCase() === name.toLowerCase() ? x.value : v), '');
-  const unb64 = (d) => { const bin = atob(d.replace(/-/g, '+').replace(/_/g, '/')); try { return decodeURIComponent(escape(bin)); } catch (e) { return bin; } };
   function partText(p, type) {
     if (!p) return '';
-    if (p.mimeType === type && p.body && p.body.data) return unb64(p.body.data);
+    if (p.mimeType === type && p.body && p.body.data) return partDecode(p);
     for (const c of p.parts || []) { const t = partText(c, type); if (t) return t; }
     return '';
   }
