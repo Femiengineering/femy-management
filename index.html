@@ -1168,7 +1168,7 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-fdl .ms { font-size: 18px; }
 .mb-file:hover .mb-fdl { display: flex; }
 @media (hover: none) { .mb-fdl { display: flex; } }
-.mb-replyhost { padding: 16px 0 8px; padding-inline-start: 72px; }
+.mb-replyhost { padding: 8px 0 16px; padding-inline-start: 72px; border-bottom: 1px solid #f1f3f4; margin-bottom: 4px; }
 .mb-rbtns { display: flex; gap: 12px; flex-wrap: wrap; }
 .mb-pill { height: 36px; padding: 0 16px; padding-inline: 12px 16px; border: 1px solid #747775; border-radius: 18px; background: #fff; color: #444746; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .mb-pill:hover { background: #f1f3f4; color: #1f1f1f; }
@@ -6976,7 +6976,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <div class="mr-body"></div>
           ${m.files.length ? `<div class="mr-files">${m.files.map((f, j) => `<button class="mr-file" data-file="${j}" title="${mailCanPreview(f) ? 'תצוגה מקדימה' : 'הורדה'}">📎 <span>${esc(f.name)}</span> <small>${esc(fileSize(f.size))}</small></button>`).join('')}</div>` : ''}
           <div class="mr-actions"><button class="btn sm" data-reply>↩ תשובה</button><button class="btn sm" data-replyall>↩ תשובה לכולם</button><button class="btn sm" data-fwd>↪ העברה</button></div>
-        </div>`).join('')}</div>`;
+        </div>`).reverse().join('')}</div>`;
       $('[data-mback]', area).addEventListener('click', back);
       $('[data-mtask]', area).addEventListener('click', () => openTaskForm(null, { title: last.subject, notes: 'ממייל של ' + last.from + ':\n' + last.snippet + '\n' + G.gmail.link({ threadId }) }));
       const ga = $('[data-gmodauth]', area);
@@ -8023,7 +8023,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return `<div class="mb-rh"><button class="mb-ic sm mb-imp ${imp ? 'on' : ''}" data-rimp title="${imp ? 'חשוב' : 'לא חשוב'}">${ms('label_important', (imp ? 'fill ' : '') + 'flip')}</button>
         <h2 class="mb-rsubj" dir="auto">${esc(msgs[0].subject || '(ללא נושא)')}</h2>${chips.join('')}<span class="mb-sp"></span>
         <button class="mb-ic" data-print title="הדפסת הכל">${ms('print')}</button><a class="mb-ic" href="${esc(G.gmail.link({ threadId: msgs[0].threadId }))}" target="_blank" rel="noopener" title="פתיחה ב-Gmail">${ms('open_in_new')}</a></div>
-      <div class="mb-msgs">${msgs.map((m, i) => {
+      <div class="mb-replyhost" id="mbReplyHost"><div class="mb-rbtns">
+        <button class="mb-pill" data-rall="reply">${ms('reply', 'flip')}השבה</button>
+        ${msgs.length && mailAddrs([msgs[n - 1].to, msgs[n - 1].cc].join(',')).length > 1 ? `<button class="mb-pill" data-rall="replyall">${ms('reply_all', 'flip')}השבה לכולם</button>` : ''}
+        <button class="mb-pill" data-rall="fwd">${ms('forward', 'flip')}העברה</button></div></div>
+      <div class="mb-msgs">${msgs.map((m, i) => { // newest first: built oldest first (indexes stay), shown reversed
         if (fold && i > 0 && i < n - 2) return i === 1 ? `<div class="mb-fold" data-unfold><span class="mb-foldn">${n - 3}</span></div>` : '';
         const mine = mailAddr(m.from).toLowerCase() === me;
         const open = lastOpen(i);
@@ -8045,11 +8049,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <div class="mb-mbody"></div>
             ${m.files.length ? `<div class="mb-files"><div class="mb-fh">${m.files.length === 1 ? 'קובץ מצורף אחד' : m.files.length + ' קבצים מצורפים'}</div><div class="mb-fl">${m.files.map((f, j) => `<button class="mb-file" data-file="${j}" title="${mailCanPreview(f) ? 'תצוגה מקדימה של ' : 'הורדת '}${esc(f.name)}"><span class="mb-fic ${mbFileKind(f)}">${ms(mbFileIcon(f))}</span><span class="mb-fn">${esc(f.name)}</span><span class="mb-fs">${esc(fileSize(f.size))}</span><span class="mb-fdl" title="הורדה">${ms('download')}</span></button>`).join('')}</div></div>` : ''}
           </div></div>`;
-      }).join('')}</div>
-      <div class="mb-replyhost" id="mbReplyHost"><div class="mb-rbtns">
-        <button class="mb-pill" data-rall="reply">${ms('reply', 'flip')}השבה</button>
-        ${msgs.length && mailAddrs([msgs[n - 1].to, msgs[n - 1].cc].join(',')).length > 1 ? `<button class="mb-pill" data-rall="replyall">${ms('reply_all', 'flip')}השבה לכולם</button>` : ''}
-        <button class="mb-pill" data-rall="fwd">${ms('forward', 'flip')}העברה</button></div></div>`;
+      }).reverse().join('')}</div>`;
   }
   const mbFileKind = (f) => (/pdf/i.test(f.mime) ? 'pdf' : /image/i.test(f.mime) ? 'img' : /sheet|excel|csv/i.test(f.mime + f.name) ? 'xls' : /word|document/i.test(f.mime) ? 'doc' : /zip|rar|compressed/i.test(f.mime) ? 'zip' : 'gen');
   const mbFileIcon = (f) => ({ pdf: 'picture_as_pdf', img: 'image', xls: 'table_chart', doc: 'description', zip: 'folder_zip', gen: 'draft' })[mbFileKind(f)];
@@ -8110,7 +8110,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $$('.mb-msg.open', panel).forEach((box) => mbShowBody(box, msgs[Number(box.dataset.i)]));
     // A reply that was being written stays when the page is drawn again.
     if (M.inline && M.inline.threadId === id && document.body.contains(panel)) { const host = $('#mbReplyHost', panel); host.innerHTML = ''; host.appendChild(M.inline.el); }
-    const r = $('#mbRead', panel); if (r && M.inline && M.inline.threadId === id) r.scrollTop = r.scrollHeight;
+    const r = $('#mbRead', panel); if (r && M.inline && M.inline.threadId === id) r.scrollTop = 0; // the reply sits above the newest mail
   }
   function mbRefreshHead(box, m) {
     const open = box.classList.contains('open');
@@ -8361,7 +8361,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (inline) {
       inlineHost.innerHTML = ''; inlineHost.appendChild(el);
       M.inline = api;
-      const r = $('#mbRead'); if (r) setTimeout(() => { r.scrollTop = r.scrollHeight; }, 30);
+      const r = $('#mbRead'); if (r) setTimeout(() => { r.scrollTop = 0; }, 30);
       setTimeout(() => { if (o.kind === 'fwd') to.focus(); else { ed.focus(); } }, 50);
     } else {
       mbDock().appendChild(el); mbWins.push(api);
