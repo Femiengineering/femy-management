@@ -2253,7 +2253,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return { letter: /^[A-Z]$/.test(c.letter || '') ? c.letter : 'G', root: saved && saved !== 'My Drive\\' + name ? saved : def };
   };
   const setLocalDrive = (patch) => { try { localStorage.setItem(LOCAL_DRIVE_KEY, JSON.stringify(Object.assign(localDrive(), patch))); } catch (e) {} };
-  const localPath = (parts) => { const c = localDrive(); return [c.letter + ':', c.root.replace(/^[\\/]+|[\\/]+$/g, '')].concat(parts || []).filter(Boolean).join('\\'); };
+  // A Drive name as Google Drive for desktop keeps it on disk: characters Windows does not allow in names
+  // (as in חח"י or 1:50) become _, and spaces and dots at the end are dropped.
+  const winName = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_').replace(/[ .]+$/, '') || '_';
+  const localPath = (parts) => { const c = localDrive(); return [c.letter + ':', c.root.replace(/^[\\/]+|[\\/]+$/g, '')].concat((parts || []).filter(Boolean).map(winName)).filter(Boolean).join('\\'); };
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); }
     catch (e) {
@@ -3526,8 +3529,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   };
   const gKind = (f) => { const m = fileMime(f); return m.startsWith(GAPPS) ? m.slice(GAPPS.length) : ''; };
   const OPEN_HELPER_KEY = 'femy-open-helper';
-  // The installed helper's version: 1 opens files, 2 also hands a file to WhatsApp, 3 opens WhatsApp's contact list. 0: not installed.
-  const OPEN_HELPER_VER = 3;
+  // The installed helper's version: 1 opens files, 2 also hands a file to WhatsApp, 3 opens WhatsApp's contact list,
+  // 4 finds files whose names Google Drive for desktop changed on disk (" : * ? at the end of a name...). 0: not installed.
+  const OPEN_HELPER_VER = 4;
   const helperVer = () => { try { return Number(localStorage.getItem(OPEN_HELPER_KEY)) || 0; } catch (e) { return 0; } };
   const openHelper = () => helperVer() > 0;
   const setOpenHelper = (on) => { try { if (on) localStorage.setItem(OPEN_HELPER_KEY, String(on === true ? OPEN_HELPER_VER : on)); else localStorage.removeItem(OPEN_HELPER_KEY); } catch (e) {} };
@@ -3623,7 +3627,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </div>
       ${meta ? `<div class="fpv-meta">${esc(meta)}</div>` : ''}
       <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>
-      ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: שליחת הקובץ המקורי בוואטסאפ' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
+      ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: פתיחת קבצים עם " או : בשם, ושליחה בוואטסאפ' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
     requestAnimationFrame(() => el.classList.add('show'));
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     const doc = el.ownerDocument;
@@ -3878,36 +3882,57 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // user only (HKCU, no admin rights). The script opens only an existing file or folder on a local drive, and never
   // a program or script, so a link from another site cannot run anything with it.
   function openHelperSetup() {
-    const js = [
-      "var sh = new ActiveXObject('WScript.Shell');",
-      "function say(t) { sh.Popup(t, 0, 'Femy', 48); }",
-      "var a = WScript.Arguments.length ? String(WScript.Arguments(0)) : '';",
-      "var p = a.replace(/^femy-open:(\\/\\/)?/i, '').replace(/\\/$/, '');",
-      "var act = 'open'; if (/^wa\\//i.test(p)) { act = 'wa'; p = p.slice(3); }",
-      "try { p = decodeURIComponent(p); } catch (e) { p = ''; }",
-      "p = p.replace(/\\//g, '\\\\');",
-      "var BAD = /\\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|wsc|msi|msp|mst|lnk|scr|hta|reg|cpl|jar|pif|url|scf|inf|dll|sys|ocx|application|appref-ms|msc|gadget|settingcontent-ms|library-ms|search-ms|diagcab|appx|appxbundle|msix|msixbundle|appinstaller|iso|img|vhd|vhdx|chm|theme|themepack|xll|xla|xlam|ppa|ppam|website|mht|mhtml|ws)$/i;",
-      "if (!/^[A-Za-z]:\\\\[^:*?\"<>|]*$/.test(p) || /(^|\\\\)\\.\\.(\\\\|$)/.test(p) || BAD.test(p)) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }",
-      "var fso = new ActiveXObject('Scripting.FileSystemObject');",
-      "function has(x) { return fso.FileExists(x) || fso.FolderExists(x); }",
-      "if (!has(p)) {",
-      "  var m = p.match(/^([A-Za-z]):\\\\(?:My Drive|האחסון שלי|Shared drives|תיקיות אחסון שיתופי|\\.shortcut-targets-by-id\\\\[^\\\\]+)\\\\(.+)$/);",
-      "  if (m) {",
-      "    var L = m[1] + ':\\\\', R = m[2], c = [L + 'My Drive\\\\' + R, L + 'האחסון שלי\\\\' + R, L + 'Shared drives\\\\' + R, L + 'תיקיות אחסון שיתופי\\\\' + R];",
-      "    try { var e = new Enumerator(fso.GetFolder(L + '.shortcut-targets-by-id').SubFolders); for (; !e.atEnd(); e.moveNext()) c.push(e.item().Path + '\\\\' + R); } catch (x) {}",
-      "    for (var i = 0; i < c.length; i++) if (has(c[i])) { p = c[i]; break; }",
-      "  }",
-      "}",
-      "if (has(p) && act === 'wa' && fso.FileExists(p)) {",
-      "  var q = String.fromCharCode(39), dq = String.fromCharCode(34);",
-      "  sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Set-Clipboard -LiteralPath ' + q + p.split(q).join(q + q) + q + dq, 0, true);",
-      "  // With a text, WhatsApp opens its 'send to' list to pick a contact; the file name is that text.",
-      "  try { new ActiveXObject('Shell.Application').ShellExecute('whatsapp://send?text=' + encodeURIComponent(p.split(String.fromCharCode(92)).pop()), '', '', 'open', 1); }",
-      "  catch (e) { say('WhatsApp לא מותקן במחשב. הקובץ הועתק: אפשר להדביק אותו (Ctrl+V) בכל מקום.'); }",
-      "}",
-      "else if (has(p)) new ActiveXObject('Shell.Application').ShellExecute(p, '', '', 'open', 1);",
-      "else say('הקובץ לא נמצא במחשב:\\n' + p + '\\n\\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');",
-    ].join('\r\n').replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    const js = String.raw`var sh = new ActiveXObject('WScript.Shell');
+function say(t) { sh.Popup(t, 0, 'Femy', 48); }
+var a = WScript.Arguments.length ? String(WScript.Arguments(0)) : '';
+var p = a.replace(/^femy-open:(\/\/)?/i, '').replace(/\/$/, '');
+var act = 'open'; if (/^wa\//i.test(p)) { act = 'wa'; p = p.slice(3); }
+try { p = decodeURIComponent(p); } catch (e) { p = ''; }
+p = p.replace(/\//g, '\\');
+var BAD = /\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|wsc|msi|msp|mst|lnk|scr|hta|reg|cpl|jar|pif|url|scf|inf|dll|sys|ocx|application|appref-ms|msc|gadget|settingcontent-ms|library-ms|search-ms|diagcab|appx|appxbundle|msix|msixbundle|appinstaller|iso|img|vhd|vhdx|chm|theme|themepack|xll|xla|xlam|ppa|ppam|website|mht|mhtml|ws)$/i;
+if (!/^[A-Za-z]:\\[^:*?"<>|]*$/.test(p) || /(^|\\)\.\.(\\|$)/.test(p) || BAD.test(p)) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }
+var fso = new ActiveXObject('Scripting.FileSystemObject');
+function has(x) { return fso.FileExists(x) || fso.FolderExists(x); }
+// A name as Google Drive for desktop may keep it on disk: characters Windows does not allow in names (" : * ? < > |)
+// become _ there, and spaces or dots at the end are dropped. Names are compared without them.
+function nm(s) { return String(s).replace(/[\s.:*?"<>|_\/‎‏‪-‮]+/g, '').toLowerCase(); }
+// The path one folder at a time: a name that is not there exactly is looked for among the folder's own items.
+function fuzzy(x) {
+  var BS = String.fromCharCode(92), s = x.split(BS), cur = s[0] + BS;
+  for (var i = 1; i < s.length; i++) {
+    if (!s[i]) continue;
+    var nx = (cur.slice(-1) === BS ? cur : cur + BS) + s[i];
+    if (has(nx)) { cur = nx; continue; }
+    if (!fso.FolderExists(cur)) return '';
+    var want = nm(s[i]), got = '', f = fso.GetFolder(cur), lists = [f.SubFolders, f.Files];
+    for (var k = 0; k < 2 && !got; k++) for (var e = new Enumerator(lists[k]); !e.atEnd(); e.moveNext()) if (nm(e.item().Name) === want) { got = e.item().Path; break; }
+    if (!got) return '';
+    cur = got;
+  }
+  return cur;
+}
+if (!has(p)) {
+  var c = [p];
+  var m = p.match(/^([A-Za-z]):\\(?:My Drive|האחסון שלי|Shared drives|תיקיות אחסון שיתופי|\.shortcut-targets-by-id\\[^\\]+)\\(.+)$/);
+  if (m) {
+    var L = m[1] + ':\\', R = m[2];
+    c.push(L + 'My Drive\\' + R, L + 'האחסון שלי\\' + R, L + 'Shared drives\\' + R, L + 'תיקיות אחסון שיתופי\\' + R);
+    try { var e = new Enumerator(fso.GetFolder(L + '.shortcut-targets-by-id').SubFolders); for (; !e.atEnd(); e.moveNext()) c.push(e.item().Path + '\\' + R); } catch (x) {}
+  }
+  var hit = '';
+  for (var i = 0; i < c.length && !hit; i++) if (has(c[i])) hit = c[i];
+  for (var i = 0; i < c.length && !hit; i++) { try { hit = fuzzy(c[i]); } catch (x) { hit = ''; } }
+  if (hit && !BAD.test(hit)) p = hit;
+}
+if (has(p) && act === 'wa' && fso.FileExists(p)) {
+  var q = String.fromCharCode(39), dq = String.fromCharCode(34);
+  sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Set-Clipboard -LiteralPath ' + q + p.split(q).join(q + q) + q + dq, 0, true);
+  // With a text, WhatsApp opens its 'send to' list to pick a contact; the file name is that text.
+  try { new ActiveXObject('Shell.Application').ShellExecute('whatsapp://send?text=' + encodeURIComponent(p.split(String.fromCharCode(92)).pop()), '', '', 'open', 1); }
+  catch (e) { say('WhatsApp לא מותקן במחשב. הקובץ הועתק: אפשר להדביק אותו (Ctrl+V) בכל מקום.'); }
+}
+else if (has(p)) new ActiveXObject('Shell.Application').ShellExecute(p, '', '', 'open', 1);
+else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');`.split('\n').join('\r\n').replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
     const b64 = btoa(js);
     return [
       '@echo off',
@@ -7230,7 +7255,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         ${tab === 'calendar' ? '<button class="btn primary" data-gnew>+ אירוע חדש</button>' : ''}
         ${tab === 'gmail' ? '<button class="btn primary" data-gnew>+ מייל חדש</button>' : ''}
         ${tab === 'drive' ? `<label class="g-local" title="אות הכונן של Google Drive למחשב, לכפתורי העתקת הנתיב">כונן במחשב <select id="gLetter">${'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `<option ${l === localDrive().letter ? 'selected' : ''}>${l}</option>`).join('')}</select>:</label>` : ''}
-        ${tab === 'drive' ? `<button class="btn" id="gOpenSetup" title="התקנה חד-פעמית כדי ש'פתיחה' יפתח קבצים ישר בתוכנה במחשב">${!openHelper() ? '🖥 התקנת פתיחה ישירה במחשב' : helperVer() < OPEN_HELPER_VER ? '🖥 עדכון הפתיחה הישירה (וואטסאפ)' : '✓ פתיחה ישירה פעילה'}</button>` : ''}
+        ${tab === 'drive' ? `<button class="btn" id="gOpenSetup" title="התקנה חד-פעמית כדי ש'פתיחה' יפתח קבצים ישר בתוכנה במחשב">${!openHelper() ? '🖥 התקנת פתיחה ישירה במחשב' : helperVer() < OPEN_HELPER_VER ? '🖥 עדכון הפתיחה הישירה' : '✓ פתיחה ישירה פעילה'}</button>` : ''}
         ${tab === 'drive' && ui.gDrivePath.length ? '<label class="btn primary">⬆ העלאת קובץ לתיקייה<input type="file" id="gUpload" hidden></label>' : ''}
       </div>
       <div class="card card-pad" id="gArea"></div>`;
