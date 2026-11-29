@@ -208,6 +208,17 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .tg-note { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tg-title { min-width: 0; }
 .contact .tg-meta a { color: inherit; }
+.contact { cursor: pointer; }
+.contact:hover { background: var(--primary-soft); }
+.ct-view { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; }
+.ct-head { display: flex; gap: 12px; align-items: center; }
+.ct-av { width: 48px; height: 48px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-weight: 700; font-size: 20px; flex: none; }
+.ct-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 0; }
+.ct-dl dt { color: var(--muted); font-size: 13px; font-weight: 600; }
+.ct-dl dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.ct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ct-extra { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.ct-xrow { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; }
 .tlink { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--primary); text-decoration: none; background: var(--surface); white-space: nowrap; }
 .tlink:hover { background: var(--primary-soft); }
 .tg-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -1624,7 +1635,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $('#badgeTasks').style.display = openTasks ? '' : 'none';
     refreshMailBadge();
     const addBtn = $('#addBtn');
-    const addMap = { tasks: 'משימה חדשה', projects: 'פרויקט חדש', project: 'משימה חדשה', accounts: 'חשבון חדש', protocols: 'פרוטוקול חדש', dashboard: 'משימה חדשה' };
+    const addMap = { tasks: 'משימה חדשה', projects: 'פרויקט חדש', project: 'משימה חדשה', accounts: 'חשבון חדש', protocols: 'פרוטוקול חדש', contacts: 'איש קשר חדש', dashboard: 'משימה חדשה' };
     if (addMap[v]) { addBtn.style.display = ''; $('.lbl', addBtn).textContent = addMap[v]; }
     else addBtn.style.display = 'none';
     document.body.classList.toggle('mail-mode', v === 'mail');
@@ -2004,7 +2015,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }));
     // The tasks taken from the status reports (drv-t-) are replaced by the sheet, which is the real list.
     db.tasks = db.tasks.filter((t) => !t.sheet && !/^drv-t-/.test(t.id)).concat(fromSheet);
-    db.contacts = res.contacts;
+    db.sheetContacts = res.contacts;
+    mergeContacts();
     // Projects the sheet opened on its own (sh-p-) that no heading points to any more, and that nothing on the
     // site uses, are removed (e.g. "כללי" headings, or a heading that now belongs to a real project).
     const heads = new Set(res.groups.map((g) => g.client + '|' + g.name));
@@ -2085,25 +2097,140 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const t = byId(db.tasks, a.dataset.mail); if (t) openTaskMail(t);
   }, true);
 
-  // ---------- Contacts (from the tasks sheet) ----------
+  // ---------- Contacts (from the tasks sheet, plus what was edited or added on the site) ----------
+  // The sheet's contacts are kept as they came (db.sheetContacts). Edits to them are kept apart, in the shared
+  // settings (contactEdits, by the contact's name), so the next sync of the sheet doesn't wipe them; contacts
+  // added on the site live in settings.contactsAdded. db.contacts is the merged list everything else reads.
+  const CT_FIELDS = [['name', 'שם'], ['role', 'ארגון / תפקיד'], ['category', 'תחום'], ['company', 'חברה'], ['projects', 'פרויקטים'], ['phone', 'טלפון'], ['phone2', 'טלפון נוסף'], ['email', 'מייל'], ['address', 'כתובת'], ['notes', 'הערות']];
+  const ctKey = (name) => 'k' + (window.FemySheet ? FemySheet.hash(normName(name)) : normName(name).replace(/[^\w]/g, ''));
+  function mergeContacts() {
+    if (!db.sheetContacts) db.sheetContacts = (db.contacts || []).filter((c) => !c.local);
+    const st = settings(), edits = st.contactEdits || {};
+    const out = [];
+    db.sheetContacts.forEach((c) => {
+      const key = ctKey(c.name), e = edits[key];
+      if (e && e.hidden) return;
+      out.push(Object.assign({}, c, e || {}, { key, edited: !!e }));
+    });
+    (st.contactsAdded || []).forEach((c) => out.push(Object.assign({}, c, { key: c.id, local: true })));
+    db.contacts = out;
+  }
+  function contactSheetBase(c) { return c && !c.local ? (db.sheetContacts || []).find((x) => ctKey(x.name) === c.key) : null; }
+  // Saves the form's fields onto the contact: a site contact is replaced, a sheet contact keeps only what differs.
+  function saveContact(c, data) {
+    const st = settings();
+    if (!c || c.local) {
+      const list = st.contactsAdded = (st.contactsAdded || []).slice();
+      const i = c ? list.findIndex((x) => x.id === c.key) : -1;
+      const rec = Object.assign({ id: c ? c.key : 'ct-' + uid(), section: 'נוספו באתר', category: '' }, data);
+      if (i >= 0) list[i] = rec; else list.push(rec);
+      mergeContacts(); save();
+      return rec.id;
+    }
+    const base = contactSheetBase(c) || {};
+    const diff = {};
+    Object.keys(data).forEach((k) => { if (k === 'extra' ? (data.extra || []).length : (data[k] || '') !== (base[k] || '')) diff[k] = data[k]; });
+    const edits = st.contactEdits = Object.assign({}, st.contactEdits || {});
+    // A renamed sheet contact stays tied to its row in the sheet by its original name.
+    if (Object.keys(diff).length) edits[c.key] = diff; else delete edits[c.key];
+    mergeContacts(); save();
+    return c.key;
+  }
+  function deleteContact(c) {
+    const st = settings();
+    if (c.local) st.contactsAdded = (st.contactsAdded || []).filter((x) => x.id !== c.key);
+    else st.contactEdits = Object.assign({}, st.contactEdits || {}, { [c.key]: { hidden: true } });
+    mergeContacts(); save(); render(); toast('איש הקשר נמחק');
+  }
+  const contactByKey = (key) => (db.contacts || []).find((c) => c.key === key);
+  const telOf = (p) => String(p || '').replace(/[^\d+]/g, '');
+  const waOf = (p) => { let d = telOf(p).replace(/^\+/, ''); if (/^0/.test(d)) d = '972' + d.slice(1); return d; };
+
+  // A contact's card: every detail, quick actions, and the open tasks they handle.
+  function openContactView(c) {
+    const extra = (c.extra || []).filter((x) => x && (x.label || x.value));
+    const rows = CT_FIELDS.filter(([k]) => k !== 'name' && c[k]).map(([k, l]) => {
+      const v = c[k];
+      const val = k === 'phone' || k === 'phone2' ? `<a href="tel:${esc(telOf(v))}" dir="ltr">${esc(v)}</a>` : k === 'email' ? `<a href="mailto:${esc(v)}" dir="ltr">${esc(v)}</a>` : esc(v);
+      return `<dt>${l}</dt><dd>${val}</dd>`;
+    }).concat(extra.map((x) => `<dt>${esc(x.label || 'פרט')}</dt><dd>${/^https?:\/\//.test(x.value) ? `<a href="${esc(x.value)}" target="_blank" rel="noopener">${esc(x.value)}</a>` : esc(x.value)}</dd>`)).join('');
+    const n = normName(c.name);
+    const tasks = db.tasks.filter((t) => t.status !== 'done' && n && (normName(t.contactName) === n || contactFor(t.contactName) === c));
+    openModal('איש קשר', `<div class="ct-view">
+      <div class="ct-head"><div class="ct-av">${esc((c.name || '?').trim().charAt(0))}</div>
+        <div><b style="font-size:18px">${esc(c.name)}</b>${c.role ? `<div class="hint">${esc(c.role)}</div>` : ''}
+          <div class="hint">${c.local ? 'נוסף באתר' : c.edited ? 'מהגיליון "משימות פמי", עם עדכונים מהאתר' : 'מהגיליון "משימות פמי"'}</div></div></div>
+      <div class="ct-actions">
+        ${c.phone ? `<a class="tlink" href="tel:${esc(telOf(c.phone))}">📞 התקשרות</a><a class="tlink" href="https://wa.me/${esc(waOf(c.phone))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+        ${c.email ? `<a class="tlink" href="mailto:${esc(c.email)}">✉️ מייל</a>` : ''}
+      </div>
+      ${rows ? `<dl class="ct-dl">${rows}</dl>` : '<div class="hint">אין עדיין פרטים נוספים. לחצו "עריכה" כדי להוסיף.</div>'}
+      ${tasks.length ? `<div><b>משימות פתוחות (${tasks.length})</b>${tasks.map((t) => `<div class="tg-row" style="cursor:pointer" data-ctask="${esc(t.id)}">${esc(t.title)}<span class="spacer"></span><span class="hint">${esc((byId(db.projects, t.projectId) || {}).name || '')}</span></div>`).join('')}</div>` : ''}
+    </div>`, () => openContactForm(c), () => deleteContact(c), c.local ? '' : 'איש הקשר יוסתר באתר. בגיליון "משימות פמי" הוא נשאר.');
+    $('#modalForm button[type=submit]').textContent = '✏️ עריכה';
+    $$('[data-ctask]', $('#modalBody')).forEach((r) => r.addEventListener('click', () => { const t = byId(db.tasks, r.dataset.ctask); closeModal(); if (t) openTaskForm(t); }));
+  }
+
+  // Edit (or add) a contact: the fixed fields, and any number of extra details ("תעודת זהות", "אתר"...).
+  function openContactForm(c) {
+    const v = c || {};
+    const cats = [...new Set((db.contacts || []).map((x) => x.category).filter(Boolean))];
+    const f = (k, l, attrs) => `<div class="field${k === 'notes' || k === 'address' ? ' full' : ''}"><label>${l}${k === 'name' ? ' *' : ''}</label>${k === 'notes' ? `<textarea class="input" name="notes">${esc(v.notes || '')}</textarea>` : `<input class="input" name="${k}" value="${esc(v[k] || '')}" ${attrs || ''}>`}</div>`;
+    const xrow = (x) => `<div class="ct-xrow"><input class="input" data-xl placeholder="שם הפרט (למשל: פקס, אתר, ח.פ.)" value="${esc(x.label || '')}"><input class="input" data-xv placeholder="ערך" value="${esc(x.value || '')}"><button type="button" class="btn sm" data-xdel title="הסרה">✕</button></div>`;
+    openModal(c ? 'עריכת איש קשר' : 'איש קשר חדש', `
+      ${c && !c.local ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">איש הקשר מגיע מהגיליון "משימות פמי". השינויים נשמרים באתר ולא נמחקים בסנכרון הבא${c.edited ? ` · <a href="#" id="ctReset">החזרה לפרטים שבגיליון</a>` : ''}.</div>` : ''}
+      ${f('name', 'שם', 'required')}${f('role', 'ארגון / תפקיד')}
+      ${f('category', 'תחום', 'list="ctCats"')}<datalist id="ctCats">${cats.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+      ${f('company', 'חברה')}${f('phone', 'טלפון', 'type="tel" dir="ltr"')}${f('phone2', 'טלפון נוסף', 'type="tel" dir="ltr"')}
+      ${f('email', 'מייל', 'type="email" dir="ltr"')}${f('projects', 'פרויקטים')}${f('address', 'כתובת')}${f('notes', 'הערות')}
+      <div class="ct-extra"><label style="font-size:13px;font-weight:600;color:var(--muted)">פרטים נוספים</label>
+        <div id="ctXrows">${(v.extra || []).map(xrow).join('')}</div>
+        <div><button type="button" class="btn sm" id="ctXadd">+ הוספת פרט</button></div></div>`,
+    () => {
+      const data = modalData();
+      data.extra = xs;
+      const key = saveContact(c, data);
+      render(); toast(c ? 'איש הקשר עודכן' : 'איש הקשר נוסף');
+      const nc = contactByKey(key); if (nc) openContactView(nc);
+    }, c ? () => deleteContact(c) : null, c && !c.local ? 'איש הקשר יוסתר באתר. בגיליון "משימות פמי" הוא נשאר.' : '');
+    // The extra rows have no name attribute (modalData skips them); they are read here when the form is sent.
+    let xs = (v.extra || []).slice();
+    const box = $('#ctXrows');
+    const read = () => { xs = $$('.ct-xrow', box).map((r) => ({ label: $('[data-xl]', r).value.trim(), value: $('[data-xv]', r).value.trim() })).filter((x) => x.label || x.value); };
+    box.addEventListener('input', read);
+    box.addEventListener('click', (e) => { const b = e.target.closest('[data-xdel]'); if (b) { b.closest('.ct-xrow').remove(); read(); } });
+    $('#ctXadd').addEventListener('click', () => { box.insertAdjacentHTML('beforeend', xrow({})); $('.ct-xrow:last-child [data-xl]', box).focus(); });
+    const rs = $('#ctReset'); if (rs) rs.addEventListener('click', (e) => {
+      e.preventDefault(); if (!confirm('לבטל את כל השינויים שנעשו באתר ולהחזיר את הפרטים שבגיליון?')) return;
+      const st = settings(); st.contactEdits = Object.assign({}, st.contactEdits || {}); delete st.contactEdits[c.key];
+      mergeContacts(); save(); closeModal(); render(); toast('הוחזרו הפרטים שבגיליון');
+      const nc = contactByKey(c.key); if (nc) openContactView(nc);
+    });
+  }
+
   function renderContacts(el) {
     const q = ui.contactQ.trim().toLowerCase();
-    const list = (db.contacts || []).filter((c) => !q || [c.name, c.category, c.role, c.projects, c.phone, c.email].join(' ').toLowerCase().includes(q));
+    const list = (db.contacts || []).filter((c) => !q || [c.name, c.category, c.role, c.company, c.projects, c.phone, c.phone2, c.email, c.address, c.notes].concat((c.extra || []).map((x) => x.value)).join(' ').toLowerCase().includes(q));
     const sections = [];
     list.forEach((c) => { const k = c.category || c.section || ''; let s = sections.find((x) => x.k === k); if (!s) sections.push(s = { k, sub: c.section !== k ? c.section : '', items: [] }); s.items.push(c); });
-    const tel = (p) => p.replace(/[^\d+]/g, '');
     el.innerHTML = `
       <div class="toolbar"><input class="input search" id="cq" placeholder="חיפוש לפי שם, תחום, פרויקט או טלפון..." value="${esc(ui.contactQ)}">
         <span class="spacer"></span>${TASK_SHEET ? `<span class="hint" id="sheetStatus">${sheetStatusText()}</span> <button class="btn sm" id="sheetSyncBtn">🔄 סנכרון</button>` : ''}</div>
       ${sections.map((s) => `<div class="card tgroup"><div class="tg-head"><b>${esc(s.k || 'אנשי קשר')}</b><span class="hint">${s.sub ? esc(s.sub) + ' · ' : ''}${s.items.length}</span></div>
-        ${s.items.map((c) => `<div class="tg-row contact">
+        ${s.items.map((c) => `<div class="tg-row contact" data-ct="${esc(c.key)}" title="פתיחת פרטי איש הקשר">
           <div class="tg-title"><b>${esc(c.name)}</b>${c.role ? `<div class="hint">${esc(c.role)}</div>` : ''}</div>
           <span class="tg-meta">${c.projects ? `<span>🏗 ${esc(c.projects)}</span>` : ''}
-            ${c.phone ? `<a href="tel:${esc(tel(c.phone))}" dir="ltr">📞 ${esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${esc(c.email)}" dir="ltr">✉️ ${esc(c.email)}</a>` : ''}</span>
-        </div>`).join('')}</div>`).join('') || `<div class="card empty">${(db.contacts || []).length ? 'לא נמצאו אנשי קשר' : 'אנשי הקשר יופיעו כאן אחרי הסנכרון מהגיליון "משימות פמי"'}</div>`}`;
+            ${c.phone ? `<a href="tel:${esc(telOf(c.phone))}" dir="ltr">📞 ${esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${esc(c.email)}" dir="ltr">✉️ ${esc(c.email)}</a>` : ''}</span>
+          <button class="icon-btn" data-ctedit title="עריכה">✏️</button>
+        </div>`).join('')}</div>`).join('') || `<div class="card empty">${(db.contacts || []).length ? 'לא נמצאו אנשי קשר' : 'אנשי הקשר יופיעו כאן אחרי הסנכרון מהגיליון "משימות פמי", או הוסיפו איש קשר חדש'}</div>`}`;
     const inp = $('#cq', el);
     inp.addEventListener('input', () => { ui.contactQ = inp.value; renderContacts(el); const n = $('#cq', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
     const sb = $('#sheetSyncBtn', el); if (sb) sb.addEventListener('click', () => syncTaskSheet(true));
+    $$('[data-ct]', el).forEach((r) => r.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const c = contactByKey(r.dataset.ct); if (!c) return;
+      if (e.target.closest('[data-ctedit]')) openContactForm(c); else openContactView(c);
+    }));
   }
 
   // ---------- Projects ----------
@@ -6539,6 +6666,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     Object.keys(st).forEach((k) => { if (!(k in state.settings)) delete st[k]; });
     Object.assign(st, state.settings);
     db.demo = false;
+    mergeContacts();
     // Don't redraw under someone who is typing in a search box or filter.
     const a = document.activeElement;
     if (a && $('#content').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
@@ -8681,6 +8809,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (v === 'projects') openProjectForm();
       else if (v === 'accounts') { if (ui.accTab === 'invoices') openInvoiceForm(); else openLedgerImport(); }
       else if (v === 'protocols') openProtocolForm();
+      else if (v === 'contacts') openContactForm();
       else if (v === 'project') openTaskForm(null, { projectId: ui.projectId });
       else openTaskForm();
     });
@@ -8694,8 +8823,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $('#logoutTop').style.display = '';
       $('#logoutTop').addEventListener('click', localSignOut);
       G.init(localSession.username, /@/.test(localSession.username) ? localSession.username : '');
-      window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) { db = load(); render(); } });
+      window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) { db = load(); mergeContacts(); render(); } });
       if (!localStorage.getItem(STORE_KEY)) save();
+      mergeContacts();
       render();
       importDriveProjects(false).then(() => importLedgers(false)).then(() => syncTaskSheet(false));
       setInterval(() => syncTaskSheet(false), 10 * 60 * 1000);
