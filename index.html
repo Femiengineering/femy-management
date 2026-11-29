@@ -361,6 +361,15 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cgen-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; color: #475569; }
 .cgen-sum span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .cgen-go { margin-inline-start: auto; font-weight: 600; color: var(--primary); white-space: nowrap; }
+.cgen-wrap { display: flex; gap: 6px; align-items: stretch; }
+.cgen-wrap .cgen { flex: 1; min-width: 0; }
+.cgen-drive { display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--primary); border-radius: 10px; background: #fff; color: var(--primary); font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap; }
+.cgen-drive:hover { background: var(--primary-soft); }
+@media (max-width: 560px) { .cgen-wrap { flex-direction: column; } .cgen-drive { justify-content: center; padding: 8px 12px; } }
+.cl-folders { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cl-folders a { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; font-size: 13px; }
+.cl-folders a:hover { border-color: var(--primary); color: var(--primary); }
+.cl-folders a.proj { color: var(--muted); }
 .cl-logo { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
 .cl-logo img { max-width: 40px; max-height: 40px; object-fit: contain; }
 .cl-av { width: 34px; height: 34px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
@@ -2705,6 +2714,56 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // statuses of all the client's projects, their open tasks and their reports and summaries are gathered.
   const clientGenName = (name) => (name || '') + ' כללי';
   const clientHref = (name) => '#client/' + encodeURIComponent(name);
+  // ---------- The client's general folder in Drive ----------
+  // Each client has one folder right under the projects folder ("פרויקטים פמי\עיריית נתיבות"), with the client's
+  // projects and its general documents (statuses, meetings with the client, contracts). It is found by walking up
+  // from the client's project folders; one set on the client's page (✏️) comes first, and the folders known
+  // today stand in until the folder tree is synced.
+  const CLIENT_FOLDERS = [
+    [/נתיבות/, '1qCcVBi8ZPan7pEuJiJGVLncu_gW2_Q4z'], [/בני ברק/, '1KLRNU6i70KLRD50666SP7Q81tI8G6pIr'], [/אלעד|^ערים/, '1EHJDa-eKJUtafi0Y29VhEbWD_vTTxsa5'],
+    [/מכבי/, '1-YWeO3KyX4m5tW1IQyxUmSuAR0Hmlgxi'], [/שמידמן/, '1x0vpoYrBifOkWvgJzxUEmrnKpL4nSEnp'], [/ממשלתית לתיירות|חמ"ת|אשקלון/, '1uPy_gVtR84msM9L74UdfOWLZhLT060ia'],
+    [/ראש העין/, '1F3shzt_oOZ2qmWjS-FiaLKknvVKmOGZU'], [/ויז.?ניץ/, '1W1smfM-4jUdAgrSj2gFwBQ-GTe_Y3uQT'], [/סאטמר/, '14R55yUvu_8645DB0d9KWHsAP1kEwGeYR'],
+  ];
+  const clientFolderSet = () => { db.settings = db.settings || {}; return (db.settings.clientFolders = db.settings.clientFolders || {}); };
+  const driveTree = () => Object.assign({}, (dprot.base && dprot.base.folders) || {}, dprot.folders || {});
+  // The folder right under the projects folder that holds this folder ('' when the tree does not reach it).
+  function topDriveFolder(id, tree) {
+    const root = (window.FEMY_GOOGLE && window.FEMY_GOOGLE.projectsFolderId) || (dprot.base && dprot.base.root) || '';
+    let at = id;
+    for (let g = 0; at && g < 30; g++) {
+      const up = tree[at]; if (!up) return '';
+      if (up[0] === root) return at;
+      at = up[0];
+    }
+    return '';
+  }
+  function clientFolderId(name) {
+    if (!name) return '';
+    const set = (db.settings && db.settings.clientFolders || {})[name]; if (set) return set;
+    const tree = driveTree(); const n = {};
+    db.projects.forEach((p) => { if (p.driveFolder && clientKey(p) === name) { const t = topDriveFolder(p.driveFolder, tree); if (t) n[t] = (n[t] || 0) + 1; } });
+    const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0]; if (best) return best;
+    const m = CLIENT_FOLDERS.find(([re]) => re.test(name)); return m ? m[1] : '';
+  }
+  const clientFolderName = (id) => { const f = driveTree()[id]; return (f && f[1] || '').trim(); };
+  // The client's general statuses and meeting summaries in Drive: the documents in its folder outside every project folder.
+  function clientDriveDocs(name) {
+    const cf = clientFolderId(name); if (!cf) return [];
+    const fname = clientFolderName(cf);
+    return dprot.items.filter((it) => !dpProject(it) && (it.clientFolder ? it.clientFolder === cf : !!fname && (it.group || '').split(' · ')[0].trim() === fname))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }
+  // A link that opens the client's general folder in Drive.
+  const clientFolderLink = (name, cls, label) => { const id = clientFolderId(name); return id ? `<a class="${cls || 'btn sm'}" href="${esc(driveFolderUrl(id))}" target="_blank" rel="noopener" title="התיקייה הכללית של ${esc(name)} ב-Drive: כל הפרויקטים של הלקוח, הסטטוסים והסיכומים הכלליים">${label || '📁 תיקיית הלקוח'}</a>` : ''; };
+  function openClientFolderForm(name) {
+    const cur = clientFolderId(name);
+    openModal('התיקייה הכללית של ' + name, `<div class="field full"><label>קישור או נתיב לתיקיית הלקוח ב-Google Drive</label><input class="input" name="folder" dir="ltr" placeholder="https://drive.google.com/drive/folders/...  או  פרויקטים פמי\\${esc(name)}" value="${cur ? esc(driveFolderUrl(cur)) : ''}"><div class="hint">ריק: התיקייה תאותר לבד לפי תיקיות הפרויקטים של הלקוח.</div></div>`, (data) => {
+      const txt = (data && data.folder) || ''; const set = clientFolderSet();
+      const done = (id) => { if (id) set[name] = id; else delete set[name]; save(); render(); toast(id ? 'התיקייה הכללית של הלקוח נשמרה' : 'התיקייה תאותר לפי תיקיות הפרויקטים'); };
+      if (!txt.trim() || driveIdOf(txt)) { done(driveIdOf(txt)); return; }
+      resolveDriveFolder(txt).then(done).catch((e) => toast(e.message || 'איתור התיקייה ב-Drive נכשל'));
+    });
+  }
   function clientData(name) {
     const projects = db.projects.filter((p) => clientKey(p) === name).sort(projSort);
     const ids = new Set(projects.map((p) => p.id));
@@ -2729,8 +2788,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       `<span>✅ ${d.open.length} משימות פתוחות${d.overdue.length ? ` <span class="overdue">(${d.overdue.length} באיחור)</span>` : ''}</span>`,
       d.protos.length + d.dpDocs.length ? `<span>📝 ${d.protos.length + d.dpDocs.length} דוחות וסיכומים${d.lastDoc ? ' · אחרון ' + fmtDate(d.lastDoc) : ''}</span>` : '',
     ].join('');
-    return `<a class="cgen" href="${clientHref(name)}" title="סטטוסים ודוחות של כל הפרויקטים של ${esc(name)}">
-      <span class="cgen-name">📊 ${esc(clientGenName(name))}</span><span class="cgen-sum">${bits}</span><span class="cgen-go">סטטוס ודוחות ←</span></a>`;
+    const gen = clientDriveDocs(name).length;
+    return `<div class="cgen-wrap"><a class="cgen" href="${clientHref(name)}" title="סטטוסים ודוחות של כל הפרויקטים של ${esc(name)}">
+      <span class="cgen-name">📊 ${esc(clientGenName(name))}</span><span class="cgen-sum">${bits}${gen ? `<span>📂 ${gen} סטטוסים וסיכומים כלליים</span>` : ''}</span><span class="cgen-go">סטטוס ודוחות ←</span></a>${clientFolderLink(name, 'cgen-drive', '📁 תיקייה כללית')}</div>`;
   }
   function renderClientPage(el) {
     const name = ui.clientName || '';
@@ -2747,6 +2807,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const billed = inv.filter((i) => i.type === 'income' && i.status !== 'draft').reduce((s, i) => s + (Number(i.amount) || 0), 0);
     const invLate = inv.filter((i) => invoiceStatus(i) === 'overdue').length;
     const pname = (id) => { const p = byId(db.projects, id); return p ? p.name : ''; };
+    const cf = clientFolderId(name);
+    const gen = clientDriveDocs(name);
+    const genCols = ['report', 'meeting'].map((k) => { const l = gen.filter((it) => it.kind === k);
+      return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><span class="cl-dp-proj">${esc((it.folder || '').split(' / ').pop())}</span></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('');
     const rows = d.projects.map((p) => {
       const st = projStats(p);
       const ph = projPhase(p); const m = phaseModel(p, ph);
@@ -2772,6 +2836,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="card proj-bar">
         <span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>
         <div class="pb-main"><h2>${esc(clientGenName(name))}</h2><div class="pb-meta"><span>${d.projects.length} פרויקטים</span><span class="cgen-sum">${clientStatusSum(d.projects)}</span>${budget ? `<span>💵 ${fmtMoney(budget)}</span>` : ''}</div></div>
+        <div class="acts">${cf ? `${clientFolderLink(name, 'btn sm', '📁 תיקיית הלקוח ב-Drive')}<a class="btn sm" href="#" data-clpath ${TITLE_LP}>📋 נתיב</a>` : ''}<button type="button" class="btn sm" data-clfolder title="קישור לתיקייה הכללית של הלקוח ב-Drive">${cf ? '✏️' : '📁 קישור לתיקיית הלקוח'}</button></div>
       </div>
       <div class="kpis">
         <div class="card kpi"><div class="label">פרויקטים פעילים</div><div class="value">${d.running.length}</div><div class="sub">${d.projects.filter((p) => p.status === 'active').length} בביצוע · ${d.projects.filter((p) => p.status === 'planning').length} בתכנון · ${d.projects.length} בסך הכול</div></div>
@@ -2779,6 +2844,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="card kpi ${d.overdue.length ? 'warn' : ''}"><div class="label">משימות פתוחות</div><div class="value">${d.open.length}</div><div class="sub">${d.overdue.length ? d.overdue.length + ' באיחור' : 'אין משימות באיחור'}</div></div>
         <div class="card kpi"><div class="label">דוחות וסיכומים</div><div class="value">${d.protos.length + d.dpDocs.length}</div><div class="sub">${d.lastDoc ? 'אחרון ב-' + fmtDate(d.lastDoc) : 'עוד אין'}</div></div>
         ${inv.length ? `<div class="card kpi ${invLate ? 'warn' : ''}"><div class="label">חשבונות שהוגשו</div><div class="value" style="font-size:22px">${fmtMoney(billed)}</div><div class="sub">${inv.length} חשבונות${invLate ? ' · ' + invLate + ' באיחור' : ''}</div></div>` : ''}
+      </div>
+      <div class="card card-pad" style="margin-bottom:18px" id="clFolder">
+        <div class="card-head"><h2>📁 התיקייה הכללית של הלקוח</h2>${cf ? `<a href="${esc(driveFolderUrl(cf))}" target="_blank" rel="noopener">פתיחה ב-Drive ↗</a>` : ''}</div>
+        ${!cf ? '<div class="hint">עוד אין קישור לתיקייה הכללית של הלקוח ב-Drive. <a href="#" data-clfolder>הוספת קישור</a></div>'
+          : `${gen.length ? `<div class="dp-cols cl-dp">${genCols}</div>` : '<div class="hint">לא נמצאו עדיין סטטוסים או סיכומים כלליים בתיקיית הלקוח (מחוץ לתיקיות הפרויקטים).</div>'}
+        <div class="cl-folders" data-clsub><span class="hint">טוען את תיקיות הלקוח...</span></div>`}
       </div>
       <div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>סטטוס הפרויקטים</h2></div>
@@ -2799,6 +2870,30 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => { location.hash = 'project/' + encodeURIComponent(tr.dataset.pid); }));
     bindTaskCubes($('#clTasks', el), () => render());
     bindProtoCards($('#clProtos', el));
+    $$('[data-clfolder]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); openClientFolderForm(name); }));
+    const cp = $('[data-clpath]', el);
+    if (cp) cp.addEventListener('click', async (e) => {
+      e.preventDefault();
+      let fn = clientFolderName(cf);
+      if (!fn && GOOGLE && G.valid()) { try { fn = ((await G.drive.folderName(cf)) || '').trim(); } catch (er) { fn = ''; } }
+      copyPath([fn || name]);
+    });
+    const sub = $('[data-clsub]', el);
+    if (sub) {
+      // The client folder's own folders and files: the general ones first, then the project folders (they open the project on the site).
+      const isDir = (f) => f.folder || f.mimeType === 'application/vnd.google-apps.folder';
+      listDriveFolder(cf).then((r) => {
+        if (!sub.isConnected) return;
+        const byFolder = {}; db.projects.forEach((p) => { if (p.driveFolder) byFolder[p.driveFolder] = p; });
+        const list = r.files || [];
+        const dirs = list.filter(isDir); const files = list.filter((f) => !isDir(f));
+        const other = dirs.filter((f) => !byFolder[f.id]); const proj = dirs.filter((f) => byFolder[f.id]);
+        sub.innerHTML = other.map((f) => `<a href="${esc(driveFolderUrl(f.id))}" target="_blank" rel="noopener" title="פתיחה ב-Drive">📂 ${esc(f.name)}</a>`).join('')
+          + files.map((f) => `<a href="${esc(f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view'))}" target="_blank" rel="noopener">📄 ${esc(f.name)}</a>`).join('')
+          + proj.map((f) => `<a class="proj" href="#project/${encodeURIComponent(byFolder[f.id].id)}" title="עמוד הפרויקט באתר">🏗️ ${esc(f.name)}</a>`).join('')
+          || '<span class="hint">התיקייה ריקה</span>';
+      }).catch(() => { if (sub.isConnected) sub.innerHTML = `<span class="hint">כדי לראות כאן את תיקיות הלקוח, חברו את חשבון ה-Google בלשונית <a href="#google">יומן, מייל ו-Drive</a>, או <a href="${esc(driveFolderUrl(cf))}" target="_blank" rel="noopener">פתחו את התיקייה ב-Drive ↗</a>.</span>`; });
+    }
     fillPhotos(el);
   }
 
@@ -3492,6 +3587,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="pb-main"><h2>${esc(p.name)}</h2>${pill(PROJECT_STATUS, p.status)}<div class="pb-meta">${meta}</div></div>
         <div class="acts">
           ${p.driveFolder ? `<a class="btn sm" ${lpAttr(p)}>📋 נתיב התיקייה</a><a class="btn sm" href="${projSecHref(p, 'folders')}">📁 כל התיקיות</a>` : ''}
+          ${clientKey(p) ? `${clientFolderLink(clientKey(p), 'btn sm', '🗂️ תיקיית ' + esc(clientKey(p)))}<a class="btn sm" href="${clientHref(clientKey(p))}" title="סטטוסים ודוחות של כל הפרויקטים של הלקוח">📊 ${esc(clientGenName(clientKey(p)))}</a>` : ''}
           ${GOOGLE && mailQ ? '<a class="btn sm" href="#mail" data-pmail>✉️ מיילים</a>' : ''}
           <button class="btn sm" data-pedit>עריכה</button>
         </div>
