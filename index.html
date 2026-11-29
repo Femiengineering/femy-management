@@ -1237,6 +1237,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 .mb-ced blockquote { margin: 0 .8ex; border-inline-start: 1px solid #ccc; padding-inline-start: 1ex; }
 .mb-quotebtn { align-self: flex-start; margin: 0 16px 8px; border: 0; background: #e8eaed; border-radius: 6px; height: 12px; width: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
 .mb-quotebtn .ms { font-size: 18px; color: #5f6368; }
+.mail-qbtn { margin: 4px 0 6px; }
+.mail-qbtn:hover { background: #dadce0; }
 .mb-catt { padding: 0 16px; display: flex; flex-direction: column; gap: 4px; }
 .mb-catt:empty { display: none; }
 .mb-ca { display: flex; align-items: center; gap: 6px; background: #f5f5f5; padding: 2px 4px 2px 8px; padding-inline: 8px 4px; font-size: 13px; font-weight: 500; color: #15c; max-width: 420px; }
@@ -7044,8 +7046,37 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
 
   // The mail itself is shown in a closed frame: no scripts run in it, and its styles do not touch the site.
+  // The earlier mails quoted at the bottom of a reply: split off, to show only on request (as in Gmail).
+  const MAIL_QUOTE_SEL = '.gmail_quote, .gmail_quote_container, blockquote[type="cite"], #divRplyFwdMsg, #appendonsend, .moz-cite-prefix, #mail-editor-reference-message-container, .yahoo_quoted, #isForwardContent, div[style*="border-top:solid #E1E1E1"], div[style*="border-top: solid #E1E1E1"], div[style*="border-top:solid #B5C4DF"], div[style*="border-top: solid #B5C4DF"]';
+  function mailSplitQuote(html) {
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const q = doc.body.querySelector(MAIL_QUOTE_SEL);
+      if (!q) return { html, quote: '' };
+      // The quote, everything after it on its level, and after each of its parents up to the body.
+      const out = [];
+      for (let el = q; el && el !== doc.body; el = el.parentElement) {
+        if (el === q) out.push(el);
+        for (let x = el.nextSibling; x; x = x.nextSibling) out.push(x);
+      }
+      const box = doc.createElement('div');
+      out.forEach((x) => box.appendChild(x));
+      if (!(doc.body.textContent || '').trim() && !doc.body.querySelector('img')) return { html, quote: '' }; // nothing but the quote
+      return { html: doc.body.innerHTML, quote: box.innerHTML };
+    } catch (e) { return { html, quote: '' }; }
+  }
+  function mailSplitQuoteText(t) {
+    t = String(t || '');
+    const cut = t.search(/\n[^\n]*(?:wrote:|כתב\/ה:|כתב:|נכתב:)\s*\n|\n-{2,}\s*Original Message|\n-{5,}\s*Forwarded|\n-{5,}\s*הודעה|\nFrom: |\nמאת: |\n>/);
+    if (cut > 0 && t.slice(0, cut).trim()) return { text: t.slice(0, cut).replace(/\s+$/, ''), quote: t.slice(cut) };
+    return { text: t, quote: '' };
+  }
   function mailFrame(box, m, cids) {
-    let html = m.html || `<div style="white-space:pre-wrap">${esc(m.text || '').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</div>`;
+    const link = (x) => esc(x).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
+    let html, quote;
+    if (m.html) ({ html, quote } = mailSplitQuote(m.html));
+    else { const p = mailSplitQuoteText(m.text); html = `<div style="white-space:pre-wrap">${link(p.text)}</div>`; quote = p.quote ? `<div style="white-space:pre-wrap">${link(p.quote)}</div>` : ''; }
+    if (quote) html += `<div id="mailQuote" hidden>${quote}</div>`;
     if (cids) html = html.replace(/cid:([^"'\s)>]+)/gi, (x, id) => cids[id] || x);
     const f = document.createElement('iframe');
     f.className = 'mr-frame';
@@ -7054,6 +7085,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><base target="_blank">
       <style>html,body{margin:0;padding:0;background:#fff;color:#1c2533}body{display:flow-root;font:14px/1.55 Arial,'Segoe UI',sans-serif;overflow-wrap:anywhere;padding:2px}img{max-width:100%;height:auto}table{max-width:100%!important}pre{white-space:pre-wrap}blockquote{margin:6px 0;padding-inline-start:10px;border-inline-start:3px solid #d5dbe3;color:#55627a}</style></head><body dir="auto">${html}</body></html>`;
     box.appendChild(f);
+    if (quote) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'mb-quotebtn mail-qbtn'; b.title = 'הצגת התוכן המצוטט'; b.innerHTML = ms('more_horiz');
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        try { const q = f.contentDocument.getElementById('mailQuote'); q.hidden = !q.hidden; b.title = q.hidden ? 'הצגת התוכן המצוטט' : 'הסתרת התוכן המצוטט'; fit(); } catch (x) {}
+      });
+      box.appendChild(b);
+    }
     const fit = () => { try { const d = f.contentDocument; if (d && d.body) f.style.height = Math.max(40, Math.ceil(d.body.getBoundingClientRect().height) + 8) + 'px'; } catch (e) {} };
     f.addEventListener('load', () => {
       fit();
@@ -7097,7 +7137,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <button class="btn sm" data-mtask>+ משימה</button><a class="btn sm" href="${esc(G.gmail.link({ threadId }))}" target="_blank" rel="noopener">פתיחה ב-Gmail ↗</a></div>
         <h2 class="mr-subj">${esc(msgs[0].subject)}${msgs.length > 1 ? ` <span class="hint">(${msgs.length})</span>` : ''}</h2>
         ${st.gmailModify === false ? '<div class="hint mr-note">המיילים שנקראים כאן עדיין לא מסומנים כנקראו ב-Gmail. לשם כך צריך לאשר הרשאה נוספת: <a href="#" data-gmodauth>אישור עכשיו</a></div>' : ''}
-        <div class="mr-list">${msgs.map((m, i) => `<div class="mr-msg ${i === msgs.length - 1 || m.unread ? 'open' : ''}" data-i="${i}">
+        <div class="mr-list">${msgs.map((m, i) => `<div class="mr-msg ${i === msgs.length - 1 ? 'open' : ''}" data-i="${i}">
           <div class="mr-head" data-toggle>
             <div class="av">${esc((mailName(m.from) || '?').trim().charAt(0).toUpperCase())}</div>
             <div class="grow"><div><b>${esc(mailName(m.from))}</b> <span class="addr" dir="ltr">&lt;${esc(mailAddr(m.from))}&gt;</span></div>
@@ -8151,7 +8191,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // Long conversations fold their middle, as in Gmail.
     const n = msgs.length;
     const fold = n > 4 && !M.unfold;
-    const lastOpen = (i) => i === n - 1 || msgs[i].unread;
+    const lastOpen = (i) => i === n - 1; // only the newest mail opens; earlier ones show a one-line preview
     return `<div class="mb-rh"><button class="mb-ic sm mb-imp ${imp ? 'on' : ''}" data-rimp title="${imp ? 'חשוב' : 'לא חשוב'}">${ms('label_important', (imp ? 'fill ' : '') + 'flip')}</button>
         <h2 class="mb-rsubj" dir="auto">${esc(msgs[0].subject || '(ללא נושא)')}</h2>${chips.join('')}<span class="mb-sp"></span>
         <button class="mb-ic" data-print title="הדפסת הכל">${ms('print')}</button><a class="mb-ic" href="${esc(G.gmail.link({ threadId: msgs[0].threadId }))}" target="_blank" rel="noopener" title="פתיחה ב-Gmail">${ms('open_in_new')}</a></div>
