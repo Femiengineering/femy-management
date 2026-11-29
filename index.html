@@ -278,7 +278,18 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .ptile { aspect-ratio: auto; min-height: 76px; justify-content: space-between; }
 .ptile { position: relative; display: flex; flex-direction: column; gap: 5px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); cursor: pointer; font-size: 12px; line-height: 1.3; min-width: 0; }
 .ptile:hover { border-color: var(--primary); background: var(--primary-soft); }
-.ptile.s-done { opacity: .65; }
+/* The whole tile is colored by the project's status: purple for planning, blue for execution. */
+.ptile.s-planning { background: #e8e0fa; border-color: #c3b2ee; }
+.ptile.s-planning .ptile-name { color: #4a3391; }
+.ptile.s-planning:hover { background: #dcd0f6; border-color: var(--purple); }
+.ptile.s-active { background: #dae7f8; border-color: #a6c3e8; }
+.ptile.s-active .ptile-name { color: #174a8a; }
+.ptile.s-active:hover { background: #cadcf4; border-color: var(--primary); }
+.ptile.s-paused { background: var(--amber-soft); border-color: #f0d49c; }
+.ptile.s-paused:hover { border-color: var(--amber); }
+.ptile.s-done { background: var(--green-soft); border-color: #b5dfc9; opacity: .75; }
+.ptile.s-done:hover { border-color: var(--green); }
+.ptile[class*="s-"] .ptile-meta { color: #475569; }
 .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; align-items: start; }
 .ccard { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; transition: border-color .15s, box-shadow .15s; }
 .ccard:hover { border-color: var(--primary); }
