@@ -935,6 +935,9 @@ label.ptk-photo { margin: 0; }
 .fpv-body iframe { border: 0; width: 100%; height: 100%; background: #fff; }
 .fpv-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .fpv-body .hint { padding: 20px; text-align: center; }
+.fpv-pages { position: absolute; inset: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; -webkit-overflow-scrolling: touch; }
+.fpv-pages canvas { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); max-width: 100%; }
+.mb-file.fp-on, .mr-file.fp-on { outline: 2px solid var(--accent, #1a73e8); outline-offset: 1px; }
 .fpv-setup { padding: 8px 14px 12px; border-top: 1px solid var(--border); font-size: 13px; }
 .fpv-setup summary { cursor: pointer; color: var(--muted); }
 .fpv-setup.ask { background: var(--amber-soft, #fff7e6); }
@@ -1164,6 +1167,7 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-fdl { position: absolute; top: 8px; inset-inline-end: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: none; align-items: center; justify-content: center; }
 .mb-fdl .ms { font-size: 18px; }
 .mb-file:hover .mb-fdl { display: flex; }
+@media (hover: none) { .mb-fdl { display: flex; } }
 .mb-replyhost { padding: 16px 0 8px; padding-inline-start: 72px; }
 .mb-rbtns { display: flex; gap: 12px; flex-wrap: wrap; }
 .mb-pill { height: 36px; padding: 0 16px; padding-inline: 12px 16px; border: 1px solid #747775; border-radius: 18px; background: #fff; color: #444746; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -3510,6 +3514,69 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         if (mime.startsWith('image/')) body.innerHTML = `<img src="${esc(fpv.url)}" alt="${esc(f.name)}">`; else frame(fpv.url + '#toolbar=0&navpanes=0&view=FitH');
       }).catch(drivePreview);
     } else drivePreview();
+  }
+  // A file attached to a mail: one click shows it in the preview panel (PDFs and images), without downloading.
+  // Other kinds of files are downloaded as before. row: the attachment's button, to highlight.
+  const mailCanPreview = (f) => /pdf/i.test(f.mime || '') || /\.pdf$/i.test(f.name || '') || /^image\//i.test(f.mime || '');
+  function openMailFilePreview(m, f, row) {
+    if (!mailCanPreview(f)) {
+      if (row) row.disabled = true;
+      G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { if (row) row.disabled = false; });
+      return;
+    }
+    const el = filePreviewEl();
+    if (fpv.row) fpv.row.classList.remove('fp-on');
+    if (fpv.url) URL.revokeObjectURL(fpv.url);
+    Object.assign(fpv, { f, parts: Promise.resolve(null), hasParts: false, url: '', blob: null, row: row || null, el });
+    if (row) row.classList.add('fp-on');
+    const pdf = !/^image\//i.test(f.mime || '');
+    el.innerHTML = `<div class="fpv-head"><span>${pdf ? '📕' : '🖼'}</span><div class="fpv-title">${esc(f.name)}</div><button type="button" class="fpv-x" data-fpclose title="סגירה (Esc)" aria-label="סגירה">×</button></div>
+      <div class="fpv-acts">
+        <button type="button" class="btn primary" data-fpdown title="הורדת הקובץ למחשב">⬇ הורדה</button>
+        <button type="button" class="btn" data-fptab title="פתיחת הקובץ בלשונית חדשה" disabled>↗ לשונית חדשה</button>
+        ${IS_MOBILE || !pdf ? '' : '<button type="button" class="btn" data-fpprint title="הדפסת הקובץ" disabled>🖨 הדפסה</button>'}
+      </div>
+      ${f.size ? `<div class="fpv-meta">${esc(fmtSize(Number(f.size)))}</div>` : ''}
+      <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>`;
+    requestAnimationFrame(() => el.classList.add('show'));
+    $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
+    const body = $('.fpv-body', el);
+    const alive = () => fpv.f === f;
+    const read = G.gmail.attachment(m.id, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
+    $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
+    $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
+    const pb = $('[data-fpprint]', el);
+    if (pb) pb.addEventListener('click', () => {
+      const fr = $('iframe', body);
+      try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); }
+    });
+    read.then(async (b) => {
+      if (!alive()) return;
+      fpv.blob = b; fpv.url = URL.createObjectURL(b);
+      $('[data-fptab]', el).disabled = false;
+      if (!pdf) { body.innerHTML = `<img src="${esc(fpv.url)}" alt="${esc(f.name)}">`; return; }
+      if (!IS_MOBILE) {
+        body.innerHTML = `<iframe src="${esc(fpv.url + '#navpanes=0&view=FitH')}" title="${esc(f.name)}"></iframe>`;
+        if (pb) pb.disabled = false;
+        return;
+      }
+      // Phones have no PDF viewer inside a page: the pages are drawn with pdf.js.
+      const lib = await loadPdfjs();
+      const doc = await lib.getDocument({ data: new Uint8Array(await b.arrayBuffer()) }).promise;
+      if (!alive()) return;
+      body.innerHTML = '<div class="fpv-pages"></div>';
+      const box = $('.fpv-pages', body);
+      const w = Math.max(200, box.clientWidth - 16), dpr = Math.min(2, window.devicePixelRatio || 1);
+      for (let i = 1; i <= doc.numPages && alive(); i++) {
+        const page = await doc.getPage(i);
+        const vp0 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: (w / vp0.width) * dpr });
+        const c = document.createElement('canvas');
+        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height); c.style.width = w + 'px';
+        box.appendChild(c);
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      }
+    }).catch((x) => { if (alive()) body.innerHTML = `<div class="hint">לא ניתן להציג את הקובץ (${esc(gErr(x))}). אפשר להוריד אותו בכפתור "הורדה".</div>`; });
   }
   const driveFileUrl = (f) => f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view');
   const fpvPartsKnown = () => fpv.hasParts;
@@ -6907,7 +6974,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
               <div class="mr-snip">${esc(m.snippet)}</div><div class="mr-when-m">${esc(mailFullWhen(m.date))}</div></div>
             <span class="when">${esc(mailFullWhen(m.date))}</span></div>
           <div class="mr-body"></div>
-          ${m.files.length ? `<div class="mr-files">${m.files.map((f, j) => `<button class="mr-file" data-file="${j}" title="הורדה">📎 <span>${esc(f.name)}</span> <small>${esc(fileSize(f.size))}</small></button>`).join('')}</div>` : ''}
+          ${m.files.length ? `<div class="mr-files">${m.files.map((f, j) => `<button class="mr-file" data-file="${j}" title="${mailCanPreview(f) ? 'תצוגה מקדימה' : 'הורדה'}">📎 <span>${esc(f.name)}</span> <small>${esc(fileSize(f.size))}</small></button>`).join('')}</div>` : ''}
           <div class="mr-actions"><button class="btn sm" data-reply>↩ תשובה</button><button class="btn sm" data-replyall>↩ תשובה לכולם</button><button class="btn sm" data-fwd>↪ העברה</button></div>
         </div>`).join('')}</div>`;
       $('[data-mback]', area).addEventListener('click', back);
@@ -6921,9 +6988,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         if (box.classList.contains('open')) show();
         $('[data-toggle]', box).addEventListener('click', () => { box.classList.toggle('open'); if (box.classList.contains('open')) show(); });
         $$('[data-file]', box).forEach((b) => b.addEventListener('click', () => {
-          const f = m.files[Number(b.dataset.file)];
-          b.disabled = true;
-          G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { b.disabled = false; });
+          openMailFilePreview(m, m.files[Number(b.dataset.file)], b);
         }));
         $('[data-reply]', box).addEventListener('click', () => openComposeForm(replyDraft(m, false)));
         $('[data-replyall]', box).addEventListener('click', () => openComposeForm(replyDraft(m, true)));
@@ -7978,7 +8043,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
               <tr><td>אל:</td><td dir="ltr">${esc(m.to)}</td></tr>${m.cc ? `<tr><td>עותק:</td><td dir="ltr">${esc(m.cc)}</td></tr>` : ''}
               <tr><td>תאריך:</td><td>${esc(mailFullWhen(m.date))}</td></tr><tr><td>נושא:</td><td dir="auto">${esc(m.subject)}</td></tr></table></div>
             <div class="mb-mbody"></div>
-            ${m.files.length ? `<div class="mb-files"><div class="mb-fh">${m.files.length === 1 ? 'קובץ מצורף אחד' : m.files.length + ' קבצים מצורפים'}</div><div class="mb-fl">${m.files.map((f, j) => `<button class="mb-file" data-file="${j}" title="הורדת ${esc(f.name)}"><span class="mb-fic ${mbFileKind(f)}">${ms(mbFileIcon(f))}</span><span class="mb-fn">${esc(f.name)}</span><span class="mb-fs">${esc(fileSize(f.size))}</span><span class="mb-fdl">${ms('download')}</span></button>`).join('')}</div></div>` : ''}
+            ${m.files.length ? `<div class="mb-files"><div class="mb-fh">${m.files.length === 1 ? 'קובץ מצורף אחד' : m.files.length + ' קבצים מצורפים'}</div><div class="mb-fl">${m.files.map((f, j) => `<button class="mb-file" data-file="${j}" title="${mailCanPreview(f) ? 'תצוגה מקדימה של ' : 'הורדת '}${esc(f.name)}"><span class="mb-fic ${mbFileKind(f)}">${ms(mbFileIcon(f))}</span><span class="mb-fn">${esc(f.name)}</span><span class="mb-fs">${esc(fileSize(f.size))}</span><span class="mb-fdl" title="הורדה">${ms('download')}</span></button>`).join('')}</div></div>` : ''}
           </div></div>`;
       }).join('')}</div>
       <div class="mb-replyhost" id="mbReplyHost"><div class="mb-rbtns">
@@ -8033,7 +8098,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           { icon: 'code', label: 'הצגת המקור ב-Gmail', fn: () => window.open(G.gmail.link({ threadId: id }), '_blank', 'noopener') }]);
         return;
       }
-      if (a.matches('[data-file]')) { const f = m.files[Number(a.dataset.file)]; a.disabled = true; G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { a.disabled = false; }); return; }
+      if (a.matches('[data-file]')) {
+        const f = m.files[Number(a.dataset.file)];
+        // The round download icon on the file downloads it; the rest of the file shows it.
+        if (e.target.closest('.mb-fdl') || !mailCanPreview(f)) { a.disabled = true; G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { a.disabled = false; }); return; }
+        openMailFilePreview(m, f, a); return;
+      }
       if (a.matches('[data-toggle]') && !e.target.closest('button')) { box.classList.toggle('open'); if (box.classList.contains('open')) mbShowBody(box, m); mbRefreshHead(box, m); }
     };
     if (!msgs) return;
