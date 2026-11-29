@@ -5837,20 +5837,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     $('[data-gdocfoot]', gFoot).onclick = () => {
       const isNew = !rec;
-      persist(modalData(), true);
+      persist(modalData(), true); dirty = false;
       document.querySelectorAll('#gdocState, [data-gdocst]').forEach((st) => { st.dataset.id = rec.id; });
       if (isNew) render();
       saveProtocolToDrive(rec, true);
     };
-    // Saved while typing: the other users see the document as it is being written, and the Google Docs copy follows.
-    liveForm(() => {
-      const isNew = !rec;
-      persist(modalData(), true);
-      document.querySelectorAll('#gdocState, [data-gdocst]').forEach((st) => { st.dataset.id = rec.id; st.innerHTML = protoGdocHtml(rec); });
-      if (isNew) {
-        render();
-      }
-    });
+    // Saved only on an explicit "שמירה" (or the Google Docs button): nothing is written while typing.
+    // Closing the window with unsaved changes asks first, so nothing typed is lost by mistake.
+    let dirty = false;
+    const markDirty = () => { dirty = true; };
+    body.addEventListener('input', markDirty);
+    body.addEventListener('change', markDirty);
+    modalBeforeClose = () => !dirty || confirm('יש שינויים שלא נשמרו. לסגור בלי לשמור?');
     // Deleting the whole report / summary, always there while editing (also a new one that was just started).
     const delKind = () => ({ supervision: 'הדוח', meeting: 'הסיכום' }[curTpl] || 'הפרוטוקול');
     const delBtn = $('#modalDelete');
@@ -8961,12 +8959,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
 
   // ---------- Modal ----------
-  let modalSubmit = null; let modalDelete = null; let modalOnClose = null; let modalGen = 0;
+  let modalSubmit = null; let modalDelete = null; let modalOnClose = null; let modalBeforeClose = null; let modalGen = 0;
   function openModal(title, bodyHtml, onSubmit, onDelete, deleteNote) {
     $('#modalTitle').textContent = title;
     $('#modalForm').classList.remove('wide', 'with-pv');
     $('#modalBody').innerHTML = bodyHtml;
-    modalSubmit = onSubmit; modalDelete = onDelete; modalOnClose = null; modalGen++;
+    modalSubmit = onSubmit; modalDelete = onDelete; modalOnClose = null; modalBeforeClose = null; modalGen++;
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
     del.style.display = onDelete ? '' : 'none'; del.textContent = 'מחיקה';
@@ -8976,7 +8974,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const first = $('#modalBody input, #modalBody select, #modalBody textarea');
     if (first && window.matchMedia('(min-width: 800px)').matches) first.focus();
   }
-  function closeModal() {
+  // force: closing after a save or a delete, without asking about unsaved changes.
+  function closeModal(force) {
+    if (force !== true && modalBeforeClose && $('#modalBg').classList.contains('show') && !modalBeforeClose()) return;
+    modalBeforeClose = null;
     const fn = modalOnClose; modalOnClose = null;
     if (fn) try { fn(); } catch (e) {}
     $('#modalBg').classList.remove('show'); modalSubmit = modalDelete = null;
@@ -9044,14 +9045,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('#modalForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const data = modalData();
-      const fn = modalSubmit; modalOnClose = null; closeModal(); if (fn) fn(data);
+      const fn = modalSubmit; modalOnClose = null; closeModal(true); if (fn) fn(data);
     });
     $('#modalDelete').addEventListener('click', () => {
       const note = $('#modalDelete').dataset.note;
       if (!confirm('למחוק את הפריט?' + (note ? '\n' + note : ''))) return;
-      const fn = modalDelete; closeModal(); if (fn) fn();
+      const fn = modalDelete; closeModal(true); if (fn) fn();
     });
-    $$('[data-close]').forEach((b) => b.addEventListener('click', closeModal));
+    $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal()));
     $('#modalBg').addEventListener('mousedown', (e) => { if (e.target.id === 'modalBg') closeModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
     $('#menuBtn').addEventListener('click', () => { $('#sidebar').classList.add('open'); $('#overlay').classList.add('show'); });
