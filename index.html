@@ -2497,6 +2497,19 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // A link (…/folders/<id> or ?id=<id>) or a bare id is used as is. A path ("G:\My Drive\פרויקטים פמי\X\Y",
   // "פרויקטים פמי/X" or just the folder's name) is looked up in the company's projects folder, folder by folder
   // (needs Google connected). Returns the folder id; '' for an empty text; throws with a message otherwise.
+  // A Google Docs link (https://docs.google.com/document/d/<id>/edit) or a bare file id -> the id.
+  const docIdOf = (txt) => { const s = String(txt || '').trim(); const m = s.match(/document\/(?:u\/\d+\/)?d\/([\w-]{20,})/) || s.match(/[?&]id=([\w-]{20,})/) || s.match(/^([\w-]{25,})$/); return m ? m[1] : ''; };
+  const gdocUrl = (p) => (p && p.gdocId ? 'https://docs.google.com/document/d/' + encodeURIComponent(p.gdocId) + '/edit' : '');
+  // Sets the project's fixed Google Doc from a pasted link: every report / summary of the project is written into it.
+  // '' clears a link that was pasted (the site then finds or makes the project's document as before).
+  // Returns false when the text is not a Google Docs link.
+  function setProjectGdoc(p, txt) {
+    const t = String(txt || '').trim();
+    if (!t) { if (p.gdocManual) { delete p.gdocId; delete p.gdocManual; } return true; }
+    const id = docIdOf(t); if (!id) return false;
+    p.gdocId = id; p.gdocManual = true;
+    return true;
+  }
   const driveIdOf = (txt) => { const s = String(txt || '').trim(); const m = s.match(/folders\/([\w-]+)/) || s.match(/[?&]id=([\w-]+)/) || s.match(/^([\w-]{25,})$/); return m ? m[1] : ''; };
   async function resolveDriveFolder(txt) {
     const s = String(txt || '').trim(); if (!s) return '';
@@ -2541,15 +2554,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${PE_FIELDS.map(([k, l]) => `<td><input class="input" data-pf="${k}" placeholder="${esc(l)}${k === 'name' ? ' *' : ''}" value="${esc(p[k] || '')}"${k === 'client' ? ' list="peClients"' : ''}></td>`).join('')}
       <td><select class="input" data-pf="status">${dictOptions(PROJECT_STATUS, p.status)}</select></td>
       <td class="pe-drive"><input class="input" data-pf="driveFolder" dir="ltr" placeholder="קישור או נתיב לתיקייה ב-Drive" value="${esc(dv)}" title="קישור לתיקייה (https://drive.google.com/drive/folders/...) או נתיב, למשל: פרויקטים פמי\\שם הפרויקט"><span class="pe-st" data-pst></span></td>
+      <td class="pe-drive"><input class="input" data-pf="gdoc" dir="ltr" placeholder="קישור לקובץ Google Docs" value="${esc(p.gdocManual ? gdocUrl(p) : '')}" title="קישור לקובץ Google Docs (https://docs.google.com/document/d/...). כל דוח וסיכום של הפרויקט יתעדכן בקובץ הזה"><span class="pe-st" data-pgst></span></td>
       <td class="pe-acts">${isNew ? '<button type="button" class="btn sm primary" data-pesave>שמירה</button><button type="button" class="btn sm" data-pecancel title="ביטול">✕</button>'
-        : `${p.driveFolder ? `<a class="btn sm" href="${esc(driveUrl(p))}" target="_blank" rel="noopener" title="פתיחת התיקייה ב-Drive">📁</a>` : ''}<button type="button" class="btn sm" data-pefull title="כל פרטי הפרויקט">✏️</button>`}</td></tr>`;
+        : `${p.driveFolder ? `<a class="btn sm" href="${esc(driveUrl(p))}" target="_blank" rel="noopener" title="פתיחת התיקייה ב-Drive">📁</a>` : ''}${p.gdocId ? `<a class="btn sm" href="${esc(gdocUrl(p))}" target="_blank" rel="noopener" title="פתיחת קובץ ה-Google Docs של הפרויקט">📝</a>` : ''}<button type="button" class="btn sm" data-pefull title="כל פרטי הפרויקט">✏️</button>`}</td></tr>`;
   }
   function renderProjEdit(el, list) {
     const clients = Array.from(new Set(db.projects.map((p) => (p.client || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'he'));
     const rows = list.slice().sort((a, b) => (clientKey(a) || '\uffff').localeCompare(clientKey(b) || '\uffff', 'he') || (a.name || '').localeCompare(b.name || '', 'he'));
     return `<div class="hint" style="margin-bottom:10px">כל שינוי נשמר מיד. בתיקייה ב-Drive אפשר להדביק קישור, או לכתוב נתיב (למשל <span dir="ltr">פרויקטים פמי\\שם הפרויקט</span>) והמערכת תאתר את התיקייה.</div>
-      <div class="card table-wrap"><table class="pe-table"><thead><tr>${PE_FIELDS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>סטטוס</th><th>תיקייה ב-Drive</th><th></th></tr></thead>
-      <tbody>${ui.projNew ? projEditRow(null) : ''}${rows.map(projEditRow).join('')}${!rows.length && !ui.projNew ? '<tr><td colspan="7" class="empty">לא נמצאו פרויקטים</td></tr>' : ''}</tbody></table></div>
+      <div class="card table-wrap"><table class="pe-table"><thead><tr>${PE_FIELDS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>סטטוס</th><th>תיקייה ב-Drive</th><th>קובץ Google Docs לעדכונים</th><th></th></tr></thead>
+      <tbody>${ui.projNew ? projEditRow(null) : ''}${rows.map(projEditRow).join('')}${!rows.length && !ui.projNew ? '<tr><td colspan="8" class="empty">לא נמצאו פרויקטים</td></tr>' : ''}</tbody></table></div>
       <datalist id="peClients">${clients.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`;
   }
   function wireProjEdit(el) {
@@ -2562,7 +2576,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           const data = {}; $$('[data-pf]', tr).forEach((i) => { data[i.dataset.pf] = i.value.trim(); });
           if (!data.name) { toast('צריך לכתוב שם לפרויקט'); nm.focus(); return; }
           const txt = data.driveFolder; delete data.driveFolder;
+          const gtxt = data.gdoc; delete data.gdoc;
+          if (gtxt && !docIdOf(gtxt)) { toast('הקישור לקובץ ה-Google Docs לא תקין. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
           const rec = Object.assign({ id: uid(), progress: 0, start: todayStr(), end: '', budget: '', notes: '', driveFolder: '' }, data);
+          if (gtxt) setProjectGdoc(rec, gtxt);
           db.projects.push(rec); logProgress(rec);
           ui.projNew = false; save(); render(); toast('הפרויקט נוסף');
           if (txt) setProjectDrive(rec, txt, (e) => { save(); render(); if (e) toast(e.message); });
@@ -2579,6 +2596,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         inp.addEventListener('change', () => {
           const k = inp.dataset.pf, v = inp.value.trim();
           if (k === 'name' && !v) { inp.value = p.name; toast('לפרויקט חייב להיות שם'); return; }
+          if (k === 'gdoc') {
+            const gs = $('[data-pgst]', tr);
+            const show = (t, bad) => { if (gs) { gs.textContent = t; gs.classList.toggle('bad', !!bad); } };
+            if (!setProjectGdoc(p, v)) { show('קישור לא תקין. צריך קישור לקובץ Google Docs', true); return; }
+            save(); show(p.gdocManual ? '✓ נשמר. הדוחות והסיכומים יתעדכנו בקובץ הזה' : '');
+            if (p.gdocManual) inp.value = gdocUrl(p);
+            return;
+          }
           if (k === 'driveFolder') {
             status(tr, v && !driveIdOf(v) ? 'מאתר...' : '');
             setProjectDrive(p, v, (e) => {
@@ -3594,12 +3619,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${p.driveFolder ? `<a class="btn sm" ${lpAttr(p)}>📋 נתיב התיקייה</a><a class="btn sm" href="${projSecHref(p, 'folders')}">📁 כל התיקיות</a>` : ''}
           ${clientKey(p) ? `${clientFolderLink(clientKey(p), 'btn sm', '🗂️ תיקיית ' + esc(clientKey(p)))}<a class="btn sm" href="${clientHref(clientKey(p))}" title="סטטוסים ודוחות של כל הפרויקטים של הלקוח">📊 ${esc(clientGenName(clientKey(p)))}</a>` : ''}
           ${GOOGLE && mailQ ? '<a class="btn sm" href="#mail" data-pmail>✉️ מיילים</a>' : ''}
+          ${p.gdocId ? `<a class="btn sm" href="${esc(gdocUrl(p))}" target="_blank" rel="noopener" title="כל דוח וסיכום של הפרויקט מתעדכן בקובץ הזה">📝 Google Docs</a>` : ''}
+          <button class="btn sm" data-pgdoc title="${p.gdocManual ? 'שינוי הקישור לקובץ ה-Google Docs של הפרויקט' : 'הוספת קישור לקובץ Google Docs שבו יתעדכנו הדוחות והסיכומים'}">${p.gdocManual ? '✏️ קישור Docs' : '🔗 קישור ל-Docs'}</button>
           <button class="btn sm" data-pedit>עריכה</button>
         </div>
       </div>
       ${phaseCardHtml(p, tasks)}
       ${projTilesHtml(p, counts)}`;
       $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', () => openProjectForm(p)));
+      $$('[data-pgdoc]', el).forEach((b) => b.addEventListener('click', () => openGdocLinkForm(p)));
       const pm = $('[data-pmail]', el);
       if (pm) pm.addEventListener('click', () => { ui.gMailQ = mailQ; });
       const pr = $('[data-pprog]', el);
@@ -4449,6 +4477,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field"><label>תקציב (₪, לפני מע״מ)</label><input class="input" type="number" min="0" name="budget" value="${esc(p.budget)}"></div>
       <div class="field"><label>התקדמות בשלב הנוכחי (תכנון / ביצוע): <output id="progOut">${p.progress || 0}</output>%</label><input type="range" min="0" max="100" step="5" name="progress" value="${p.progress || 0}" oninput="document.getElementById('progOut').textContent=this.value"></div>
       <div class="field full"><label>תיקיית הפרויקט ב-Google Drive: קישור או נתיב</label><input class="input" name="driveFolder" dir="ltr" placeholder="https://drive.google.com/drive/folders/...  או  פרויקטים פמי\\שם הפרויקט" value="${p.driveFolder ? esc(driveUrl(p)) : ''}"></div>
+      <div class="field full"><label>📝 קובץ Google Docs לעדכונים: קישור</label><input class="input" name="gdocLink" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${p.gdocManual ? esc(gdocUrl(p)) : ''}">
+        <span class="hint">${p.gdocId && !p.gdocManual ? `כרגע הדוחות נכתבים ל<a href="${esc(gdocUrl(p))}" target="_blank" rel="noopener">מסמך שהמערכת בחרה בתיקיית הפרויקט</a>. ` : ''}כל דוח פיקוח וסיכום פגישה של הפרויקט יתעדכן בקובץ הזה בכל שמירה. ריק: המערכת בוחרת את המסמך בתיקיית הפרויקט.</span></div>
       <div class="field full"><label>תבנית לדוחות פיקוח ולסיכומי פגישות: מפרויקט אחר</label><select class="input" name="templateFrom"><option value="">ללא (לפי המסמכים של הפרויקט עצמו)</option>${db.projects.filter((x) => x !== proj).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he')).map((x) => `<option value="${esc(x.id)}" ${x.id === p.templateFrom ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <span class="hint">עד שיהיה לפרויקט דוח או סיכום משלו, המסמך החדש יציע להעתיק את הנושאים מהמסמך האחרון של הפרויקט שנבחר.</span></div>
       <div class="field full"><label>אנשי הפרויקט (תפקיד ושם)</label>
@@ -4462,11 +4492,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // Keep only the folder id, from a full Drive link or a bare id; a path is looked up after saving.
       const driveTxt = data.driveFolder || '';
       data.driveFolder = driveIdOf(driveTxt) || (driveTxt && proj && proj.driveFolder) || '';
+      const gdocTxt = data.gdocLink || ''; delete data.gdocLink;
       const changed = !proj || proj.progress !== data.progress || proj.status !== data.status;
       const rec = proj ? Object.assign(proj, data) : Object.assign({ id: uid() }, data);
       if (!proj) db.projects.push(rec);
+      const gdocBad = !setProjectGdoc(rec, gdocTxt);
       if (changed) logProgress(rec);
-      save(); render(); toast(proj ? 'הפרויקט עודכן' : 'הפרויקט נוסף');
+      save(); render(); toast(gdocBad ? 'הפרויקט נשמר, אבל הקישור לקובץ ה-Google Docs לא תקין ולא נשמר. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/' : proj ? 'הפרויקט עודכן' : 'הפרויקט נוסף');
       if (driveTxt && !driveIdOf(driveTxt)) setProjectDrive(rec, driveTxt);
     },
     proj ? () => {
@@ -4476,6 +4508,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (currentView() === 'project') location.hash = 'projects'; else render();
     } : null, 'המשימות, החשבונות והפרוטוקולים של הפרויקט יישארו, בלי שיוך לפרויקט.');
     wireTeamEditor($('#modalBody'), p);
+  }
+  // The project's Google Docs link on its own: paste, change or remove it.
+  function openGdocLinkForm(p) {
+    openModal('קישור לקובץ Google Docs', `
+      <div class="field full"><label>קישור לקובץ Google Docs</label><input class="input" name="gdocLink" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${p.gdocManual ? esc(gdocUrl(p)) : ''}">
+        <span class="hint">כל דוח פיקוח וסיכום פגישה של הפרויקט ייכתב לקובץ הזה בכל שמירה. צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. השאירו ריק כדי שהמערכת תבחר את המסמך בתיקיית הפרויקט.</span>
+        ${p.gdocId && !p.gdocManual ? `<span class="hint">כרגע: <a href="${esc(gdocUrl(p))}" target="_blank" rel="noopener">המסמך שהמערכת בחרה</a></span>` : ''}</div>`,
+    (data) => {
+      if (!setProjectGdoc(p, data.gdocLink)) { toast('הקישור לא תקין ולא נשמר. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
+      save(); render(); toast(p.gdocManual ? 'הקישור נשמר. הדוחות והסיכומים של הפרויקט יתעדכנו בקובץ הזה' : 'הקישור הוסר');
+    }, () => {});
+    const inp = $('#modalBody [name="gdocLink"]'); if (inp) inp.focus();
   }
   function readTeamRows(root) {
     return $$('[data-team] .team-row', root).map((r) => ({ role: $('[data-tk="role"]', r).value.trim(), name: $('[data-tk="name"]', r).value.trim(), phone: $('[data-tk="phone"]', r).value.trim() }))
@@ -5870,6 +5914,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
       ${GOOGLE ? `<div class="field"><label>📝 מסמך ה-Google Docs הקבוע של הפרויקט</label><select class="input" name="gdocPick" data-gdocpick></select>
+        <input class="input" name="gdocPaste" data-gdoclink dir="ltr" placeholder="או הדביקו קישור לקובץ Google Docs" style="margin-top:6px">
         <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto)}</span>
         <span class="hint">כל השמירות של כל הדוחות והסיכומים בפרויקט נכתבות לאותו קובץ. בחירת קובץ אחר משנה אותו לכל הפרויקט.</span></div>` : ''}
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
@@ -5979,6 +6024,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const persist = (data, auto) => {
       const raw = readProtoItems();
       const pick = gpTouched ? data.gdocPick : undefined; delete data.gdocPick; delete data.tplFrom;
+      const pickLink = docIdOf(data.gdocPaste); delete data.gdocPaste;
       protoFormFinish(data);
       data.emailTo = cleanEmails(data.emailTo).split(',').filter(Boolean).join(', ');
       if (rec && !db.protocols.includes(rec)) rec = byId(db.protocols, rec.id) || null;
@@ -5993,7 +6039,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
       // Another document chosen as the project's fixed document: from now on all its reports go there.
       const pjPick = byId(db.projects, rec.projectId);
-      if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) pjPick.gdocId = pick;
+      if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
+      else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
       if (auto) rec.editing = { by: (me && me.name) || '', at: Date.now() }; else delete rec.editing;
       save();
       protoGdocSync(rec, !auto);
@@ -6814,6 +6861,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // and that the user can edit. Otherwise the next one of the project's documents (newest first).
   const gdocOk = new Set();
   async function protoGdocTarget(pj, kind) {
+    // A link pasted for the project: always that file, never another one instead.
+    if (pj.gdocManual && pj.gdocId) {
+      if (gdocOk.has(pj.gdocId)) return pj.gdocId;
+      let m;
+      try { m = await G.drive.meta(pj.gdocId, 'id,trashed,mimeType,capabilities(canEdit)'); }
+      catch (e) { if (e && e.status === 404) throw Object.assign(new Error('קובץ ה-Google Docs שבקישור של הפרויקט לא נמצא, או שאין לחשבון המחובר גישה אליו'), { linkErr: true }); throw e; }
+      if (m.trashed) throw Object.assign(new Error('קובץ ה-Google Docs שבקישור של הפרויקט נמצא באשפה'), { linkErr: true });
+      if (m.mimeType !== 'application/vnd.google-apps.document') throw Object.assign(new Error('הקישור של הפרויקט אינו לקובץ Google Docs'), { linkErr: true });
+      if (m.capabilities && m.capabilities.canEdit === false) throw Object.assign(new Error('אין לחשבון המחובר הרשאת עריכה לקובץ ה-Google Docs שבקישור של הפרויקט'), { linkErr: true });
+      gdocOk.add(pj.gdocId);
+      return pj.gdocId;
+    }
     const g = pj.gdocs || {};
     const ids = Array.from(new Set([pj.gdocId, g[kind], g.report, g.meeting].concat(projGdocs(pj.id).map((x) => x.id)).filter(Boolean)));
     for (const id of ids) {
@@ -6869,7 +6928,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       gdocState[id] = { s: 'ok', at: Date.now() };
     } catch (e) {
       const scope = e && (e.status === 403 || e.status === 401) && /scope|insufficient|permission/i.test(e.message || '');
-      gdocState[id] = { s: 'err', scope, m: scope ? 'חסרה הרשאה לעדכן קבצים ב-Drive. <a href="#" data-gdocauth>אישור עכשיו</a>'
+      gdocState[id] = { s: 'err', scope, m: e && e.linkErr ? esc(e.message) : scope ? 'חסרה הרשאה לעדכן קבצים ב-Drive. <a href="#" data-gdocauth>אישור עכשיו</a>'
         : e && (e.status === 403 || e.status === 404) ? 'אין הרשאת עריכה למסמך הקבוע של הפרויקט. בדקו שהוא משותף אליכם לעריכה' : esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : '') };
     }
     if (gdocState[id].s === 'err') toast('Google Docs לא עודכן: ' + gdocState[id].m.replace(/<[^>]+>/g, ''));
