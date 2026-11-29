@@ -191,6 +191,25 @@ a.btn { text-decoration: none; color: inherit; }
 /* Toolbar */
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
 .toolbar .spacer { flex: 1; }
+.pe-table th, .pe-table td { padding: 6px; vertical-align: top; }
+.pe-table .input { width: 100%; min-width: 110px; padding: 6px 8px; font-size: 13px; }
+.pe-table .pe-drive { min-width: 220px; }
+.pe-table .pe-acts { white-space: nowrap; display: flex; gap: 4px; }
+.pe-table .pe-st { display: block; font-size: 11px; color: var(--green, #1a7f37); margin-top: 2px; }
+.pe-table .pe-st.bad { color: var(--red, #c62828); }
+.pe-table .pe-st:empty { display: none; }
+.pe-table tr.pe-new td { background: var(--primary-soft); }
+.pe-table .input.pe-ok { border-color: var(--green, #1a7f37); }
+@media (max-width: 760px) {
+  .pe-table thead { display: none; }
+  .pe-table, .pe-table tbody { display: block; }
+  .pe-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+  .pe-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .pe-table td:first-child, .pe-table .pe-drive { grid-column: 1 / -1; }
+  .pe-table .pe-drive { min-width: 0; }
+  .pe-table .input { min-width: 0; }
+  .pe-table td:first-child .input { font-weight: 600; }
+}
 .input, select.input, textarea.input {
   border: 1px solid var(--border); background: var(--surface);
   border-radius: 8px; padding: 8px 10px; min-width: 0;
@@ -1651,7 +1670,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     mail: { title: 'מיילים', render: renderMailbox },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'project', protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' } };
+  const ui = { taskView: 'projects', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'project', protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -2441,6 +2460,109 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="ptile-meta"><span class="pdot ${st ? st.color : 'gray'}"></span>${esc(st ? st.label : 'ללא סטטוס')}</div></div>`;
   }
 
+  // ---------- A project's Drive folder: from a link, a folder id, or a path ----------
+  // A link (…/folders/<id> or ?id=<id>) or a bare id is used as is. A path ("G:\My Drive\פרויקטים פמי\X\Y",
+  // "פרויקטים פמי/X" or just the folder's name) is looked up in the company's projects folder, folder by folder
+  // (needs Google connected). Returns the folder id; '' for an empty text; throws with a message otherwise.
+  const driveIdOf = (txt) => { const s = String(txt || '').trim(); const m = s.match(/folders\/([\w-]+)/) || s.match(/[?&]id=([\w-]+)/) || s.match(/^([\w-]{25,})$/); return m ? m[1] : ''; };
+  async function resolveDriveFolder(txt) {
+    const s = String(txt || '').trim(); if (!s) return '';
+    const id = driveIdOf(s); if (id) return id;
+    if (!(GOOGLE && G.valid() && G.drive && G.drive.browse)) throw new Error('כדי לאתר תיקייה לפי נתיב צריך לחבר את חשבון ה-Google. אפשר גם להדביק קישור לתיקייה מ-Drive.');
+    const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    let parts = s.split(/[\\/]+/).map(norm).filter((x) => x && !/^[A-Za-z]:$/.test(x));
+    const rootName = norm(G.drive.projectsName || 'פרויקטים פמי');
+    const at = parts.lastIndexOf(rootName);
+    const root = await G.drive.projectsRoot();
+    const walk = async (list) => {
+      let cur = root;
+      for (const name of list) {
+        const r = await G.drive.browse(cur, { foldersOnly: true });
+        const hit = r.files.find((x) => norm(x.name) === name) || r.files.find((x) => norm(x.name).toLowerCase() === name.toLowerCase());
+        if (!hit) return '';
+        cur = hit.id; folderNames[hit.id] = hit.name;
+      }
+      return cur;
+    };
+    if (at >= 0) parts = parts.slice(at + 1);
+    if (!parts.length) return root;
+    // Without the projects folder in the path: the longest tail of the path that is found inside it.
+    for (let k = 0; k < (at >= 0 ? 1 : parts.length); k++) { const got = await walk(parts.slice(k)); if (got) return got; }
+    throw new Error(`התיקייה "${parts[parts.length - 1]}" לא נמצאה בתיקיית "${rootName}" ב-Drive`);
+  }
+  // Sets p.driveFolder from what was typed; a path is looked up in the background, then saved.
+  function setProjectDrive(p, txt, done) {
+    const id = driveIdOf(txt);
+    if (id || !String(txt || '').trim()) { p.driveFolder = id; if (done) done(null); return; }
+    resolveDriveFolder(txt).then((fid) => { p.driveFolder = fid; save(); if (done) done(null); else { render(); toast('תיקיית ה-Drive של הפרויקט נמצאה'); } })
+      .catch((e) => { if (done) done(e); else toast(e.message || 'איתור התיקייה ב-Drive נכשל'); });
+  }
+
+  // ---------- Projects page, edit mode: every project in one table, edited in place, and new projects ----------
+  const PE_FIELDS = [['name', 'שם הפרויקט'], ['client', 'לקוח'], ['location', 'מיקום'], ['manager', 'מנהל פרויקט']];
+  function projEditRow(p) {
+    const isNew = !p;
+    p = p || { name: '', client: '', location: '', manager: '', status: 'planning' };
+    const dv = p.driveFolder ? driveUrl(p) : '';
+    return `<tr data-peid="${isNew ? '' : esc(p.id)}"${isNew ? ' class="pe-new"' : ''}>
+      ${PE_FIELDS.map(([k, l]) => `<td><input class="input" data-pf="${k}" placeholder="${esc(l)}${k === 'name' ? ' *' : ''}" value="${esc(p[k] || '')}"${k === 'client' ? ' list="peClients"' : ''}></td>`).join('')}
+      <td><select class="input" data-pf="status">${dictOptions(PROJECT_STATUS, p.status)}</select></td>
+      <td class="pe-drive"><input class="input" data-pf="driveFolder" dir="ltr" placeholder="קישור או נתיב לתיקייה ב-Drive" value="${esc(dv)}" title="קישור לתיקייה (https://drive.google.com/drive/folders/...) או נתיב, למשל: פרויקטים פמי\\שם הפרויקט"><span class="pe-st" data-pst></span></td>
+      <td class="pe-acts">${isNew ? '<button type="button" class="btn sm primary" data-pesave>שמירה</button><button type="button" class="btn sm" data-pecancel title="ביטול">✕</button>'
+        : `${p.driveFolder ? `<a class="btn sm" href="${esc(driveUrl(p))}" target="_blank" rel="noopener" title="פתיחת התיקייה ב-Drive">📁</a>` : ''}<button type="button" class="btn sm" data-pefull title="כל פרטי הפרויקט">✏️</button>`}</td></tr>`;
+  }
+  function renderProjEdit(el, list) {
+    const clients = Array.from(new Set(db.projects.map((p) => (p.client || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'he'));
+    const rows = list.slice().sort((a, b) => (clientKey(a) || '\uffff').localeCompare(clientKey(b) || '\uffff', 'he') || (a.name || '').localeCompare(b.name || '', 'he'));
+    return `<div class="hint" style="margin-bottom:10px">כל שינוי נשמר מיד. בתיקייה ב-Drive אפשר להדביק קישור, או לכתוב נתיב (למשל <span dir="ltr">פרויקטים פמי\\שם הפרויקט</span>) והמערכת תאתר את התיקייה.</div>
+      <div class="card table-wrap"><table class="pe-table"><thead><tr>${PE_FIELDS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>סטטוס</th><th>תיקייה ב-Drive</th><th></th></tr></thead>
+      <tbody>${ui.projNew ? projEditRow(null) : ''}${rows.map(projEditRow).join('')}${!rows.length && !ui.projNew ? '<tr><td colspan="7" class="empty">לא נמצאו פרויקטים</td></tr>' : ''}</tbody></table></div>
+      <datalist id="peClients">${clients.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`;
+  }
+  function wireProjEdit(el) {
+    const status = (tr, txt, bad) => { const s = $('[data-pst]', tr); if (s) { s.textContent = txt; s.classList.toggle('bad', !!bad); } };
+    $$('.pe-table tr[data-peid]', el).forEach((tr) => {
+      const id = tr.dataset.peid;
+      if (!id) { // the new project's row
+        const nm = $('[data-pf="name"]', tr); nm.focus();
+        const add = () => {
+          const data = {}; $$('[data-pf]', tr).forEach((i) => { data[i.dataset.pf] = i.value.trim(); });
+          if (!data.name) { toast('צריך לכתוב שם לפרויקט'); nm.focus(); return; }
+          const txt = data.driveFolder; delete data.driveFolder;
+          const rec = Object.assign({ id: uid(), progress: 0, start: todayStr(), end: '', budget: '', notes: '', driveFolder: '' }, data);
+          db.projects.push(rec); logProgress(rec);
+          ui.projNew = false; save(); render(); toast('הפרויקט נוסף');
+          if (txt) setProjectDrive(rec, txt, (e) => { save(); render(); if (e) toast(e.message); });
+        };
+        $('[data-pesave]', tr).addEventListener('click', add);
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } else if (e.key === 'Escape') { e.stopPropagation(); ui.projNew = false; render(); } });
+        $('[data-pecancel]', tr).addEventListener('click', () => { ui.projNew = false; render(); });
+        return;
+      }
+      const p = byId(db.projects, id); if (!p) return;
+      const full = $('[data-pefull]', tr); if (full) full.addEventListener('click', () => openProjectForm(p));
+      $$('[data-pf]', tr).forEach((inp) => {
+        if (inp.tagName === 'INPUT') inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+        inp.addEventListener('change', () => {
+          const k = inp.dataset.pf, v = inp.value.trim();
+          if (k === 'name' && !v) { inp.value = p.name; toast('לפרויקט חייב להיות שם'); return; }
+          if (k === 'driveFolder') {
+            status(tr, v && !driveIdOf(v) ? 'מאתר...' : '');
+            setProjectDrive(p, v, (e) => {
+              if (e) { status(tr, e.message, true); return; }
+              save(); status(tr, p.driveFolder ? '✓ נשמר' : '');
+              if (p.driveFolder) inp.value = driveUrl(p);
+            });
+            return;
+          }
+          if (p[k] === v) return;
+          p[k] = v; if (k === 'status') logProgress(p);
+          save(); inp.classList.add('pe-ok'); setTimeout(() => inp.classList.remove('pe-ok'), 900);
+        });
+      });
+    });
+  }
+
   function renderProjects(el) {
     const q = ui.projQ.trim().toLowerCase();
     const match = (p) => !q || [p.name, p.client, p.location, p.manager].join(' ').toLowerCase().includes(q);
@@ -2490,14 +2612,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }).join('');
     el.innerHTML = `
       <div class="toolbar">
-        <div class="seg" id="projViews"><button data-v="client" class="${byClientView ? 'on' : ''}">לפי לקוח</button><button data-v="status" class="${byClientView ? '' : 'on'}">לפי סטטוס</button></div>
+        <div class="seg" id="projViews"${ui.projEdit ? ' style="display:none"' : ''}><button data-v="client" class="${byClientView ? 'on' : ''}">לפי לקוח</button><button data-v="status" class="${byClientView ? '' : 'on'}">לפי סטטוס</button></div>
         <input class="input search" id="prq" placeholder="חיפוש פרויקט או לקוח..." value="${esc(ui.projQ)}">
         <span class="hint">${all.length} פרויקטים</span>
         <span class="spacer"></span>
-        ${q || !all.length || byClientView ? '' : '<a href="#" class="hint" data-pg-all>פתיחת הכל</a>'}
-        ${isAdmin() ? '<button class="btn" id="driveImportBtn" title="מוסיף פרויקטים מתיקיית פרויקטים פמי שעדיין אינם במערכת">📁 ייבוא פרויקטים מה-Drive</button>' : ''}
+        ${q || !all.length || byClientView || ui.projEdit ? '' : '<a href="#" class="hint" data-pg-all>פתיחת הכל</a>'}
+        ${ui.projEdit ? '<button class="btn primary" id="projAddBtn">+ הוספת פרויקט</button>' : ''}
+        <button class="btn${ui.projEdit ? ' primary' : ''}" id="projEditBtn" title="עריכת פרטי הפרויקטים, הוספת פרויקט וקישור לתיקייה ב-Drive">${ui.projEdit ? '✓ סיום עריכה' : '✏️ עריכה'}</button>
       </div>
-      ${all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
+      ${ui.projEdit ? renderProjEdit(el, all) : all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
       <input type="file" accept="image/*" id="logoFile" hidden>`;
     $('#prq', el).addEventListener('input', (e) => { ui.projQ = e.target.value; renderProjects(el); const i = $('#prq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
     $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); }));
@@ -2507,8 +2630,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const syncAll = () => { if (allA) allA.textContent = $$('.pgroup', el).every((g) => g.classList.contains('open')) ? 'סגירת הכל' : 'פתיחת הכל'; };
     $$('.pgroup', el).forEach((g) => $('.pgroup-head', g).addEventListener('click', () => { setOpen(g, !g.classList.contains('open')); syncAll(); }));
     if (allA) { syncAll(); allA.addEventListener('click', (e) => { e.preventDefault(); const open = !$$('.pgroup', el).every((g) => g.classList.contains('open')); $$('.pgroup', el).forEach((g) => setOpen(g, open)); syncAll(); }); }
-    const di = $('#driveImportBtn', el);
-    if (di) di.addEventListener('click', () => importDriveProjects(true));
+    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); });
+    const pa = $('#projAddBtn', el);
+    if (pa) pa.addEventListener('click', () => { ui.projNew = true; renderProjects(el); });
+    if (ui.projEdit) wireProjEdit(el);
     // A client's logo, picked from the computer or the phone, shows on the client's row.
     const file = $('#logoFile', el); let logoFor = '';
     file.addEventListener('change', async () => {
@@ -4099,7 +4224,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field"><label>תאריך סיום מתוכנן</label><input class="input" type="date" name="end" value="${esc(p.end)}"></div>
       <div class="field"><label>תקציב (₪, לפני מע״מ)</label><input class="input" type="number" min="0" name="budget" value="${esc(p.budget)}"></div>
       <div class="field"><label>התקדמות בשלב הנוכחי (תכנון / ביצוע): <output id="progOut">${p.progress || 0}</output>%</label><input type="range" min="0" max="100" step="5" name="progress" value="${p.progress || 0}" oninput="document.getElementById('progOut').textContent=this.value"></div>
-      <div class="field full"><label>קישור לתיקיית הפרויקט ב-Google Drive</label><input class="input" name="driveFolder" dir="ltr" placeholder="https://drive.google.com/drive/folders/..." value="${p.driveFolder ? esc(driveUrl(p)) : ''}"></div>
+      <div class="field full"><label>תיקיית הפרויקט ב-Google Drive: קישור או נתיב</label><input class="input" name="driveFolder" dir="ltr" placeholder="https://drive.google.com/drive/folders/...  או  פרויקטים פמי\\שם הפרויקט" value="${p.driveFolder ? esc(driveUrl(p)) : ''}"></div>
       <div class="field full"><label>תבנית לדוחות פיקוח ולסיכומי פגישות: מפרויקט אחר</label><select class="input" name="templateFrom"><option value="">ללא (לפי המסמכים של הפרויקט עצמו)</option>${db.projects.filter((x) => x !== proj).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he')).map((x) => `<option value="${esc(x.id)}" ${x.id === p.templateFrom ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <span class="hint">עד שיהיה לפרויקט דוח או סיכום משלו, המסמך החדש יציע להעתיק את הנושאים מהמסמך האחרון של הפרויקט שנבחר.</span></div>
       <div class="field full"><label>אנשי הפרויקט (תפקיד ושם)</label>
@@ -4110,14 +4235,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     (data) => {
       data.team = readTeamRows($('#modalBody'));
       data.progress = Number(data.progress) || 0; data.budget = data.budget === '' ? '' : Number(data.budget);
-      // Keep only the folder id, from a full Drive link or a bare id.
-      const fm = (data.driveFolder || '').match(/folders\/([\w-]+)/) || (data.driveFolder || '').match(/[?&]id=([\w-]+)/) || (data.driveFolder || '').match(/^([\w-]{10,})$/);
-      data.driveFolder = fm ? fm[1] : '';
+      // Keep only the folder id, from a full Drive link or a bare id; a path is looked up after saving.
+      const driveTxt = data.driveFolder || '';
+      data.driveFolder = driveIdOf(driveTxt) || (driveTxt && proj && proj.driveFolder) || '';
       const changed = !proj || proj.progress !== data.progress || proj.status !== data.status;
       const rec = proj ? Object.assign(proj, data) : Object.assign({ id: uid() }, data);
       if (!proj) db.projects.push(rec);
       if (changed) logProgress(rec);
       save(); render(); toast(proj ? 'הפרויקט עודכן' : 'הפרויקט נוסף');
+      if (driveTxt && !driveIdOf(driveTxt)) setProjectDrive(rec, driveTxt);
     },
     proj ? () => {
       db.projects = db.projects.filter((x) => x !== proj);
