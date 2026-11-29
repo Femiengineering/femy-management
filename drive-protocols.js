@@ -2,7 +2,9 @@
 // Finds the meeting summaries and execution / supervision reports in the "פרויקטים פמי" folder and
 // links each one to its project by the folder it sits in. Two kinds:
 //   meeting - סיכומי פגישות: planning / coordination / consultants meetings, tours, committee protocols
-//   report  - דוחות ביצוע: supervision reports, upper supervision, handover and rejects reports
+//   report  - דוחות ביצוע: supervision reports, upper supervision, handover and rejects reports, status reports
+// A document outside every project folder keeps the folder it sits in right under the projects folder
+// (clientFolder: the client's general folder), so the client's page can show its general statuses and summaries.
 // The same file runs in the browser (live sync with the user's Google account) and in Node
 // (building protocols/drive-protocols.json, the list the site shows before any sync).
 (function (root) {
@@ -16,7 +18,7 @@
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   };
   // Words a document name must have to be looked at all (Drive "name contains" matches word prefixes).
-  const NAME_WORDS = ['סיכום', 'סיכומי', 'פרוטוקול', 'פרוקטוקול', 'פרוטוקוך', 'פיקוח', 'דוח', 'דוחות', 'ישיבה', 'פגישה', 'פגישות', 'סיור', 'מסירה'];
+  const NAME_WORDS = ['סיכום', 'סיכומי', 'פרוטוקול', 'פרוקטוקול', 'פרוטוקוך', 'פיקוח', 'דוח', 'דוחות', 'ישיבה', 'פגישה', 'פגישות', 'סיור', 'מסירה', 'סטטוס'];
 
   // Consultant reports, price comparisons and the like are not protocols.
   const EXCLUDE = /קרקע|תרמי|אקוסטי|עשן|להיתר|הצעות מחיר|הצעת מחיר|אומדן|אומדנים|עלויות|כמויות|מיכון|תכניות מפורטות|מגנטי|מפרט/;
@@ -28,6 +30,7 @@
     [/ריג.?קט/, 'דוח ריג\'קטים'],
     [/ביק[ו]?ר[וי]ים/, 'דוח ביקור'],
     [/סיכומי ביצוע|דו"?ח ביצוע/, 'דוח ביצוע'],
+    [/סטטוס/, 'דוח סטטוס'],
   ];
   const MEETINGS = [
     [/סיור קבלנ|סיור הריסה|סיור קבלני/, 'סיור קבלנים'],
@@ -76,8 +79,8 @@
     (files || []).forEach((f) => {
       const c = classify(f.name, f.mimeType);
       if (!c) return;
-      let at = (f.parents || [])[0]; const path = []; let guard = 0;
-      while (at && at !== rootId && !byFolder[at] && folders[at] && guard++ < 30) { path.unshift(clean(folders[at][1])); at = folders[at][0]; }
+      let at = (f.parents || [])[0]; const path = []; let guard = 0; let top = '';
+      while (at && at !== rootId && !byFolder[at] && folders[at] && guard++ < 30) { path.unshift(clean(folders[at][1])); top = at; at = folders[at][0]; }
       if (at !== rootId && !byFolder[at]) return; // outside the projects folder
       if (path.some((x) => SKIP_FOLDER.test(x))) return;
       const ps = byFolder[at] || [];
@@ -94,7 +97,7 @@
       const ext = DOC_MIMES[f.mimeType];
       let it = items.get(key);
       if (!it) {
-        it = { id: f.id, kind: c.kind, label: c.label, title, date: docDate(f.name, f.createdTime || f.modifiedTime), projectId: project ? project.id : '', projectFolder: project ? at : '', group, folder: path.join(' / '), files: [], modified: '' };
+        it = { id: f.id, kind: c.kind, label: c.label, title, date: docDate(f.name, f.createdTime || f.modifiedTime), projectId: project ? project.id : '', projectFolder: project ? at : '', clientFolder: project ? '' : top, group, folder: path.join(' / '), files: [], modified: '' };
         items.set(key, it);
       }
       it.files.push({ id: f.id, ext, name: clean(f.name) });
