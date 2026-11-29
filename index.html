@@ -1030,7 +1030,17 @@ label.ptk-photo { margin: 0; }
 @media (hover: none) { .dtile .g-copy { opacity: .7; } }
 .dtile.proj .dt-ic { filter: saturate(.8); }
 @media (max-width: 560px) { .dtiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; } .dtile { min-height: 96px; padding: 12px 6px 8px; } .dtile .dt-ic { font-size: 32px; } }
-.dfiles-h { font-size: 13px; color: var(--muted); font-weight: 700; margin: 6px 0 2px; }
+.dtiles .dfile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; text-align: center; padding: 16px 10px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); min-height: 112px; transition: border-color .12s, box-shadow .12s, transform .12s; }
+.dtiles .dfile:hover { border-color: var(--primary); box-shadow: 0 2px 10px rgba(0,0,0,.08); transform: translateY(-1px); }
+.dtiles .dfile.fp-on { background: var(--primary-soft); border-color: var(--primary); }
+.dtiles .dfile .dt-ic { font-size: 34px; line-height: 1; }
+.dtiles .dfile > a, .dtiles .dfile .pd-name a { flex: 0 1 auto; font-size: 13px; font-weight: 500; color: var(--text); text-decoration: none; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dtiles .dfile .pd-name { flex: 0 1 auto; }
+.dtiles .dfile small, .dtiles .dfile .pd-where { font-size: 11.5px; color: var(--muted); }
+.dtiles .dfile .g-copy { position: absolute; top: 6px; inset-inline-start: 6px; padding: 1px 5px; font-size: 12px; opacity: 0; transition: opacity .12s; }
+.dtiles .dfile:hover .g-copy, .dtiles .dfile:focus-within .g-copy { opacity: 1; }
+@media (hover: none) { .dtiles .dfile .g-copy { opacity: .7; } }
+@media (max-width: 560px) { .dtiles .dfile { min-height: 96px; padding: 12px 6px 8px; } .dtiles .dfile .dt-ic { font-size: 30px; } }
 /* Drive file preview: a panel on the side (full screen on a phone) */
 .g-file.fp-on { background: var(--primary-soft); border-radius: 6px; }
 .fpv { position: fixed; top: 0; bottom: 0; left: 0; width: min(560px, 40vw); background: var(--surface); box-shadow: 4px 0 24px rgba(0,0,0,.18); z-index: 55; display: flex; flex-direction: column; transform: translateX(-105%); transition: transform .18s ease; }
@@ -1471,7 +1481,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <a href="#projects" data-view="projects"><span class="ico">🏗️</span>פרויקטים</a>
         <a href="#protocols" data-view="protocols"><span class="ico">📝</span>פרוטוקולים</a>
         <a href="#mail" data-view="mail"><span class="ico">✉️</span>מיילים<span class="badge" id="badgeMail" style="display:none"></span></a>
-        <a href="#google" data-view="google"><span class="ico">📅</span>יומן, מייל ו-Drive</a>
+        <a href="#google" data-view="google"><span class="ico">📅</span>יומן</a>
+        <a href="#drive" data-view="drive"><span class="ico">📁</span>קבצים</a>
         <div class="nav-sep">עוד</div>
         <a href="#tasks" data-view="tasks" class="minor"><span class="ico">✅</span>כל המשימות<span class="badge" id="badgeTasks"></span></a>
         <a href="#contacts" data-view="contacts" class="minor"><span class="ico">📇</span>אנשי קשר</a>
@@ -1717,7 +1728,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     accounts: { title: 'חשבונות', render: renderAccounts },
     protocols: { title: 'פרוטוקולים', render: renderProtocols },
     contacts: { title: 'אנשי קשר', render: renderContacts },
-    google: { title: 'יומן, מייל ו-Drive', render: renderGoogle },
+    google: { title: 'יומן', render: (el) => { ui.gTab = 'calendar'; renderGoogle(el); } },
+    drive: { title: 'קבצים', render: (el) => { ui.gTab = 'drive'; renderGoogle(el); } },
     mail: { title: 'מיילים', render: renderMailbox },
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
@@ -1741,7 +1753,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const v = currentView();
     const curP = v === 'project' ? byId(db.projects, ui.projectId) : null;
     $('#pageTitle').textContent = curP ? curP.name + (ui.projSec ? ' · ' + PROJ_SECS[ui.projSec][1] : '') : v === 'client' ? clientGenName(ui.clientName) : v === 'folder' && ui.fold.name ? ui.fold.name : VIEWS[v].title;
-    $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === (v === 'project' || v === 'client' ? 'projects' : v === 'folder' ? 'google' : v)));
+    $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === (v === 'project' || v === 'client' ? 'projects' : v === 'folder' ? 'drive' : v)));
     const openTasks = db.tasks.filter((t) => t.status !== 'done').length;
     $('#badgeTasks').textContent = openTasks || '';
     $('#badgeTasks').style.display = openTasks ? '' : 'none';
@@ -2065,7 +2077,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function sheetStatusText() {
     const st = settings().sheetSync;
     if (sheetSyncing) return '🔄 מסנכרן מהגיליון "משימות פמי"...';
-    if (!st) return SYNC || (GOOGLE && G.status().connected) ? 'המשימות יסונכרנו מהגיליון "משימות פמי"' : 'כדי לסנכרן מהגיליון "משימות פמי", חברו את חשבון ה-Google (בלשונית יומן, מייל ו-Drive)';
+    if (!st) return SYNC || (GOOGLE && G.status().connected) ? 'המשימות יסונכרנו מהגיליון "משימות פמי"' : 'כדי לסנכרן מהגיליון "משימות פמי", חברו את חשבון ה-Google (בלשונית קבצים)';
     const min = Math.round((Date.now() - st.at) / 60000);
     return `מסונכרן מהגיליון "משימות פמי": ${st.tasks} משימות, ${st.contacts} אנשי קשר · ${min < 1 ? 'עכשיו' : min < 60 ? `לפני ${min} דק׳` : new Date(st.at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
   }
@@ -2951,11 +2963,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const tile = (f, href, ic, cls, title) => `<a class="dtile${cls || ''}" href="${esc(href)}" title="${esc(title || f.name)}"><span class="dt-ic">${ic}</span><span class="dt-name">${esc(f.name)}</span></a>`;
         const tiles = other.map((f) => tile(f, folderHref(f.id), '📁')).join('')
           + proj.map((f) => tile(f, '#project/' + encodeURIComponent(byFolder[f.id].id), '🏗️', ' proj', 'עמוד הפרויקט באתר')).join('');
-        sub.innerHTML = (tiles ? `<div class="dtiles">${tiles}</div>` : '')
-          + files.map((f, i) => `<div class="g-file pd-dir" data-clf="${i}">${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="">` : '<span>📄</span>'}<a href="#" data-clf="${i}" title="תצוגה מקדימה">${esc(f.name)}</a></div>`).join('')
-          || '<span class="hint">התיקייה ריקה</span>';
+        const ftiles = files.map((f, i) => `<div class="g-file dfile pd-dir" data-clf="${i}" title="${esc(f.name)}"><span class="dt-ic">${fileIc(f)}</span><a href="#" title="תצוגה מקדימה">${esc(f.name)}</a></div>`).join('');
+        sub.innerHTML = tiles || ftiles ? `<div class="dtiles">${tiles}${ftiles}</div>` : '<span class="hint">התיקייה ריקה</span>';
         $$('div[data-clf]', sub).forEach((r) => r.addEventListener('click', (e) => { e.preventDefault(); fileTap(files[Number(r.dataset.clf)], null, r); }));
-      }).catch(() => { if (sub.isConnected) sub.innerHTML = `<span class="hint">כדי לראות כאן את תיקיות הלקוח, חברו את חשבון ה-Google בלשונית <a href="#google">יומן, מייל ו-Drive</a>.</span>`; });
+      }).catch(() => { if (sub.isConnected) sub.innerHTML = `<span class="hint">כדי לראות כאן את תיקיות הלקוח, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</span>`; });
     }
     fillPhotos(el);
   }
@@ -3680,7 +3691,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // One tile's page: the way back to the project, the tiles as tabs, and the section itself.
     const tabs = `<div class="psec-tabs">${Object.keys(PROJ_SECS).map((k) => `<a href="${projSecHref(p, k)}" class="${k === sec ? 'on' : ''}">${PROJ_SECS[k][0]} ${PROJ_SECS[k][1]}</a>`).join('')}</div>`;
     const driveHint = !p.driveFolder ? '<div class="hint">לפרויקט הזה עוד אין קישור לתיקייה ב-Drive. <a href="#" data-pedit>הוספת קישור</a></div>'
-      : !showDrive ? `<div class="hint" style="margin-bottom:10px">כדי לדפדף כאן בתיקיות, חברו את חשבון ה-Google שלכם בלשונית <a href="#google">יומן, מייל ו-Drive</a>.</div><a class="btn" ${lpAttr(p)}>📋 העתק נתיב התיקייה</a>`
+      : !showDrive ? `<div class="hint" style="margin-bottom:10px">כדי לדפדף כאן בתיקיות, חברו את חשבון ה-Google שלכם בלשונית <a href="#drive">קבצים</a>.</div><a class="btn" ${lpAttr(p)}>📋 העתק נתיב התיקייה</a>`
       : '<div class="hint">טוען קבצים...</div>';
     let body = '';
     if (sec === 'folders') {
@@ -3701,7 +3712,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <label class="btn sm" title="העלאת תמונות מהגלריה או מהמחשב. כל תמונה נשמרת בתיקייה של התאריך שבו צולמה">🖼 העלאת תמונות<input type="file" accept="image/*" multiple hidden data-docgal></label>
             <a class="btn sm" href="#" data-docopen>פתיחה ב-Drive ↗</a></span>` : ''}</div>
           <div id="projGal">${!p.driveFolder ? '<div class="hint">לפרויקט הזה עוד אין קישור לתיקייה ב-Drive. <a href="#" data-pedit>הוספת קישור</a>, והתמונות יישמרו בה בתיקיית "תיעוד".</div>'
-            : !ready ? '<div class="hint">כדי לראות ולהעלות תמונות, חברו את חשבון ה-Google בלשונית <a href="#google">יומן, מייל ו-Drive</a>.</div>'
+            : !ready ? '<div class="hint">כדי לראות ולהעלות תמונות, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</div>'
             : '<div class="hint">טוען תמונות...</div>'}</div>
         </div>`;
     } else if (sec === 'tasks') {
@@ -3813,6 +3824,19 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const driveFolderUrl = (id) => 'https://drive.google.com/drive/folders/' + encodeURIComponent(id);
   // A folder link inside the site: opens the folder in the site's own folder view (#folder/<id>), not in Google Drive.
   const folderHref = (id) => '#folder/' + encodeURIComponent(id);
+  // A file's big icon on its tile, by its type.
+  const fileIc = (f) => {
+    const m = (f.mimeType || '').toLowerCase(); const ext = ((f.name || '').split('.').pop() || '').toLowerCase();
+    if (/pdf/.test(m) || ext === 'pdf') return '📕';
+    if (/^image\//.test(m) || /^(jpe?g|png|gif|webp|bmp|heic|svg)$/.test(ext)) return '🖼️';
+    if (/spreadsheet|excel|csv/.test(m) || /^(xlsx?|csv|xlsm)$/.test(ext)) return '📊';
+    if (/presentation|powerpoint/.test(m) || /^pptx?$/.test(ext)) return '📙';
+    if (/document|word/.test(m) || /^(docx?|rtf|txt)$/.test(ext)) return '📝';
+    if (/^video\//.test(m) || /^(mp4|mov|avi|mkv)$/.test(ext)) return '🎬';
+    if (/zip|compressed|rar/.test(m) || /^(zip|rar|7z)$/.test(ext)) return '🗜️';
+    if (/^(dwg|dxf|dwf|rvt|ifc)$/.test(ext)) return '📐';
+    return '📄';
+  };
   // One folder as a tile. attrs: on the tile; link: on its name; extra: under the name (date, path, copy button).
   const dTile = (name, attrs, link, extra, ic) => `<div class="dtile pd-dir" ${attrs || ''} title="${esc(name)}"><span class="dt-ic">${ic || '📁'}</span><a class="dt-name" ${link || ''}>${esc(name)}</a>${extra || ''}</div>`;
   async function listDriveFolder(id) {
@@ -3897,9 +3921,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const fileUrl = (f) => f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view');
       const dirs = shown.map((it, i) => (it.f.folder ? dTile(it.f.name, `data-i="${i}"`, `href="#" data-dir="${i}" title="פתיחת התיקייה"`, where(it) + copyBtn(`data-copy="${i}"`)) : '')).join('');
       const fls = shown.map((it, i) => (it.f.folder ? ''
-        : `<div class="g-file pd-dir" data-fi="${i}">${it.f.iconLink ? `<img src="${esc(it.f.iconLink)}" alt="">` : '<span>📄</span>'}<div class="pd-name"><a href="${esc(fileUrl(it.f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(it.f.name)}</a>${where(it)}</div>${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
+        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(it.f)}</span><div class="pd-name"><a href="${esc(fileUrl(it.f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(it.f.name)}</a>${where(it)}</div>${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
       box.innerHTML = `<div class="g-crumbs pd-crumbs"><b>תוצאות חיפוש: "${esc(q)}"</b><span style="flex:1"></span><button type="button" class="g-copy" data-clear>✕ ניקוי החיפוש</button></div>
-        <div class="dtiles">${dirs}</div>${fls ? `<div class="pd-list">${fls}</div>` : ''}
+        <div class="dtiles">${dirs}${fls}</div>
         ${dirs || fls ? '' : `<div class="hint" style="padding:8px 0">${ix.running ? 'מחפש...' : 'לא נמצא קובץ או תיקייה בשם הזה'}</div>`}
         <div class="hint" style="padding-top:8px">${hits.length} תוצאות${hits.length > shown.length ? ` (מוצגות ${shown.length})` : ''}${ix.running ? ` · סורק תיקיות... (${ix.items.length} פריטים עד עכשיו)` : ''}${!ix.running && ix.partial ? ' · ייתכן שחלק מהתיקיות לא נסרקו' : ''}</div>`;
       const pick = (i) => shown[Number(i)];
@@ -3946,10 +3970,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const fileUrl = (f) => f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view');
       const dirs = res.files.map((f, i) => (f.folder ? dTile(f.name, `data-i="${i}"`, `href="#" data-dir="${i}" title="פתיחת התיקייה"`, when(f) + copyBtn(`data-copy="${i}"`)) : '')).join('');
       const fls = res.files.map((f, i) => (f.folder ? ''
-        : `<div class="g-file pd-dir" data-fi="${i}">${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="">` : '<span>📄</span>'}<a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
+        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
       const nf = res.files.filter((f) => f.folder).length;
-      box.innerHTML = head + `<div class="dtiles">${dirs}</div>${fls ? `<div class="pd-list">${fls}</div>` : ''}${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
-        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון, רק תיקיות וסיכומים שכבר זוהו. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#google">יומן, מייל ו-Drive</a>' : ''}</div>`;
+      box.innerHTML = head + `<div class="dtiles">${dirs}${fls}</div>${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
+        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון, רק תיקיות וסיכומים שכבר זוהו. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
       bindHead();
       $$('[data-dir]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); open(res.files[Number(a.dataset.dir)]); }));
       $$('.pd-dir', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; open(res.files[Number(r.dataset.i)]); }));
@@ -4014,10 +4038,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const isDir = (f) => f.folder || f.mimeType === 'application/vnd.google-apps.folder';
       const dirs = res.files.map((f, i) => (isDir(f) ? dTile(f.name, `data-i="${i}"`, `href="#" data-dir="${i}" title="פתיחת התיקייה"`, when(f)) : '')).join('');
       const fls = res.files.map((f, i) => (isDir(f) ? ''
-        : `<div class="g-file pd-dir" data-fi="${i}">${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="">` : '<span>📄</span>'}<a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}</div>`)).join('');
+        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}</div>`)).join('');
       const nf = res.files.filter(isDir).length;
-      box.innerHTML = head() + `<div class="dtiles">${dirs}</div>${fls ? `<div class="pd-list">${fls}</div>` : ''}${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
-        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#google">יומן, מייל ו-Drive</a>' : ''}</div>`;
+      box.innerHTML = head() + `<div class="dtiles">${dirs}${fls}</div>${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
+        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
       bindHead();
       const open = (f) => go(path.concat([{ id: f.id, name: f.name }]));
       $$('[data-dir]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); open(res.files[Number(a.dataset.dir)]); }));
@@ -4027,7 +4051,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
     }).catch((e) => {
       if (!alive()) return;
-      box.innerHTML = head() + `<div class="hint" style="padding:8px 0">לא ניתן לטעון את התיקייה (${esc(gErr(e))}). כדי לראות אותה כאן, חברו את חשבון ה-Google בלשונית <a href="#google">יומן, מייל ו-Drive</a>.</div>`;
+      box.innerHTML = head() + `<div class="hint" style="padding:8px 0">לא ניתן לטעון את התיקייה (${esc(gErr(e))}). כדי לראות אותה כאן, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</div>`;
       bindHead();
     });
   }
@@ -4385,7 +4409,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function openHelperHelp(on) {
     return `<ol>
-        <li>צריך את <b>Google Drive למחשב</b> מותקן ומחובר, כך שהתיקייה "${esc((window.FemyGoogle && FemyGoogle.drive.projectsName) || 'פרויקטים פמי')}" מופיעה בכונן <b>${esc(localDrive().letter)}:</b> (אפשר לשנות את האות בלשונית <a href="#google">יומן, מייל ו-Drive</a> › Drive).</li>
+        <li>צריך את <b>Google Drive למחשב</b> מותקן ומחובר, כך שהתיקייה "${esc((window.FemyGoogle && FemyGoogle.drive.projectsName) || 'פרויקטים פמי')}" מופיעה בכונן <b>${esc(localDrive().letter)}:</b> (אפשר לשנות את האות בלשונית <a href="#drive">קבצים</a>).</li>
         <li><button type="button" class="btn sm primary" data-fphelper>⬇ הורדת קובץ ההתקנה</button> ואז לחיצה כפולה על femy-open-setup.cmd בשורת ההורדות. אם Windows מציג "Windows protected your PC", לוחצים "More info" ואז "Run anyway". לא צריך הרשאות מנהל.</li>
         <li>בסוף ההתקנה האתר נפתח מחדש והפתיחה הישירה מופעלת לבד. (או סמנו כאן: <label><input type="checkbox" data-fphelperon ${on ? 'checked' : ''}> התקנתי</label>)</li>
       </ol>
@@ -4464,7 +4488,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       'reg add "HKCU\\Software\\Classes\\femy-open\\shell\\open\\command" /ve /d "wscript.exe //E:jscript \\"%D%\\open.js\\" \\"%%1\\"" /f >nul',
       'echo.',
       'echo Done. Femy can now open Drive files on this computer.',
-      `start "" "${(location.origin + location.pathname).replace(/[^A-Za-z0-9:/._~%-]/g, encodeURIComponent).replace(/%/g, '%%')}?femyopen=${OPEN_HELPER_VER}#google"`,
+      `start "" "${(location.origin + location.pathname).replace(/[^A-Za-z0-9:/._~%-]/g, encodeURIComponent).replace(/%/g, '%%')}?femyopen=${OPEN_HELPER_VER}#drive"`,
       'echo To remove: reg delete "HKCU\\Software\\Classes\\femy-open" /f',
       'pause',
       '',
@@ -5172,7 +5196,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!camera && f.name && !/^image\.\w+$/i.test(f.name)) return f.name;
     const d = new Date(); return `${date} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}${ext}`;
   };
-  const docErr = (e) => (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקט ב-Drive. חברו מחדש את חשבון ה-Google בלשונית "יומן, מייל ו-Drive" ואשרו גישה מלאה ל-Drive.' : 'השמירה ב-Drive נכשלה' + (e && e.message ? ': ' + e.message : ''));
+  const docErr = (e) => (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקט ב-Drive. חברו מחדש את חשבון ה-Google בלשונית "קבצים" ואשרו גישה מלאה ל-Drive.' : 'השמירה ב-Drive נכשלה' + (e && e.message ? ': ' + e.message : ''));
   // Photos that could not reach Drive (no connection for a moment, typically right after the camera on a phone):
   // they are tried again when the page is back in front / online, and every half minute, until saved.
   const docQueue = [];
@@ -6452,7 +6476,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         $('.pi-photos', row).appendChild(pick);
         if (!pj) { pick.innerHTML = '<div class="hint">בחרו קודם את הפרויקט של הדוח.</div>'; return; }
         if (!pj.driveFolder) { pick.innerHTML = '<div class="hint">לפרויקט אין קישור לתיקייה ב-Drive. הוסיפו אותו בעריכת הפרויקט.</div>'; return; }
-        if (!docOk(pj)) { pick.innerHTML = '<div class="hint">כדי לבחור מתמונות הפרויקט, חברו את חשבון ה-Google בלשונית "יומן, מייל ו-Drive".</div>'; return; }
+        if (!docOk(pj)) { pick.innerHTML = '<div class="hint">כדי לבחור מתמונות הפרויקט, חברו את חשבון ה-Google בלשונית "קבצים".</div>'; return; }
         pick.innerHTML = '<div class="hint">טוען את התמונות האחרונות של הפרויקט...</div>';
         let res;
         try { res = await docList(pj); } catch (x) { pick.innerHTML = `<div class="hint">${esc(docErr(x))}</div>`; return; }
@@ -6921,7 +6945,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function protoGdocHtml(pr) {
     if (!GOOGLE) return '';
     const st = pr && gdocState[pr.id];
-    if (!G.silent()) return '📝 Google Docs: חברו את חשבון ה-Google (בלשונית יומן, מייל ו-Drive) כדי שהמסמך יתעדכן גם שם';
+    if (!G.silent()) return '📝 Google Docs: חברו את חשבון ה-Google (בלשונית קבצים) כדי שהמסמך יתעדכן גם שם';
     // Connected before the site could write into the office's documents: one more approval is needed.
     if (G.status().driveWrite === false && !(st && st.s === 'ok')) return '📝 כדי לעדכן את מסמך ה-Google Docs של הפרויקט צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a>';
     if (pr && protoOlder(pr) && !(st && st.s)) return '📝 בקובץ ה-Google Docs של הפרויקט נמצא מסמך חדש יותר, ולכן הוא לא מתעדכן מהמסמך הזה';
@@ -7788,7 +7812,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     const s = G.status();
     const tab = ui.gTab;
-    const tabs = [['calendar', '📅 יומן'], ['gmail', '✉️ מיילים'], ['drive', '📁 Drive']];
     el.innerHTML = `
       <div class="card card-pad g-conn">
         <span class="dot ${s.valid ? 'on' : s.connected ? 'warn' : ''}"></span>
@@ -7796,7 +7819,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         ${s.valid ? '' : `<button class="btn primary g-btn" data-gconnect>${s.connected ? 'חידוש החיבור' : 'חיבור לחשבון Google'}</button>`}
       </div>
       <div class="toolbar">
-        ${currentView() === 'mail' ? '' : `<div class="seg">${tabs.map(([k, l]) => `<button data-gtab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`}
         ${tab === 'gmail' && !ui.gMailOpen ? `<div class="seg">${MAIL_FILTERS.map(([k, l]) => `<button data-mfilter="${k}" class="${ui.gMailF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         <form class="g-search" id="gSearch"><input class="input" id="gq" type="search" placeholder="חיפוש: שולח, נושא, מילים מהמייל" value="${esc(ui.gMailQ)}"><button class="btn">חיפוש</button></form>` : ''}
         ${tab === 'drive' ? `<form class="g-search" id="gSearch"><input class="input" id="gq" placeholder="${ui.gDrivePath.length ? 'חיפוש בתיקייה הזו' : 'חיפוש פרויקט'}" value="${esc(ui.gDriveQ)}"><button class="btn">חיפוש</button></form>` : ''}
@@ -7809,7 +7831,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       </div>
       <div class="card card-pad" id="gArea"></div>`;
     const area = $('#gArea', el);
-    $$('[data-gtab]', el).forEach((b) => b.addEventListener('click', () => { if (b.dataset.gtab === 'gmail') { location.hash = 'mail'; return; } ui.gTab = b.dataset.gtab; renderGoogle(el); }));
     $$('[data-mfilter]', el).forEach((b) => b.addEventListener('click', () => { ui.gMailF = b.dataset.mfilter; ui.gMailList = null; renderGoogle(el); }));
     const gc = $('[data-gconnect]', el);
     if (gc) gc.addEventListener('click', () => G.connect().catch((e) => toast(gErr(e))));
@@ -7861,8 +7882,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const when = (f) => `<small>${esc(new Date(f.modifiedTime).toLocaleDateString('he-IL'))}</small>`;
         const copyBtn = (attr) => `<button type="button" class="g-copy" ${attr} title="העתקת הנתיב במחשב (Google Drive למחשב), להדבקה בסייר הקבצים עם Ctrl+L">📋 העתק נתיב</button>`;
         area.innerHTML = `<div class="g-crumbs">${crumbs.map((c, i) => i === crumbs.length - 1 ? `<b>${esc(c.name)}</b>` : `<a href="#" data-crumb="${i}">${esc(c.name)}</a>`).join(' <span class="hint">›</span> ')}<span style="flex:1"></span>${copyBtn('data-copyhere')}</div>`
-          + `<div class="dtiles">${res.files.filter((f) => f.folder).map((f) => dTile(f.name, '', `href="#" data-dir="${esc(f.id)}"`, when(f) + copyBtn(`data-copy="${esc(f.name)}"`).replace('📋 העתק נתיב', '📋'))).join('')}</div>`
-          + res.files.filter((f) => !f.folder).map((f) => `<div class="g-file pd-dir" data-fi="${esc(f.id)}">${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="">` : '📄'}<a href="#" data-fpv="${esc(f.id)}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${esc(f.name)}"`)}</div>`).join('')
+          + `<div class="dtiles">${res.files.filter((f) => f.folder).map((f) => dTile(f.name, '', `href="#" data-dir="${esc(f.id)}"`, when(f) + copyBtn(`data-copy="${esc(f.name)}"`).replace('📋 העתק נתיב', '📋'))).join('')}`
+          + res.files.filter((f) => !f.folder).map((f) => `<div class="g-file dfile pd-dir" data-fi="${esc(f.id)}"><span class="dt-ic">${fileIc(f)}</span><a href="#" data-fpv="${esc(f.id)}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${esc(f.name)}"`).replace('📋 העתק נתיב', '📋')}</div>`).join('') + '</div>'
           + (res.files.length ? '' : `<div class="empty">${ui.gDriveQ ? 'לא נמצא דבר בשם הזה' : here ? 'התיקייה ריקה' : 'אין תיקיות'}</div>`);
         $$('[data-dir]', area).forEach((a) => a.addEventListener('click', (e) => {
           e.preventDefault(); ui.gDrivePath = path.concat([{ id: a.dataset.dir, name: a.textContent }]); ui.gDriveQ = ''; renderGoogle(el);
@@ -9614,7 +9635,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     });
     window.addEventListener('hashchange', render);
     loadDriveProtos();
-    G.onChange(() => { if (currentView() === 'google' || currentView() === 'mail' || currentView() === 'settings') render(); refreshMailBadge(); });
+    G.onChange(() => { if (currentView() === 'google' || currentView() === 'drive' || currentView() === 'mail' || currentView() === 'settings') render(); refreshMailBadge(); });
     if (CLOUD) { render(); startCloud(); }
     else if (!localSession) { localGate(); }
     else {
