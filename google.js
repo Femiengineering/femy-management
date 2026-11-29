@@ -479,6 +479,10 @@
     const full = await pool(all, 8, (l) => json(GM + '/labels/' + encodeURIComponent(l.id)));
     return all.map((l, k) => Object.assign({}, l, full[k] || {}));
   }
+  // Only the names and ids, without the counts (fast).
+  async function labelList() { return (await json(GM + '/labels')).labels || []; }
+  // The ids of every conversation with a label (up to 500).
+  async function threadIds(labelId) { return ((await json(GM + '/threads?' + new URLSearchParams({ labelIds: labelId, maxResults: '500', fields: 'threads/id' }))).threads || []).map((t) => t.id); }
   async function createLabel(o) { return json(GM + '/labels', { method: 'POST', headers: JH, body: JSON.stringify(Object.assign({ labelListVisibility: 'labelShow', messageListVisibility: 'show' }, o)) }); }
   async function updateLabel(id, o) { return json(GM + '/labels/' + encodeURIComponent(id), { method: 'PATCH', headers: JH, body: JSON.stringify(o) }); }
   async function deleteLabel(id) { await api(await token(), GM + '/labels/' + encodeURIComponent(id), { method: 'DELETE' }); }
@@ -706,7 +710,7 @@
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
     calendar: { events, create: createEvent },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
-      labels, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
+      labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     drive: { exportFile, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME },
   };
 })();
