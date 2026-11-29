@@ -7776,12 +7776,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (t.labels.includes('SPAM') && M.view !== 'spam' && M.view !== 'search') return false;
     if (M.view === 'trash' && !t.labels.includes('TRASH')) return false;
     if (M.view === 'spam' && !t.labels.includes('SPAM')) return false;
+    if (M.view === 'inbox' && !t.labels.includes('INBOX')) return false; // the "ראשי" tab is a search, so check the label itself
     return (spec.labelIds || []).filter((l) => !/^CATEGORY_/.test(l)).every((l) => t.labels.includes(l));
   }
   async function mbAct(kind, ids, labelId, quietOverride) {
     if (!ids.length) return;
     if (!mbCanAct()) { mbSnack('צריך לאשר הרשאה נוספת ל-Gmail כדי לבצע פעולות מכאן.', 'אישור', () => G.connect().then(() => render()).catch((x) => toast(gErr(x)))); return; }
-    const a = kind === 'move' ? { add: [labelId], rm: M.view === 'label' ? [M.arg] : ['INBOX'], msg: (n) => `${n > 1 ? n + ' שיחות הועברו' : 'השיחה הועברה'} אל "${(mbLabel(labelId) || {}).name || ''}".`, undo: null }
+    const a = kind === 'move' ? { add: [labelId], rm: M.view === 'label' && M.arg !== 'INBOX' ? ['INBOX', M.arg] : ['INBOX'], msg: (n) => `${n > 1 ? n + ' שיחות הועברו' : 'השיחה הועברה'} אל "${(mbLabel(labelId) || {}).name || ''}".`, undo: null }
       : kind === 'label' ? { add: [labelId], quiet: true } : kind === 'unlabel' ? { rm: [labelId], msg: () => `התווית "${(mbLabel(labelId) || {}).name || ''}" הוסרה.` } : MB_ACTS[kind];
     if (!a) return;
     // Right away on the screen, then in Gmail.
@@ -7838,7 +7839,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       { icon: 'open_in_new', label: 'פתיחה ב-Gmail', fn: () => window.open(G.gmail.link({ threadId: ids[0] }), '_blank', 'noopener') },
     ]);
   }
-  // "העברה אל": a label (taken out of the current place), the inbox, spam or trash.
+  // "העברה אל": a label (always taken out of the inbox, and out of the current label), the inbox, spam or trash.
   function mbMoveMenu(a, ids) {
     const items = [];
     if (M.view !== 'inbox') items.push({ label: 'דואר נכנס', fn: () => mbAct(M.view === 'trash' ? 'untrash' : M.view === 'spam' ? 'notspam' : 'inbox', ids) });
