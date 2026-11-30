@@ -592,25 +592,35 @@ label.ptk-photo { margin: 0; }
 .tgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .tgroups .tgroup { margin-bottom: 0; }
 .ptiles.big .ptk .sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.tcubes { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
-.tcube { border: 1px solid var(--border); border-top: 3px solid #94a3b8; border-radius: 10px; padding: 8px 10px; background: #fff; display: flex; flex-direction: column; gap: 4px; cursor: pointer; min-width: 0; font-size: 12.5px; transition: box-shadow .15s, border-color .15s; }
-.tcube:hover { box-shadow: 0 3px 10px rgba(15,23,42,.08); }
-.tcube.p-urgent { border-top-color: var(--red); } .tcube.p-high { border-top-color: var(--amber); } .tcube.p-medium { border-top-color: var(--primary); }
-.tcube.od { background: #fff7f7; }
-.tcube.done { opacity: .6; } .tcube.done .tc-title { text-decoration: line-through; }
-.tc-top { display: flex; gap: 6px; align-items: flex-start; }
-.tc-top input { margin-top: 3px; flex-shrink: 0; }
-.tc-title { font-weight: 600; font-size: 13.5px; color: inherit; text-decoration: none; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; }
-.tc-title:hover { text-decoration: underline; }
-.tc-note { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--muted); }
+.tcubes { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; margin-top: 10px; }
+.tcube { border: 1px solid var(--pc-b, #cbd5e1); border-radius: 10px; padding: 7px 10px; background: var(--pc-bg, #f1f5f9); color: var(--pc-t, #1e293b); display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; font-size: 12.5px; transition: box-shadow .15s, transform .15s; }
+.tcube:hover { box-shadow: 0 3px 10px rgba(15,23,42,.12); }
+.tcube.p-urgent, .tleg .p-urgent { --pc-bg: #fecaca; --pc-b: #f87171; --pc-t: #7f1d1d; }
+.tcube.p-high, .tleg .p-high { --pc-bg: #fed7aa; --pc-b: #fb923c; --pc-t: #7c2d12; }
+.tcube.p-medium, .tleg .p-medium { --pc-bg: #fef08a; --pc-b: #eab308; --pc-t: #713f12; }
+.tcube.p-low, .tleg .p-low { --pc-bg: #bbf7d0; --pc-b: #4ade80; --pc-t: #14532d; }
+.tcube.done { opacity: .55; } .tcube.done .tc-title { text-decoration: line-through; }
+.tc-title { font-weight: 700; font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; }
+.tc-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; opacity: .9; }
 .tc-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.tc-proj { color: var(--text); font-weight: 500; }
-.tc-foot { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: auto; padding-top: 2px; }
-.tc-st, .tc-pr { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 7px; background: #f1f5f9; color: #475569; }
-.tc-st.s-doing { background: var(--primary-soft); color: var(--primary); } .tc-st.s-done { background: #dcfce7; color: #166534; }
-.tcube.p-urgent .tc-pr { background: #fee2e2; color: #b91c1c; } .tcube.p-high .tc-pr { background: var(--amber-soft); color: #92400e; }
-.tc-links { margin-inline-start: auto; display: inline-flex; gap: 6px; } .tc-links .tlink { font-size: 11.5px; }
+.tc-meta .overdue { color: #b91c1c; font-weight: 700; }
+.tcube.open { grid-column: 1 / -1; cursor: default; box-shadow: 0 4px 16px rgba(15,23,42,.14); }
+.tcube.open .tc-title { -webkit-line-clamp: unset; cursor: pointer; }
+.tc-exp { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--pc-b, #cbd5e1); display: flex; flex-direction: column; gap: 8px; color: #1e293b; }
+.tc-exp .tc-proj { font-size: 12px; }
+.tc-note { white-space: pre-wrap; font-size: 12.5px; max-height: 6.5em; overflow: auto; }
+.tc-who { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.7); border-radius: 8px; padding: 6px 8px; }
+.tc-who .ct-av { width: 30px; height: 30px; font-size: 14px; flex-shrink: 0; }
+.tc-who .grow { min-width: 0; } .tc-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.tc-acts .tlink { font-size: 12.5px; padding: 4px 10px; }
+.tc-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 6px; border-top: 1px dashed var(--pc-b, #cbd5e1); }
+.tc-foot .btn { font-size: 12.5px; }
+.tc-foot .tc-edit { margin-inline-start: auto; }
+.tleg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 12px; }
+.tleg span { background: var(--pc-bg); border: 1px solid var(--pc-b); color: var(--pc-t); border-radius: 999px; padding: 1px 9px; font-weight: 600; }
+.tsz-q { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.tsz-q button { text-align: start; }
 /* Home: projects by status, as tiles */
 .dstat { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .dstat-t { text-align: start; border: 1px solid var(--border); border-radius: 12px; background: #fff; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font: inherit; color: inherit; border-top: 4px solid var(--c, #94a3b8); transition: box-shadow .15s, transform .15s; min-width: 0; }
@@ -1761,7 +1771,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'project', protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'projects', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'project', protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -1896,8 +1906,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   const assignees = () => Array.from(new Set(db.tasks.map((t) => t.assignee).filter(Boolean))).sort();
 
-  const GROUP_VIEWS = ['priority', 'projects', 'client'];
-  const TASK_VIEWS = [['priority', 'לפי דחיפות'], ['projects', 'לפי פרויקט'], ['client', 'לפי לקוח'], ['board', 'לוח'], ['list', 'רשימה']];
+  const GROUP_VIEWS = ['projects', 'client', 'priority', 'date'];
+  const TASK_VIEWS = [['projects', 'לפי פרויקט'], ['client', 'לפי לקוח'], ['priority', 'לפי דחיפות'], ['date', 'לפי תאריך טיפול'], ['board', 'לוח'], ['list', 'רשימה']];
   function renderTasks(el) {
     const f = ui.taskFilter;
     el.innerHTML = `
@@ -1912,6 +1922,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${TASK_SHEET ? `<div class="sheet-bar"><span class="hint" id="sheetStatus">${sheetStatusText()}</span>
         <a class="hint" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון ↗</a>
         <button class="btn sm" id="sheetSyncBtn">🔄 סנכרון עכשיו</button></div>` : ''}
+      <div class="tleg"><span class="hint" style="background:none;border:0;padding:0;font-weight:400">צבע לפי דחיפות:</span>${PRIORITY.map((p) => `<span class="p-${p.id}">${esc(p.label)}</span>`).join('')}</div>
       <div id="taskArea"></div>`;
     const ssb = $('#sheetSyncBtn', el);
     if (ssb) ssb.addEventListener('click', () => syncTaskSheet(true));
@@ -1964,7 +1975,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const mode = ui.taskView;
       const projOf = (t) => byId(db.projects, t.projectId);
       let groups;
-      if (mode === 'priority') {
+      if (mode === 'date') {
+        // By the day the task is to be handled (its handling date, else its due date).
+        const DG = [['od', 'באיחור', (d) => d < 0], ['today', 'היום', (d) => d === 0], ['tom', 'מחר', (d) => d === 1], ['week', 'השבוע הקרוב', (d) => d > 1 && d <= 7], ['later', 'בהמשך', (d) => d > 7]];
+        groups = DG.map(([k, title, fn]) => ({ key: 'dt-' + k, title, head: '', add: {}, items: list.filter((t) => { const h = taskHandle(t); return h && fn(daysUntil(h)); }).sort((a, b) => taskHandle(a).localeCompare(taskHandle(b))) }));
+        groups.push({ key: 'dt-none', title: 'ללא תאריך', head: '', add: {}, items: list.filter((t) => !taskHandle(t)) });
+      } else if (mode === 'priority') {
         groups = PRIORITY.map((pr) => ({ key: 'pr-' + pr.id, title: pr.label, head: '', add: { priority: pr.id }, items: list.filter((t) => t.priority === pr.id) }));
       } else if (mode === 'client') {
         const clients = [];
@@ -1981,8 +1997,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const filtering = ui.taskFilter.q || ui.taskFilter.assignee || ui.taskFilter.priority || ui.taskFilter.project;
       const hasOpen = (g) => g.items.some((t) => t.status !== 'done');
       let shown = groups.filter((g) => g.items.length && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
-      if (mode !== 'priority') shown = shown.sort((a, b) => hasOpen(b) - hasOpen(a));
-      const cube = (t) => taskCube(t, { proj: mode !== 'projects', prio: mode !== 'priority' });
+      if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => hasOpen(b) - hasOpen(a));
+      const cube = (t) => taskCube(t);
       area.innerHTML = !shown.length ? `<div class="card empty">${filtering ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : '<div class="tgroups">' + shown.map((g) => {
         const open = g.items.filter((t) => t.status !== 'done'); const done = g.items.filter((t) => t.status === 'done');
         const odN = open.filter(isOverdueTask).length;
@@ -2163,6 +2179,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       id: t.id, sheet: true, sheetClient: t.client, sheetNum: t.num, title: t.title, notes: t.notes,
       projectId: t.group ? map[t.client + '|' + t.group] || '' : '', assignee: t.assignee, contactName: t.contactName, contactPhone: t.contactPhone, priority: t.priority, status: t.status, due: t.due,
       cal: old[t.id] && old[t.id].cal,
+      // What was done on the site stays until the sheet changes: the handling date, and "הושלם טיפול".
+      handle: old[t.id] && old[t.id].due === t.due && old[t.id].handle || '',
+      ...(old[t.id] && old[t.id].doneAt && t.status !== 'done' && (old[t.id].sheetStatus == null || old[t.id].sheetStatus === t.status) ? { status: 'done', doneAt: old[t.id].doneAt } : {}),
+      sheetStatus: t.status,
     }));
     // The tasks taken from the status reports (drv-t-) are replaced by the sheet, which is the real list.
     db.tasks = db.tasks.filter((t) => !t.sheet && !/^drv-t-/.test(t.id)).concat(fromSheet);
@@ -3780,28 +3800,80 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     openProtocolForm(null, { projectId: p.id, template: tpl, items: defaultItems(tpl).concat([{ topic: PHOTO_TOPIC, photos: ids.join(',') }]) });
   }
 
-  // A task as a small square: as much as fits, at a glance. Clicking it opens the task.
-  function taskCube(t, o) {
-    const opts = o || {};
-    const pj = byId(db.projects, t.projectId); const od = isOverdueTask(t); const done = t.status === 'done';
-    const pr = byId(PRIORITY, t.priority); const ts = byId(TASK_STATUS, t.status);
-    const note = (t.notes || '').split('\n').find((x) => x.trim()) || '';
-    return `<div class="tcube p-${esc(t.priority)}${done ? ' done' : ''}${od ? ' od' : ''}" data-id="${t.id}" title="${esc(t.title + (note ? '\n' + note : ''))}">
-      <div class="tc-top"><input type="checkbox" data-done ${done ? 'checked' : ''} title="סימון כהושלם"><a href="#" data-edit class="tc-title">${esc(t.title)}</a></div>
-      ${note ? `<div class="tc-note">${esc(note)}</div>` : ''}
+  // A task as a small square, colored all over by its urgency: the title, who handles it and the due date.
+  // Clicking it opens it in place: the contact (call, new mail, the existing thread), and at the bottom
+  // "הושלם טיפול" or "הקפצה" (which moves the handling date).
+  const taskHandle = (t) => t.handle || t.due || '';
+  function taskCube(t) {
+    const od = isOverdueTask(t); const done = t.status === 'done';
+    const open = ui.taskExp === t.id;
+    const h = t.handle && t.handle !== t.due ? t.handle : '';
+    return `<div class="tcube p-${esc(t.priority || 'medium')}${done ? ' done' : ''}${open ? ' open' : ''}" data-id="${esc(t.id)}" title="${open ? '' : esc(t.title)}">
+      <div class="tc-title">${esc(t.title)}</div>
       <div class="tc-meta">
-        ${opts.proj !== false && pj ? `<span class="tc-proj">🏗 ${esc(pj.name)}</span>` : ''}
-        ${t.assignee ? `<span>👤 ${esc(t.assignee)}</span>` : ''}
-        ${t.due ? `<span class="${od ? 'overdue' : ''}">📅 ${fmtDate(t.due)}</span>` : ''}
+        <span>👤 ${esc(t.assignee || 'לא שויך')}</span>
+        ${t.due ? `<span class="${od ? 'overdue' : ''}" title="תאריך יעד">📅 ${fmtDate(t.due)}</span>` : ''}
+        ${h ? `<span title="תאריך טיפול (אחרי הקפצה)">⏰ ${fmtDate(h)}</span>` : ''}
       </div>
-      <div class="tc-foot">${ts ? `<span class="tc-st s-${esc(t.status)}">${esc(ts.label)}</span>` : ''}${opts.prio !== false && pr ? `<span class="tc-pr">${esc(pr.label)}</span>` : ''}<span class="tc-links">${taskLinks(t)}</span></div>
+      ${open ? taskExpand(t) : ''}
     </div>`;
+  }
+  function taskExpand(t) {
+    const pj = byId(db.projects, t.projectId); const pr = byId(PRIORITY, t.priority); const ts = byId(TASK_STATUS, t.status);
+    const who = taskPerson(t); const c = contactFor(who.name);
+    const tel = telOf(who.phone); const done = t.status === 'done';
+    return `<div class="tc-exp">
+      <div class="tc-proj">${pj ? `🏗 ${esc(pj.name)}${pj.client ? ` · ${esc(pj.client)}` : ''}` : 'ללא פרויקט'}${pr ? ` · ${esc(pr.label)}` : ''}${ts ? ` · ${esc(ts.label)}` : ''}</div>
+      ${t.notes ? `<div class="tc-note">${esc(t.notes)}</div>` : ''}
+      <div class="tc-who"><div class="ct-av">${esc((who.name || '?').trim().charAt(0) || '?')}</div>
+        <div class="grow">${who.name ? `<b>${c ? `<a href="#" data-tcontact>${esc(who.name)}</a>` : esc(who.name)}</b><span class="hint">${esc([c && c.role, who.phone, who.email].filter(Boolean).join(' · '))}</span>` : '<span class="hint">אין איש קשר למשימה. אפשר להוסיף בעריכה.</span>'}</div></div>
+      <div class="tc-acts">
+        ${tel ? `<a class="tlink" href="tel:${esc(tel)}">📞 התקשרות</a>` : ''}
+        <a class="tlink" href="#" data-tnewmail>✉️ מייל חדש</a>
+        <a class="tlink" href="#" data-mail="${esc(t.id)}">🔗 שרשור קיים</a>
+      </div>
+      <div class="tc-foot">
+        ${done ? '<button class="btn sm" data-tundone>↩ החזרה לטיפול</button>' : '<button class="btn sm primary" data-tdone>✓ הושלם טיפול</button><button class="btn sm" data-tsnooze>⏰ הקפצה</button>'}
+        <button class="btn sm tc-edit" data-tedit>✏️ עריכה</button>
+      </div>
+    </div>`;
+  }
+  // Moves the task's handling date: a quick choice, or a date from the calendar.
+  function snoozeTask(t, after) {
+    const opts = [['מחר', 1], ['בעוד יומיים', 2], ['בעוד 3 ימים', 3], ['בעוד שבוע', 7], ['בעוד שבועיים', 14], ['בעוד חודש', 30]];
+    const set = (d) => { t.handle = d; save(); toast('תאריך הטיפול עודכן ל-' + fmtDate(d)); after && after(); };
+    const dlg = mbDialog('הקפצת המשימה', `<p class="hint">${esc(t.title)}${taskHandle(t) ? `<br>תאריך טיפול נוכחי: ${fmtDate(taskHandle(t))}` : ''}</p>
+      <div class="tsz-q">${opts.map(([l, n]) => `<button class="btn sm" data-tq="${addDays(n)}">${l} · ${fmtDate(addDays(n))}</button>`).join('')}</div>
+      <label class="mb-szlbl">או תאריך אחר:</label> <input type="date" class="input mb-szin" min="${addDays(1)}" value="${addDays(1)}">`, 'שמירה', (box) => {
+      const v = $('.mb-szin', box).value;
+      if (!v || v < todayStr()) { toast('בחרו תאריך'); return false; }
+      set(v);
+    });
+    $$('[data-tq]', dlg).forEach((b) => b.addEventListener('click', () => { dlg.remove(); set(b.dataset.tq); }));
   }
   function bindTaskCubes(root, redraw) {
     $$('.tcube', root).forEach((c) => {
       const t = byId(db.tasks, c.dataset.id); if (!t) return;
-      c.addEventListener('click', (e) => { if (e.target.closest('a:not([data-edit]), input, button')) return; e.preventDefault(); openTaskForm(t); });
-      $('[data-done]', c).addEventListener('change', (e) => { t.status = e.target.checked ? 'done' : 'todo'; save(); redraw(); updateBadge(); });
+      const open = ui.taskExp === t.id;
+      c.addEventListener('click', (e) => {
+        if (e.target.closest('a, button, input')) return;
+        if (open && !e.target.closest('.tc-title, .tc-meta')) return;
+        ui.taskExp = open ? '' : t.id; redraw();
+        if (!open) { const n = $(`.tcube[data-id="${CSS.escape(t.id)}"]`, root); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      });
+      if (!open) return;
+      const on = (sel, fn) => { const b = $(sel, c); if (b) b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); };
+      on('[data-tedit]', () => openTaskForm(t));
+      on('[data-tcontact]', () => { const x = contactFor(taskPerson(t).name); if (x) openContactView(x); });
+      on('[data-tnewmail]', () => {
+        const who = taskPerson(t); const pj = byId(db.projects, t.projectId);
+        const subject = (pj ? pj.name + ' - ' : '') + t.title;
+        if (GOOGLE && G.valid()) mbCompose({ to: who.email ? (who.name ? `${who.name} <${who.email}>` : who.email) : '', subject });
+        else location.href = `mailto:${encodeURIComponent(who.email || '')}?subject=${encodeURIComponent(subject)}`;
+      });
+      on('[data-tdone]', () => { t.status = 'done'; t.doneAt = Date.now(); ui.taskExp = ''; save(); redraw(); updateBadge(); toast('המשימה סומנה כהושלמה'); });
+      on('[data-tundone]', () => { t.status = t.sheet && t.sheetStatus && t.sheetStatus !== 'done' ? t.sheetStatus : 'todo'; delete t.doneAt; save(); redraw(); updateBadge(); });
+      on('[data-tsnooze]', () => snoozeTask(t, redraw));
     });
   }
 
