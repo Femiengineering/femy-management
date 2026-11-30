@@ -6562,7 +6562,43 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // A Word document (as exported from Google Docs) -> { date, reportNo, status, participants, ..., items }.
   const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  async function parseProtoDocx(buf, tpl) {
+  // The photos of each row of a Google Doc's topics table, read with the Docs API. A Google Doc exported as Word
+  // sometimes leaves its pictures out (they do show in its PDF), so they are taken from the document itself:
+  // [[blob, ...] per row of the table] or null.
+  async function docsRowImages(fileId) {
+    if (!(GOOGLE && G.valid() && G.docs && G.docs.get)) return null;
+    const doc = await G.docs.get(fileId);
+    const objs = Object.assign({}, doc.inlineObjects || {}, doc.positionedObjects || {});
+    const uriOf = (id) => { const o = objs[id]; const e = o && (o.inlineObjectProperties || o.positionedObjectProperties); const ip = e && e.embeddedObject && e.embeddedObject.imageProperties; return (ip && (ip.contentUri || ip.sourceUri)) || ''; };
+    const textOf = (content) => (content || []).map((el) => (el.paragraph ? (el.paragraph.elements || []).map((x) => (x.textRun ? x.textRun.content : '')).join('')
+      : el.table ? el.table.tableRows.map((r) => r.tableCells.map((c) => textOf(c.content)).join(' ')).join(' ') : '')).join('');
+    const imgsOf = (content, out) => {
+      (content || []).forEach((el) => {
+        if (el.paragraph) {
+          (el.paragraph.elements || []).forEach((x) => { if (x.inlineObjectElement) out.push(x.inlineObjectElement.inlineObjectId); });
+          (el.paragraph.positionedObjectIds || []).forEach((id) => out.push(id));
+        } else if (el.table) el.table.tableRows.forEach((r) => r.tableCells.forEach((c) => imgsOf(c.content, out)));
+      });
+      return out;
+    };
+    const t = ((doc.body && doc.body.content) || []).find((el) => el.table && el.table.tableRows.slice(0, 3).some((r) => r.tableCells.some((c) => /^\s*נושא/.test(textOf(c.content)))));
+    if (!t) return null;
+    const tok = await G.token().catch(() => '');
+    const out = [];
+    for (const r of t.table.tableRows) {
+      const blobs = [];
+      for (const id of imgsOf([].concat(...r.tableCells.map((c) => c.content || [])), [])) {
+        const u = uriOf(id); if (!u) continue;
+        let b = null;
+        try { const x = await fetch(u); if (x.ok) b = await x.blob(); } catch (e) { /* try with the sign-in below */ }
+        if (!b && tok) { try { const x = await fetch(u, { headers: { Authorization: 'Bearer ' + (tok.token || tok) } }); if (x.ok) b = await x.blob(); } catch (e) {} }
+        if (b) blobs.push(b);
+      }
+      out.push(blobs);
+    }
+    return out;
+  }
+  async function parseProtoDocx(buf, tpl, extRows) {
     const JSZip = await loadJSZip();
     const zip = await JSZip.loadAsync(buf);
     const xml = new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'), 'application/xml');
@@ -6621,6 +6657,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       rowPhotos.push(ids);
       ids.left = Array.from(trs[i].getElementsByTagName('w:tbl')).some((t) => t.getElementsByTagNameNS('*', 'blip').length);
     }
+    // No pictures in the Word file: from the Google Doc itself, row by row.
+    if (extRows && !rowPhotos.some((x) => x.length)) {
+      let ext = null;
+      try { ext = await extRows(); } catch (e) { ext = null; }
+      if (ext && ext.length === trs.length) {
+        for (let i = 0; i < ext.length; i++) for (const b of ext[i]) {
+          try { rowPhotos[i].push(await makePhoto(new File([b], 'photo.' + (/png/.test(b.type) ? 'png' : 'jpg'), { type: b.type || 'image/jpeg' }), true)); } catch (e) { /* not an image the browser can read */ }
+        }
+      }
+    }
     const addPhotos = (it, ids) => { if (it && ids.length) { it.photos = photoIds(it.photos).concat(ids).join(','); if (ids.left) it.photoPos = 'left'; } };
     const hi = rows.findIndex((r) => r.some((c) => /^נושא/.test(c.text)));
     const keyOf = (h) => (/^נושא/.test(h) ? 'topic' : /פירוט|סיכום|החלטות|תיאור/.test(h) ? 'details' : /הנחיות/.test(h) ? 'instructions'
@@ -6666,7 +6712,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!d || !d.file) return null;
     const key = d.file.id + '@' + d.at + '@' + tpl;
     if (!driveDocCache.has(key)) {
-      const pr = parseProtoDocx(await fetchDriveDocx(d.file), tpl).then((x) => Object.assign(x, { projectId, _drive: { name: d.item.title || d.file.name, id: d.file.id, ext: d.file.ext } }));
+      const pr = parseProtoDocx(await fetchDriveDocx(d.file), tpl, d.file.ext === 'gdoc' ? () => docsRowImages(d.file.id) : null).then((x) => Object.assign(x, { projectId, _drive: { name: d.item.title || d.file.name, id: d.file.id, ext: d.file.ext } }));
       driveDocCache.set(key, pr);
       pr.catch(() => driveDocCache.delete(key));
     }
