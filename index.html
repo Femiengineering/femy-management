@@ -488,6 +488,7 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .ptpl-l { font-weight: 600; font-size: 14px; white-space: nowrap; }
 .ptpl-sel { flex: 1 1 260px; min-width: 0; max-width: 520px; }
 .ptpl-h { flex-basis: 100%; margin: 0; }
+.ptpl-br { flex-basis: 100%; height: 0; }
 /* Project page: the Gantt chart. Positions are inset-inline-start, so time runs from right to left. */
 .phase-card { margin-bottom: 14px; }
 .gantt-title { font-size: 16px; margin: 0; }
@@ -5392,75 +5393,134 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const x = projTplList(p).find((g) => g.id === id);
     return (x && x.name) || (id === p.gdocId && p.gdocName) || '';
   }
+  // The folder scan, shared by the project page and the report form. done(): called when the list changes.
+  async function scanProjTpl(p, interactive, done) {
+    const st = tplScan[p.id] = tplScan[p.id] || {};
+    if (st.busy || !p.driveFolder || !GOOGLE) return;
+    st.busy = true; st.err = ''; if (done) done();
+    try {
+      if (interactive) await G.token();
+      st.list = await scanProjDocs(p); st.at = Date.now();
+      if (!st.list.length) st.err = 'לא נמצאו קובצי Google Docs בתיקיית הפרויקט';
+    } catch (e) { st.at = Date.now(); st.err = 'החיפוש בתיקייה נכשל: ' + gErr(e); }
+    finally { st.busy = false; if (done) done(); }
+  }
+  // Scanned in the background when Google is connected: once, and again after ten minutes.
+  function autoScanProjTpl(p, done) {
+    const st = tplScan[p.id];
+    if (GOOGLE && p.driveFolder && G.silent() && (!st || (!st.busy && Date.now() - (st.at || 0) > 600000))) scanProjTpl(p, false, done);
+  }
+  const tplOpt = (g, sel, fav) => `<option value="${esc(g.id)}" ${g.id === sel ? 'selected' : ''}>${g.id === fav ? '⭐ ' : ''}${esc(g.name || 'קובץ Google Docs')}${g.path ? ' · 📁 ' + esc(g.path) : ''}${g.date ? ' · ' + esc(fmtDate(String(g.date).slice(0, 10))) : ''}</option>`;
+  // The tail of a file list: the scan's state, and a link pasted by hand.
+  function tplListTail(p) {
+    const st = tplScan[p.id] || {};
+    if (st.busy) return '<option value="" disabled>⟳ מחפש קבצים בתיקיית הפרויקט...</option>';
+    if (st.err) return `<option value="__scan">⚠ ${esc(st.err)} · ניסיון חוזר</option>`;
+    if (!st.at && p.driveFolder && GOOGLE) return '<option value="__scan">🔍 חיפוש כל קובצי ה-Docs בתיקיית הפרויקט...</option>';
+    return '';
+  }
+  // ----- The preferred template: the Google Doc a new report of the project starts from -----
+  // p.tplDocId / p.tplDocName. A new supervision report or meeting summary takes its topics and texts from this file
+  // (instead of the latest document in the folder), and every topic is kept or edited as with a previous report.
+  function projFavOptions(p, sel) {
+    const fav = p.tplDocId || ''; const list = projTplList(p);
+    const cur = sel != null ? sel : fav;
+    let h = `<option value="" ${cur ? '' : 'selected'}>אוטומטי: המסמך האחרון של הפרויקט</option>`;
+    if (fav && !list.some((g) => g.id === fav)) h += tplOpt({ id: fav, name: p.tplDocName || 'הקובץ המועדף' }, cur, fav);
+    h += list.map((g) => tplOpt(g, cur, fav)).join('') + tplListTail(p);
+    h += '<option value="__paste">🔗 קובץ אחר: הדבקת קישור...</option>';
+    return h;
+  }
+  function setProjFav(p, id, name) {
+    if (id) { p.tplDocId = id; if (name) p.tplDocName = name; else delete p.tplDocName; }
+    else { delete p.tplDocId; delete p.tplDocName; }
+    save();
+  }
+  function openFavLinkForm(p, then) {
+    openModal('קובץ תבנית מועדף', `
+      <div class="field full"><label>קישור לקובץ Google Docs</label><input class="input" name="tdoc" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${p.tplDocId ? esc('https://docs.google.com/document/d/' + p.tplDocId + '/edit') : ''}">
+        <span class="hint">דוח פיקוח וסיכום פגישה חדשים בפרויקט ייפתחו לפי הקובץ הזה: הנושאים והטקסטים שבו מוצעים, וכל אחד משאירים או עורכים. ריק: בלי קובץ מועדף.</span></div>`,
+    (data) => {
+      const t = String((data && data.tdoc) || '').trim();
+      if (!t) { setProjFav(p, ''); toast('הקובץ המועדף הוסר'); if (then) then(''); else render(); return; }
+      const id = docIdOf(t); if (!id) { toast('הקישור לא תקין ולא נשמר. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
+      setProjFav(p, id, '');
+      if (G.silent()) G.drive.meta(id, 'id,name').then((m) => { if (m && m.name && p.tplDocId === id) { p.tplDocName = m.name; save(); render(); } }).catch(() => {});
+      toast('⭐ נשמר כקובץ התבנית המועדף של הפרויקט'); if (then) then(id); else render();
+    }, () => {});
+    const inp = $('#modalBody [name="tdoc"]'); if (inp) inp.focus();
+  }
+  // ----- The file the reports are written into (the project's fixed document) -----
   function projTplOptions(p) {
-    const cur = projTplCur(p); const st = tplScan[p.id] || {};
+    const cur = projTplCur(p);
     const list = projTplList(p);
-    const opt = (g) => `<option value="${esc(g.id)}" ${g.id === cur ? 'selected' : ''}>${esc(g.name || 'קובץ Google Docs')}${g.path ? ' · 📁 ' + esc(g.path) : ''}${g.date ? ' · ' + esc(fmtDate(String(g.date).slice(0, 10))) : ''}</option>`;
     let h = '';
-    if (!cur) h += '<option value="" selected>לא נבחר קובץ: בשמירה הראשונה ייווצר מסמך בתיקיית הפרויקט</option>';
-    else if (!list.some((g) => g.id === cur)) h += opt({ id: cur, name: projTplName(p, cur) || 'הקובץ המקושר' });
-    h += list.map(opt).join('');
-    if (st.busy) h += '<option value="" disabled>⟳ מחפש קבצים בתיקיית הפרויקט...</option>';
-    else if (st.err) h += `<option value="__scan">⚠ ${esc(st.err)} · ניסיון חוזר</option>`;
-    else if (!st.at && p.driveFolder && GOOGLE) h += '<option value="__scan">🔍 חיפוש כל קובצי ה-Docs בתיקיית הפרויקט...</option>';
+    if (!cur) h += '<option value="" selected>לא נבחר: בשמירה הראשונה ייווצר מסמך בתיקיית הפרויקט</option>';
+    else if (!list.some((g) => g.id === cur)) h += tplOpt({ id: cur, name: projTplName(p, cur) || 'הקובץ המקושר' }, cur);
+    h += list.map((g) => tplOpt(g, cur)).join('') + tplListTail(p);
     h += '<option value="__paste">🔗 קובץ אחר: הדבקת קישור...</option>';
     if (p.gdocManual) h += '<option value="__clear">✖ ביטול הבחירה (המערכת תבחר את המסמך)</option>';
     return h;
   }
   function projTplHint(p) {
-    const cur = projTplCur(p);
-    if (!GOOGLE) return 'החיבור ל-Google לא הוגדר באתר.';
-    if (!cur) return 'בוחרים כאן את קובץ ה-Google Docs שעליו נערכים הדוחות של הפרויקט. כל דוח פיקוח וסיכום פגישה שנשמר באתר ייכתב אליו.';
-    return (p.gdocManual ? 'הקובץ שנבחר לפרויקט. ' : 'נבחר אוטומטית (המסמך האחרון בתיקיית הפרויקט). ') + 'כל דוח פיקוח וסיכום פגישה שנשמר באתר נכתב לקובץ הזה, בכל שמירה.';
+    const fav = p.tplDocId;
+    return (fav ? '⭐ דוח וסיכום חדשים בפרויקט נפתחים לפי קובץ התבנית המועדף. ' : 'בוחרים קובץ Docs קיים כתבנית: דוחות וסיכומים חדשים בפרויקט ייפתחו לפיו. ')
+      + (projTplCur(p) ? 'בכל שמירה הדוח נכתב לקובץ שבשורה השנייה.' : 'בשמירה הראשונה ייווצר קובץ לדוחות בתיקיית הפרויקט.');
   }
   function projTplHtml(p) {
     if (!GOOGLE) return '';
-    const cur = projTplCur(p);
+    const cur = projTplCur(p); const fav = p.tplDocId;
+    const open = (id) => `<a class="btn sm" href="https://docs.google.com/document/d/${esc(encodeURIComponent(id))}/edit" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">פתיחה ↗</a>`;
     return `<div class="card ptpl" data-ptplbox>
-      <span class="ptpl-l">📝 קובץ טמפלייט לעריכה</span>
+      <span class="ptpl-l">📄 קובץ תבנית לדוחות</span>
+      <select class="input ptpl-sel" data-ptplfav title="קובץ Google Docs קיים שדוחות וסיכומים חדשים בפרויקט נפתחים לפיו">${projFavOptions(p)}</select>
+      ${fav ? open(fav) + '<span class="pill blue" title="הקובץ המועדף של הפרויקט">⭐ מועדף</span>' : ''}
+      <span class="ptpl-br"></span>
+      <span class="ptpl-l">📝 נכתב לקובץ</span>
       <select class="input ptpl-sel" data-ptpl title="קובץ ה-Google Docs שאליו נכתבים הדוחות והסיכומים של הפרויקט">${projTplOptions(p)}</select>
-      ${cur ? `<a class="btn sm" href="https://docs.google.com/document/d/${esc(encodeURIComponent(cur))}/edit" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">פתיחה ↗</a>` : ''}
+      ${cur ? open(cur) : ''}
       <p class="hint ptpl-h" data-ptplhint>${esc(projTplHint(p))}</p>
     </div>`;
   }
   function bindProjTpl(p, el) {
     const box = $('[data-ptplbox]', el); if (!box) return;
-    const sel = $('[data-ptpl]', box);
+    const sel = $('[data-ptpl]', box), fsel = $('[data-ptplfav]', box);
     const redraw = () => {
       const b = currentView() === 'project' && ui.projectId === p.id && !ui.projSec ? $('[data-ptplbox]', content()) : null;
       if (!b) return;
       const s = $('[data-ptpl]', b); if (s && s !== document.activeElement) s.innerHTML = projTplOptions(p);
+      const f = $('[data-ptplfav]', b); if (f && f !== document.activeElement) f.innerHTML = projFavOptions(p);
       const h = $('[data-ptplhint]', b); if (h) h.textContent = projTplHint(p);
     };
-    const scan = async (interactive) => {
-      const st = tplScan[p.id] = tplScan[p.id] || {};
-      if (st.busy || !p.driveFolder || !GOOGLE) return;
-      st.busy = true; st.err = ''; redraw();
-      try {
-        if (interactive) await G.token();
-        st.list = await scanProjDocs(p); st.at = Date.now();
-        if (!st.list.length) st.err = 'לא נמצאו קובצי Google Docs בתיקיית הפרויקט';
-      } catch (e) { st.at = Date.now(); st.err = 'החיפוש בתיקייה נכשל: ' + gErr(e); }
-      finally { st.busy = false; redraw(); }
-    };
-    // The folder is scanned in the background when Google is connected: once, and again after ten minutes.
-    const st0 = tplScan[p.id];
-    if (p.driveFolder && G.silent() && (!st0 || (!st0.busy && Date.now() - (st0.at || 0) > 600000))) scan(false);
-    // The name of a linked file outside the project's folders, for the list.
+    autoScanProjTpl(p, redraw);
+    // The names of linked files outside the project's folders, for the lists.
     const cur = projTplCur(p);
     if (cur && G.silent() && !projTplName(p, cur)) {
       G.drive.meta(cur, 'id,name').then((m) => { if (m && m.name && p.gdocId === cur) { p.gdocName = m.name; save(); redraw(); } }).catch(() => {});
     }
+    if (p.tplDocId && !p.tplDocName && G.silent()) {
+      const id = p.tplDocId; const known = projTplList(p).find((g) => g.id === id);
+      if (known) { p.tplDocName = known.name; save(); }
+      else G.drive.meta(id, 'id,name').then((m) => { if (m && m.name && p.tplDocId === id) { p.tplDocName = m.name; save(); redraw(); } }).catch(() => {});
+    }
+    fsel.addEventListener('change', () => {
+      const v = fsel.value;
+      if (v === '__scan') { fsel.innerHTML = projFavOptions(p); scanProjTpl(p, true, redraw); return; }
+      if (v === '__paste') { fsel.innerHTML = projFavOptions(p); openFavLinkForm(p); return; }
+      const g = projTplList(p).find((x) => x.id === v);
+      setProjFav(p, v, g ? g.name : ''); render();
+      toast(v ? '⭐ ' + (g ? g.name : 'הקובץ') + ' נשמר כקובץ התבנית המועדף. דוח וסיכום חדשים בפרויקט ייפתחו לפיו' : 'בלי קובץ מועדף: דוח חדש נפתח לפי המסמך האחרון של הפרויקט');
+    });
     sel.addEventListener('change', async () => {
       const v = sel.value;
-      if (v === '__scan') { sel.innerHTML = projTplOptions(p); scan(true); return; }
+      if (v === '__scan') { sel.innerHTML = projTplOptions(p); scanProjTpl(p, true, redraw); return; }
       if (v === '__paste') { sel.innerHTML = projTplOptions(p); openGdocLinkForm(p); return; }
       if (v === '__clear') { setProjectGdoc(p, ''); delete p.gdocName; save(); render(); toast('הבחירה בוטלה. המערכת תבחר את המסמך בתיקיית הפרויקט'); return; }
       if (!v || (v === p.gdocId && p.gdocManual)) return;
       const name = projTplName(p, v);
       p.gdocId = v; p.gdocManual = true; if (name) p.gdocName = name; else delete p.gdocName;
       save(); render();
-      toast('נבחר קובץ הטמפלייט של הפרויקט' + (name ? ': ' + name : '') + '. מעכשיו כל דוח וסיכום של הפרויקט נכתב אליו');
+      toast('מעכשיו כל דוח וסיכום של הפרויקט נכתב ל' + (name ? '"' + name + '"' : 'קובץ שנבחר'));
       // A file the connected account can't edit: said now, not only at the next save.
       if (G.silent()) {
         try {
@@ -6632,7 +6692,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // What a draft keeps of the previous report, so the same options come back when it is opened again.
   const protoPrevSnap = (pv) => JSON.parse(JSON.stringify({
-    id: pv.id || '', template: pv.template, projectId: pv.projectId || '', reportNo: pv.reportNo || '', date: pv.date || '', _drive: pv._drive || null, _tpl: pv._tpl || '',
+    id: pv.id || '', template: pv.template, projectId: pv.projectId || '', reportNo: pv.reportNo || '', date: pv.date || '', _drive: pv._drive || null, _tpl: pv._tpl || '', _docTpl: pv._docTpl || '',
     participants: pv.participants || '', location: pv.location || '', status: pv.status || '', copies: pv.copies || '',
     generalStatus: protoGenStatus(pv), genPhotos: pv.genPhotos || '',
     items: (pv.items || []).filter((i) => (i.topic || '').trim() || protoHasText(pv.template, i)),
@@ -6850,6 +6910,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return out;
   }
   // The latest report of a project in Drive, read and parsed once per version of the file.
+  // Any Google Doc chosen as a template (the project's preferred template file, or one picked in the form).
+  async function tplDocRead(id, tpl, projectId, name, at) {
+    const key = id + '@' + (at || '') + '@' + tpl + '@tpl';
+    if (!driveDocCache.has(key)) {
+      const pr = fetchDriveDocx({ id, ext: 'gdoc' }).then((buf) => parseProtoDocx(buf, tpl, () => docsRowImages(id)))
+        .then((x) => Object.assign(x, { projectId, _drive: { name, id, ext: 'gdoc' } }));
+      driveDocCache.set(key, pr);
+      pr.catch(() => driveDocCache.delete(key));
+    }
+    return driveDocCache.get(key);
+  }
   async function driveDocPrev(tpl, projectId) {
     const d = driveLatestDoc(tpl, projectId);
     if (!d || !d.file) return null;
@@ -6960,6 +7031,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field"><label>תבנית</label><select class="input" name="template">${PROTO_TPL_KEYS.map((k) => `<option value="${k}" ${k === p.template ? 'selected' : ''}>${esc(PROTO_TPL[k].label)}</option>`).join('')}</select></div>
       <div class="field"><label>תאריך</label><input class="input" type="date" name="date" required value="${esc(p.date)}"></div>
       <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(p.projectId, 'כללי / ללא פרויקט')}</select></div>
+      ${GOOGLE ? `<div class="field full" ${vis('supervision meeting')}><label>📄 תבנית מקובץ Docs קיים</label><select class="input" name="tplDoc" data-tpldoc></select>
+        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" data-tpldocfav> ⭐ זה הקובץ המועדף של הפרויקט</label>
+        <span class="hint">בוחרים קובץ Google Docs מתיקיית הפרויקט כתבנית: הנושאים והטקסטים שבו מוצעים להעתקה. קובץ מועדף נטען לבד בכל דוח חדש בפרויקט.</span></div>` : ''}
       <div class="field" ${vis('supervision meeting')}><label data-lbl-no>${p.template === 'meeting' ? 'מספר סיכום' : 'מספר דוח'}</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="01"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : ''}</span></div>
       <div class="field"><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : p.template === 'supervision' ? 'נושא / שם הביקור (לא חובה)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : p.template === 'supervision' ? 'למשל: ביקור שלד קומה 3' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
@@ -6977,6 +7051,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
+
       ${GOOGLE ? `<div class="field"><label>📝 מסמך ה-Google Docs הקבוע של הפרויקט</label><select class="input" name="gdocPick" data-gdocpick></select>
         <input class="input" name="gdocPaste" data-gdoclink dir="ltr" placeholder="או הדביקו קישור לקובץ Google Docs" style="margin-top:6px">
         <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto)}</span>
@@ -7068,8 +7143,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const tryDrivePrev = async () => {
       // A draft keeps the previous report it was started from. One read from Drive before its photos were read
       // (no photos in it) is read again, so its photos can be copied too.
-      const staleSnap = proto && proto.prevSnap && proto.prevSnap._drive && !protoPhotoIds(proto.prevSnap).length;
+      const staleSnap = proto && proto.prevSnap && proto.prevSnap._drive && !proto.prevSnap._docTpl && !protoPhotoIds(proto.prevSnap).length;
       if (proto && (!inEdit || (proto.prevSnap && !staleSnap))) return;
+      // A template file chosen in this form stays; the project's preferred template file comes before the latest document.
+      if (prev && prev._docTpl) return;
+      const favDoc = !tdOff && (byId(db.projects, projSel.value) || {}).tplDocId;
+      if (favDoc && curTpl !== 'tour') { loadTplDoc(favDoc, true); return; }
       const tpl = curTpl, pid = projSel.value, mine = ++driveTry;
       const d = driveLatestDoc(tpl, pid, proto && proto.date);
       // A template from another project gives way to the project's own; so does a previous report read from Drive.
@@ -7099,7 +7178,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // what was answered, and the previous report, so the options are there again when it is reopened.
     const persist = (data, auto) => {
       const raw = readProtoItems();
-      const pick = gpTouched ? data.gdocPick : undefined; delete data.gdocPick; delete data.tplFrom;
+      const pick = gpTouched ? data.gdocPick : undefined; delete data.gdocPick; delete data.tplFrom; delete data.tplDoc;
       const pickLink = docIdOf(data.gdocPaste); delete data.gdocPaste;
       protoFormFinish(data);
       data.emailTo = cleanEmails(data.emailTo).split(',').filter(Boolean).join(', ');
@@ -7164,6 +7243,81 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       drawProtoItems(curTpl, protoAskSetup(curTpl, prev, readProtoItems().filter((i) => !i._fromPrev)));
       drawFieldAsks(); tryDrivePrev();
     });
+    // "Template from a Docs file": any Google Doc of the project (its folder and subfolders) as the report's
+    // template: its topics and texts are offered topic by topic, as with a previous report. ⭐ marks it as the
+    // project's preferred file, and every new report of the project then starts from it.
+    const tdSel = $('[data-tpldoc]', body), tdFav = $('[data-tpldocfav]', body);
+    let tdTry = 0, tdOff = false; // tdOff: "none" chosen in this form, so the preferred file is not loaded
+    const tdProj = () => byId(db.projects, projSel.value);
+    const tdName = (pj, id) => { const g = projTplList(pj).find((x) => x.id === id); return (g && g.name) || (id === pj.tplDocId && pj.tplDocName) || 'קובץ התבנית'; };
+    const drawTplDoc = () => {
+      if (!tdSel) return;
+      const pj = tdProj();
+      if (!pj) { tdSel.innerHTML = '<option value="">בחרו קודם פרויקט</option>'; tdSel.disabled = true; tdFav.checked = false; tdFav.disabled = true; return; }
+      tdSel.disabled = false; tdFav.disabled = false;
+      const cur = prev && prev._docTpl ? prev._docTpl : '';
+      tdSel.innerHTML = projFavOptions(pj, cur).replace('אוטומטי: המסמך האחרון של הפרויקט', 'ללא: לפי המסמך הקודם של הפרויקט');
+      tdFav.checked = !!cur && cur === pj.tplDocId;
+      autoScanProjTpl(pj, drawTplDoc);
+    };
+    const loadTplDoc = async (id, quiet) => {
+      const tpl = curTpl, pid = projSel.value, mine = ++tdTry, pj = tdProj();
+      if (!pj || !id || tpl === 'tour') return;
+      const name = tdName(pj, id); const g = projTplList(pj).find((x) => x.id === id);
+      const bar = $('#protoAskBar', body);
+      if (bar) bar.innerHTML = `<div class="pi-askbar">📄 קורא את קובץ התבנית: ${esc(name)}...</div>`;
+      let src = null, failed = false;
+      try { src = await tplDocRead(id, tpl, pid, name, g && g.date); } catch (e) { src = null; failed = true; }
+      if (mine !== tdTry || !document.body.contains(body) || curTpl !== tpl || projSel.value !== pid) return;
+      if (!src || !((src.items || []).length || (src.generalStatus || '').trim())) {
+        drawProtoItems(curTpl, readProtoItems()); drawTplDoc();
+        if (quiet) { tdOff = true; tryDrivePrev(); } // the preferred file can't be read: the latest document instead
+        toast(failed ? 'לא הצלחתי לקרוא את הקובץ "' + name + '". בודקים שיש גישה אליו בחשבון ה-Google המחובר' : 'לא נמצאה טבלת נושאים בקובץ "' + name + '". בוחרים קובץ של דוח פיקוח או סיכום פגישה');
+        return;
+      }
+      ++driveTry; ++tplTry; // a later read of the latest document does not replace it
+      prev = Object.assign({}, src, { _docTpl: id });
+      if (tfSel) tfSel.value = '';
+      drawProtoItems(curTpl, protoAskSetup(curTpl, prev, readProtoItems().filter((i) => !i._fromPrev)));
+      if (!proto) ['participants', 'location', 'status', 'copies'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && prev[k] && !f.value.trim()) f.value = prev[k]; });
+      drawFieldAsks(); schedulePreview(); drawTeamPick(); drawTplDoc();
+      if (!quiet) toast('📄 הנושאים של "' + name + '" מוצעים להעתקה');
+    };
+    if (tdSel) {
+      tdSel.addEventListener('change', () => {
+        const pj = tdProj(); if (!pj) return;
+        const v = tdSel.value;
+        if (v === '__scan') { drawTplDoc(); scanProjTpl(pj, true, drawTplDoc); return; }
+        if (v === '__paste') {
+          drawTplDoc();
+          const t = window.prompt('הדביקו קישור לקובץ Google Docs שישמש כתבנית');
+          if (t == null) return;
+          const id = docIdOf(t); if (!id) { toast('הקישור לא תקין. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
+          tdOff = false; loadTplDoc(id); return;
+        }
+        if (!v) {
+          tdOff = true; ++tdTry;
+          prev = prevFor(curTpl, projSel.value);
+          drawProtoItems(curTpl, protoAskSetup(curTpl, prev, readProtoItems().filter((i) => !i._fromPrev)));
+          drawFieldAsks(); drawTplDoc(); tryDrivePrev();
+          return;
+        }
+        tdOff = false; loadTplDoc(v);
+      });
+      tdSel.addEventListener('focus', () => { if (tdSel.value !== '__scan') drawTplDoc(); });
+      tdFav.addEventListener('change', () => {
+        const pj = tdProj(); if (!pj) return;
+        const v = tdSel.value && tdSel.value.indexOf('__') !== 0 ? tdSel.value : '';
+        if (tdFav.checked) {
+          if (!v) { tdFav.checked = false; toast('בוחרים קודם קובץ תבנית, ואז מסמנים אותו כמועדף'); return; }
+          setProjFav(pj, v, tdName(pj, v));
+          toast('⭐ "' + tdName(pj, v) + '" נשמר כקובץ התבנית המועדף של ' + pj.name + '. כל דוח חדש בפרויקט ייפתח לפיו');
+        } else if (pj.tplDocId === v) { setProjFav(pj, ''); toast('הקובץ כבר לא מועדף. דוח חדש ייפתח לפי המסמך האחרון של הפרויקט'); }
+        drawTplDoc();
+      });
+      projSel.addEventListener('change', () => { tdOff = false; drawTplDoc(); });
+      tplSel.addEventListener('change', () => setTimeout(drawTplDoc));
+    }
     // The Google Doc to write into: by default the project's open document of the same kind.
     const gpSel = $('[data-gdocpick]', body);
     let gpTouched = false; // only a choice made in this form changes the document written into
@@ -7253,6 +7407,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     drawFieldAsks();
     drawGenPhotos();
     autoTplFrom();
+    drawTplDoc();
     setTimeout(tryDrivePrev, 0);
     ['generalStatus'].forEach((k) => $(`[name="${k}"]`, body).addEventListener('input', () => { if (!fieldDone.has(k)) { fieldDone.add(k); drawFieldAsks(); } }));
     // Live preview, always open: on the left beside the form (on top of it on narrow screens).
