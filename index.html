@@ -7816,6 +7816,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
       const parent = target ? '' : pr.gdocFolder || await protoGdocFolder(pr);
       const name = pj ? pj.name + ' - דוחות וסיכומים' : protoFileName(pr, 'docx').replace(/\.docx$/, '');
+      // Photos are kept in the browser they were added in. Writing the document from a device that does not have
+      // them would take them out of the Google Doc, so it is left as it is.
+      await ensurePhotos(pr);
+      const miss = protoPhotoIds(pr).filter((x) => !photoCache.get(x)).length;
+      if (miss) throw Object.assign(new Error((miss === 1 ? 'תמונה אחת בדוח לא נמצאת' : miss + ' תמונות בדוח לא נמצאות') + ' במכשיר הזה. כדי לא למחוק אותן מקובץ ה-Google Docs, הוא לא עודכן. עדכנו אותו מהמכשיר שבו צורפו התמונות'), { linkErr: true });
       const f = await G.drive.save(name, await buildProtocolDocx(pr), target, parent, { gdoc: true, keepName: !!(pj && target), noFallback: !!target });
       if (pj && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
       // A separate document the site made for this report before (instead of the project's document): its
