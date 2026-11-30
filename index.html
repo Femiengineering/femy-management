@@ -2576,7 +2576,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     location.hash = 'folder/' + encodeURIComponent(m[1]);
   }, true);
   document.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-mail]'); if (!a) return;
+    // Only a task's mail link (it carries the task's id). The report's "שליחה במייל" button (data-mail with no
+    // value) has its own handler: before, this caught its clicks too and the button did nothing.
+    const a = e.target.closest('[data-mail]'); if (!a || !a.dataset.mail) return;
     e.preventDefault(); e.stopPropagation();
     const t = byId(db.tasks, a.dataset.mail); if (t) openTaskMail(t);
   }, true);
@@ -8698,24 +8700,36 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const again = gdocBusy[id] === 'again'; delete gdocBusy[id];
     if (again) protoGdocPush(id);
   }
-  // ---------- A report by mail, in the project's usual thread ----------
-  // The thread: the one the last report / summary of the project went in (kept on the project), else the newest
-  // mail the user sent about the project (by its name, then by the report's recipients).
-  async function protoFindThread(pr, pj) {
-    const kind = protoKind(pr);
-    const known = pj && pj.mailThreads && (pj.mailThreads[kind] || pj.mailThreads.any);
-    if (known) return known;
-    const word = kind === 'report' ? 'דוח' : 'סיכום';
+  // ---------- A report by mail, in the project's fixed thread ----------
+  // Each project has one fixed mail thread for its reports (kept on the project as a link to the Gmail thread).
+  // The first time a report of the project is sent, the user picks it: a new thread, or an existing one from
+  // the mails the user sent about the project. Every later report goes as a reply in it.
+  const protoKnownThread = (pr, pj) => (pj && pj.mailThreads && (pj.mailThreads[protoKind(pr)] || pj.mailThreads.any)) || '';
+  // Threads the user sent about the project (by its name, then by the report's recipients), newest first.
+  async function protoThreadCandidates(pr, pj, extra) {
+    const word = protoKind(pr) === 'report' ? 'דוח' : 'סיכום';
     const name = ((pj && pj.name) || '').replace(/["()]/g, ' ').trim();
     const first = cleanEmails(pr.emailTo).split(',')[0];
     const qs = [];
-    if (name) qs.push(`subject:"${name}" ${word}`, `subject:"${name}"`, `"${name}" ${word}`);
-    if (first) qs.push(`to:${first} ${word}`);
-    for (const q of qs) { try { const id = await G.gmail.findSent(q); if (id) return id; } catch (e) {} }
-    return '';
+    if (extra) qs.push(extra);
+    else {
+      if (name) qs.push(`subject:"${name}" ${word}`, `subject:"${name}"`, `"${name}" ${word}`);
+      if (first) qs.push(`to:${first} ${word}`);
+    }
+    const out = [];
+    for (const q of qs) {
+      if (out.length >= 6) break;
+      try {
+        const r = await G.gmail.threads({ q: 'in:sent ' + q, n: 6 });
+        r.threads.forEach((t) => { if (out.length < 8 && !out.some((x) => x.id === t.id)) out.push(t); });
+      } catch (e) {}
+    }
+    return out;
   }
-  // The usual text, as in the last mail of the thread, with this report's date and number; a standard text otherwise.
-  function protoMailBody(pr, prevText) {
+  // The text of the mail. In the project's thread: the usual text, as in the last mail the user sent there, with
+  // this report's date and number (else a standard "an update" text). In a new thread: a standard text that
+  // opens the project's thread.
+  function protoMailBody(pr, prevText, inThread) {
     const [y, mo, d] = (pr.date || todayStr()).split('-');
     const no = protoNo(pr);
     let t = String(prevText || '').replace(/\r/g, '');
@@ -8730,7 +8744,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     const pj = byId(db.projects, pr.projectId);
     const what = pr.template === 'supervision' ? 'דוח פיקוח' + (no ? ' מס\' ' + no : '') : pr.template === 'meeting' ? 'סיכום פגישה' + (no ? ' מס\' ' + no : '') + (pr.title ? ' - ' + pr.title : '') : 'פרוטוקול ' + (pr.title || '');
-    return `שלום רב,\n\nמצורף ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.\n\nבברכה,\n${(me && me.name) || ''}\nפמי הנדסה בע"מ`;
+    const sign = `\n\nבברכה,\n${(me && me.name) || ''}\nפמי הנדסה בע"מ`;
+    if (inThread) return `שלום רב,\n\nבהמשך לשרשור זה, מצורף עדכון: ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.` + sign;
+    return `שלום רב,\n\nמצורף ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.\nהדוחות הבאים של הפרויקט יישלחו בהמשך לשרשור זה.` + sign;
   }
   // The attachment is always a PDF: from the report's Google Doc, else made through a temporary Google Doc
   // (the Word file on the letterhead, converted by Drive and deleted right after).
@@ -8758,25 +8774,47 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // Not connected (or the connection lapsed): connect from a click, then go on.
     if (!G.silent()) { mailProblem('כדי לשלוח את המסמך בשרשור של הפרויקט עם PDF צריך לחבר את חשבון ה-Google.', () => openProtoMail(pr)); return; }
     toast('מחפש את שרשור המייל של הפרויקט...');
+    const known = protoKnownThread(pr, pj);
     let th = null;
-    try { const id = await protoFindThread(pr, pj); if (id) th = await G.gmail.thread(id); } catch (e) { th = null; }
-    // Reply to all on the previous report: its recipients (and its sender, when it was not me); without a thread,
-    // the report's recipients.
+    if (known) { try { th = await G.gmail.thread(known); } catch (e) { th = null; } }
+    // fixed: the project already has its thread. Otherwise (the first time, or the thread was deleted) the user
+    // picks it here, and it is kept on the project once the mail is ready.
+    let fixed = !!th;
+    let changing = false;
+    let cands = [];
+    if (!fixed) {
+      cands = await protoThreadCandidates(pr, pj);
+      if (cands[0]) { try { th = await G.gmail.thread(cands[0].id); } catch (e) { th = null; } }
+    }
     const mine = ((me && me.email) || G.status().email || '').toLowerCase();
     const uniq = (s, drop) => Array.from(new Set(cleanEmails(s).split(',').filter((x) => x && x.toLowerCase() !== mine && !(drop || []).includes(x.toLowerCase())))).join(',');
-    const to = th ? uniq([th.mine ? '' : th.from, th.to].join(',')) || uniq(pr.emailTo) : uniq(pr.emailTo) || uniq(settings().emailTo);
-    const cc = uniq([th ? th.cc : '', settings().emailCc].filter(Boolean).join(','), to.toLowerCase().split(','));
-    const subject = th && th.subject ? (/^(re|השב|תשובה)\s*:/i.test(th.subject) ? th.subject : 'Re: ' + th.subject)
-      : [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - ');
+    // Reply to all on the previous report: its recipients (and its sender, when it was not me); without a thread,
+    // the report's recipients.
+    const fieldsFor = (t) => {
+      const to = t ? uniq([t.mine ? '' : t.from, t.to].join(',')) || uniq(pr.emailTo) : uniq(pr.emailTo) || uniq(settings().emailTo);
+      const cc = uniq([t ? t.cc : '', settings().emailCc].filter(Boolean).join(','), to.toLowerCase().split(','));
+      const subject = t && t.subject ? (/^(re|השב|תשובה)\s*:/i.test(t.subject) ? t.subject : 'Re: ' + t.subject)
+        : [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - ');
+      return { to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, body: protoMailBody(pr, t && t.text, !!t) };
+    };
+    const thDate = (d) => (d ? new Date(d).toLocaleDateString('he-IL') : '');
+    const thLink = (t) => `<a href="${esc(G.gmail.link({ threadId: t.id }))}" target="_blank" rel="noopener">פתיחת השרשור</a>`;
+    const pickerHtml = () => `📧 ${changing ? "בחרו את <b>שרשור הדוחות הקבוע של הפרויקט</b>" : "<b>שרשור הדוחות הקבוע של הפרויקט</b> עוד לא הוגדר. בחרו אותו עכשיו"}: הקישור יישמר בפרויקט, וכל הדוחות הבאים יישלחו כתשובה בשרשור הזה.
+      <div class="pf-mail-row" style="margin-top:6px"><select class="input" data-thpick>
+        <option value="">🆕 שרשור חדש (מייל חדש שפותח את שרשור הפרויקט)</option>
+        ${cands.map((t) => `<option value="${esc(t.id)}"${th && th.id === t.id ? ' selected' : ''}>${esc(t.subject || '(ללא נושא)')}${t.date ? ' · ' + esc(thDate(t.date)) : ''} · ${t.count} הודעות</option>`).join('')}
+      </select></div>
+      <div class="pf-mail-row" style="margin-top:6px"><input class="input" data-thq placeholder="חיפוש שרשור אחר לפי נושא או נמען"><button type="button" class="btn" data-thsearch>חיפוש</button></div>
+      <div data-thinfo style="margin-top:4px"></div>`;
+    const fixedHtml = () => `📧 תשובה לכולם בשרשור הדוחות הקבוע של הפרויקט: <b>${esc(th.subject || '')}</b>${th.date ? ' מ-' + esc(thDate(th.date)) : ''} (${th.count} הודעות). ${thLink(th)} · <a href="#" data-thchange>החלפת השרשור</a>`;
+    const f0 = fieldsFor(th);
     openModal('שליחה במייל', `
-      <div class="field full hint" style="background:var(--primary-soft);padding:8px 10px;border-radius:8px">${th
-        ? `📧 תשובה לכולם על המסמך הקודם בשרשור של הפרויקט: <b>${esc(th.subject || '')}</b>${th.date ? ' מ-' + esc(new Date(th.date).toLocaleDateString('he-IL')) : ''} (${th.count} הודעות). <a href="${esc(G.gmail.link({ threadId: th.id }))}" target="_blank" rel="noopener">פתיחת השרשור</a>`
-        : '📧 לא נמצא שרשור קודם לפרויקט: ייפתח מייל חדש, והמסמכים הבאים יישלחו כתשובה עליו.'}
-        ${G.status().gmailCompose === false ? '<br>כדי להכין את התשובה בתוך Gmail צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a>' : ''}</div>
-      <div class="field full"><label>אל</label><input class="input" name="to" dir="ltr" value="${esc(to.split(',').join(', '))}" required></div>
-      <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(cc.split(',').filter(Boolean).join(', '))}"></div>
-      <div class="field full"><label>נושא</label><input class="input" name="subject" value="${esc(subject)}"></div>
-      <div class="field full"><label>תוכן ${th && th.text ? '(הטקסט הקבוע מהמייל הקודם, עם התאריך והמספר של המסמך הזה)' : ''}</label><textarea class="input" name="body" rows="9">${esc(protoMailBody(pr, th && th.text))}</textarea></div>
+      <div class="field full hint" style="background:var(--primary-soft);padding:8px 10px;border-radius:8px"><div data-thbox>${fixed ? fixedHtml() : pickerHtml()}</div>
+        ${G.status().gmailCompose === false ? '<div>כדי להכין את התשובה בתוך Gmail צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a></div>' : ''}</div>
+      <div class="field full"><label>אל</label><input class="input" name="to" dir="ltr" value="${esc(f0.to)}" required></div>
+      <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(f0.cc)}"></div>
+      <div class="field full"><label>נושא</label><input class="input" name="subject" value="${esc(f0.subject)}"></div>
+      <div class="field full"><label data-bodylbl></label><textarea class="input" name="body" rows="9">${esc(f0.body)}</textarea></div>
       <div class="field full hint">📎 יצורף: ${esc(protoFileName(pr, 'pdf'))}</div>
       <div class="field full"><button type="button" class="btn" data-direct>📤 שליחה ישירה מכאן, בלי לעבור ל-Gmail</button></div>`,
     async (data) => {
@@ -8786,7 +8824,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const inGmail = !direct;
       const w = inGmail ? window.open('', '_blank') : null;
       try {
-        toast(inGmail ? 'מכין את התשובה בשרשור ב-Gmail...' : 'שולח...');
+        toast(inGmail ? (th ? 'מכין את התשובה בשרשור ב-Gmail...' : 'מכין את המייל ב-Gmail...') : 'שולח...');
         const att = await protoMailAttachment(pr);
         const mail = { to: toList, cc: cleanEmails(data.cc), subject: data.subject, text: data.body, attachment: att,
           threadId: th && th.id, inReplyTo: th && th.messageId, references: th && th.references };
@@ -8803,23 +8841,71 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           const url = tid ? G.gmail.link({ threadId: tid }) : 'https://mail.google.com/mail/u/#drafts';
           if (w) w.location.href = url; else location.href = url;
         }
-        if (pj && tid) { pj.mailThreads = Object.assign({}, pj.mailThreads, { [protoKind(pr)]: tid, any: (pj.mailThreads && pj.mailThreads.any) || tid }); }
+        // The project's fixed thread: set the first time (or when the user changed it), kept after that.
+        const first = !!(pj && tid && !fixed);
+        if (pj && tid) {
+          const mt = Object.assign({}, pj.mailThreads);
+          if (first) { mt[protoKind(pr)] = tid; if (!mt.any || mt.any === known) mt.any = tid; }
+          else if (!mt[protoKind(pr)]) mt[protoKind(pr)] = tid;
+          pj.mailThreads = mt;
+        }
         const cur = byId(db.protocols, pr.id) || pr;
         cur.emailTo = toList.split(',').join(', ');
         protoMarkSent(cur); save(); render();
-        toast(fellBack ? 'המייל נשלח בשרשור של הפרויקט (אין עדיין הרשאה להכין טיוטה ב-Gmail)' : inGmail ? 'התשובה מוכנה בשרשור ב-Gmail, עם ה-PDF. בדקו ושלחו משם' : th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח');
+        const kept = first ? '. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט' : '';
+        toast((fellBack ? 'המייל נשלח בשרשור של הפרויקט (אין עדיין הרשאה להכין טיוטה ב-Gmail)' : inGmail ? (th ? 'התשובה מוכנה בשרשור ב-Gmail, עם ה-PDF. בדקו ושלחו משם' : 'המייל מוכן ב-Gmail, עם ה-PDF. בדקו ושלחו משם') : th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח') + kept);
       } catch (e) {
         if (w) w.close();
         const reconnect = e && (e.status === 401 || e.code === 'reconnect');
-        mailProblem((inGmail ? 'הכנת התשובה ב-Gmail נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
+        mailProblem((inGmail ? 'הכנת המייל ב-Gmail נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
       }
     });
     let direct = false;
+    const body = $('#modalBody'), box = $('[data-thbox]', body), submit = $('#modalForm button[type=submit]');
+    // The text, recipients and subject follow the chosen thread (a reply in it, or a new mail that opens it).
+    const refresh = () => {
+      const f = fieldsFor(th);
+      ['to', 'cc', 'subject', 'body'].forEach((k) => { $(`[name="${k}"]`, body).value = f[k]; });
+      $('[data-bodylbl]', body).textContent = th && th.text ? 'תוכן (הטקסט הקבוע מהמייל הקודם בשרשור, עם התאריך והמספר של המסמך הזה)' : th ? 'תוכן (עדכון בשרשור הקיים)' : 'תוכן (מייל ראשון בשרשור הפרויקט)';
+      submit.textContent = th ? '✉️ פתיחה בשרשור ב-Gmail' : '✉️ פתיחה כמייל חדש ב-Gmail';
+      const info = $('[data-thinfo]', body);
+      if (info) info.innerHTML = th ? `נבחר: <b>${esc(th.subject || '')}</b> (${th.count} הודעות). ${thLink(th)}` : 'ייפתח מייל חדש, והוא יהיה שרשור הדוחות של הפרויקט.';
+    };
+    const choose = async (id) => {
+      if (!id) { th = null; refresh(); return; }
+      toast('טוען את השרשור...');
+      try { th = await G.gmail.thread(id); } catch (e) { th = null; toast('טעינת השרשור נכשלה: ' + gErr(e)); }
+      refresh();
+    };
+    const wirePicker = () => {
+      const sel = $('[data-thpick]', box), q = $('[data-thq]', box);
+      sel.addEventListener('change', () => choose(sel.value));
+      const search = async () => {
+        const s = q.value.trim(); if (!s) return;
+        toast('מחפש...');
+        const found = await protoThreadCandidates(pr, pj, s);
+        if (!found.length) { toast('לא נמצא שרשור ששלחת שמתאים לחיפוש'); return; }
+        found.forEach((t) => { if (!cands.some((x) => x.id === t.id)) cands.push(t); });
+        box.innerHTML = pickerHtml(); wirePicker();
+        $('[data-thpick]', box).value = found[0].id; choose(found[0].id);
+      };
+      $('[data-thsearch]', box).addEventListener('click', search);
+      q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+    };
+    if (fixed) {
+      $('[data-thchange]', box).addEventListener('click', async (e) => {
+        e.preventDefault();
+        fixed = false; changing = true;
+        if (!cands.length) cands = await protoThreadCandidates(pr, pj);
+        if (th && !cands.some((x) => x.id === th.id)) cands.unshift({ id: th.id, subject: th.subject, date: th.date, count: th.count });
+        box.innerHTML = pickerHtml(); wirePicker(); refresh();
+      });
+    } else wirePicker();
+    refresh();
     $('#modalForm').classList.add('wide');
-    $('[data-direct]', $('#modalBody')).addEventListener('click', () => {
+    $('[data-direct]', body).addEventListener('click', () => {
       direct = true; const f = $('#modalForm'); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
     });
-    $('#modalForm button[type=submit]').textContent = '✉️ פתיחה בשרשור ב-Gmail';
   }
   async function sendProtocolGmail(pr, to, cc, subject, text) {
     if (!to) { toast('אין נמענים. הגדירו נמענים בעמוד ההגדרות'); location.hash = 'settings'; return; }
