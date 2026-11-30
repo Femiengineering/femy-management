@@ -818,6 +818,7 @@ label.ptk-photo { margin: 0; }
 .pi-top { display: flex; gap: 6px; align-items: center; }
 .pi-top .input { flex: 1; font-weight: 600; }
 .pi-red b { color: #e00000; font-size: 15px; font-family: Georgia, serif; }
+.pi-black b { color: #000; font-size: 15px; font-family: Georgia, serif; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
 .pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; }
 .pi-subof { flex: 1; min-width: 0; color: var(--muted); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -7345,7 +7346,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div id="protoAskBar"></div>
         <div id="protoItems"></div>
         <button type="button" class="btn sm" data-additem style="margin-top:8px">+ נושא</button>
-        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} לטקסט באדום: מסמנים אותו ולוחצים על <b style="color:#e00000">A</b> (בטופס הוא מופיע בין {{ }}, ובמסמך באדום).</span></div>
+        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} לטקסט באדום: מסמנים אותו ולוחצים על <b style="color:#e00000">A</b>, ולהחזרה לשחור על <b>A</b> השחור (בטופס הוא מופיע בין {{ }}, ובמסמך באדום).</span></div>
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
@@ -7896,6 +7897,39 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     f.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
+  // The black button: the marked text is made black (its {{ }} taken off), also when it is only part of a red
+  // text, which is then split around it. The red that is left is kept line by line, as redToggle writes it.
+  function blackSet(f) {
+    const v = f.value; const a = f.selectionStart, b = f.selectionEnd;
+    if (a == null || a === b) return false;
+    const chars = []; const pos = []; let red = false;
+    for (let i = 0; i <= v.length; ) {
+      pos[i] = chars.length;
+      if (i === v.length) break;
+      if (!red && v.startsWith('{{', i)) { red = true; pos[i + 1] = chars.length; i += 2; continue; }
+      if (red && v.startsWith('}}', i)) { red = false; pos[i + 1] = chars.length; i += 2; continue; }
+      chars.push({ c: v[i], red }); i++;
+    }
+    const pa = pos[a], pb = pos[b];
+    if (!chars.slice(pa, pb).some((x) => x.red)) return false;
+    for (let i = pa; i < pb; i++) chars[i].red = false;
+    let out = ''; let on = false; let na = 0, nb = 0;
+    chars.forEach((x, i) => {
+      const r = x.red && x.c !== '\n';
+      if (on && !r) { out += '}}'; on = false; }
+      if (i === pa) na = out.length;
+      if (i === pb) nb = out.length;
+      if (!on && r) { out += '{{'; on = true; }
+      out += x.c;
+    });
+    if (on) out += '}}';
+    if (pb >= chars.length) nb = out.length;
+    if (pa >= chars.length) na = out.length;
+    f.value = out;
+    f.focus(); f.setSelectionRange(na, nb);
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
   // Picks photos from the project's latest photos in Drive ("תיעוד", the project's gallery), shown in host;
   // onIds gets the chosen ones as report photos. A second click closes it. where: "לסעיף" / "לסטטוס הכללי".
   async function protoDocPick(host, where, onIds) {
@@ -7956,7 +7990,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
-        <button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></div>
+        <button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></div>
       <div class="pi-fields pi-${tpl}">${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
@@ -8008,6 +8042,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       redBtn.addEventListener('click', () => {
         const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
+      });
+      // Black: the marked text back to black, in the same field as the red button.
+      const blackBtn = $('[data-black]', row);
+      blackBtn.addEventListener('mousedown', (e) => e.preventDefault());
+      blackBtn.addEventListener('click', () => {
+        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        if (!f || !blackSet(f)) toast('סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
       $('[data-down]', row).addEventListener('click', () => move(1));
