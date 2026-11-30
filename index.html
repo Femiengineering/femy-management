@@ -811,6 +811,7 @@ label.ptk-photo { margin: 0; }
 .pi-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; background: var(--bg); }
 .pi-top { display: flex; gap: 6px; align-items: center; }
 .pi-top .input { flex: 1; font-weight: 600; }
+.pi-red b { color: #e00000; font-size: 15px; font-family: Georgia, serif; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
 .pi-fields { display: grid; gap: 8px; margin-top: 6px; }
 .pi-fields.pi-meeting { grid-template-columns: 1fr 130px 150px; }
@@ -1572,7 +1573,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .pi-top { flex-wrap: wrap; }
   .pi-top .input { flex: 1 1 calc(100% - 40px); }
   .pi-top .btn.sm { flex: 0 0 52px; min-height: 38px; }
-  .pi-top [data-up] { margin-inline-start: auto; }
+  .pi-top .pi-red { margin-inline-start: auto; }
   .pi-fields.pi-meeting, .pi-fields.pi-supervision { grid-template-columns: minmax(0, 1fr); }
   .pi-f { font-size: 13.5px; }
   .pi-ask-btns { width: 100%; }
@@ -5996,6 +5997,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // The document model every output (card, PDF, Word, email) is drawn from.
   // A cell is a list of lines: [{ t: text, b: bold }].
+  // Red text inside a field: {{...}} (the "A" button in the form). Split into [text, red] parts; noRed takes the marks out.
+  const RED_RE = /\{\{([\s\S]*?)\}\}/g;
+  const redParts = (t) => { const out = []; let at = 0; String(t || '').replace(RED_RE, (m, x, i) => { if (i > at) out.push([t.slice(at, i), false]); if (x) out.push([x, true]); at = i + m.length; return m; }); if (at < String(t || '').length) out.push([String(t).slice(at), false]); return out; };
+  const noRed = (t) => String(t || '').replace(RED_RE, '$1');
   const cellOf = (s, bold, flags) => (s || '').split('\n').map((x) => x.replace(/\s+$/, '')).filter((x, i, a) => x || (i && i < a.length - 1)).map((t) => Object.assign({ t, b: !!bold }, flags));
   function protoDoc(pr) {
     const t = protoTpl(pr);
@@ -6107,7 +6112,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   };
   const cellLinesHtml = (cell) => cell.map((l) => {
     if (l.img) return photoImg(l.img, 'pd-img', l.sc);
-    let h = esc(l.t);
+    let h = l.r ? esc(noRed(l.t)) : redParts(l.t).map(([x, r]) => (r ? `<span class="red">${esc(x)}</span>` : esc(x))).join('');
     if (l.u) h = `<u>${h}</u>`;
     if (l.b) h = `<b>${h}</b>`;
     return l.r ? `<span class="red">${h}</span>` : h;
@@ -6218,7 +6223,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         let tasks;
         if (protoTpl(pr)) {
           tasks = protoTaskRows(pr).map((it) => {
-            const what = protoLines(it.instructions || it.details)[0].replace(/^[-•*]\s*/, '');
+            const what = noRed(protoLines(it.instructions || it.details)[0]).replace(/^[-•*]\s*/, '');
             return { title: ((it.topic ? it.topic + ': ' : '') + what).slice(0, 140), assignee: it.owner.trim(), due: parseHeDate(it.due) || addDays(7) };
           });
         } else {
@@ -6615,11 +6620,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const paraText = (pEl) => {
       let out = '';
       Array.from(pEl.getElementsByTagName('*')).forEach((n) => {
-        if (n.nodeName === 'w:t') out += n.textContent;
+        if (n.nodeName === 'w:t') {
+          const rp = n.parentNode && n.parentNode.getElementsByTagName('w:color')[0];
+          const v = rp && (rp.getAttribute('w:val') || '').toUpperCase();
+          out += v && /^(FF0000|EE0000|E00000|C00000|FF0101)$/.test(v) && n.textContent.trim() ? '{{' + n.textContent + '}}' : n.textContent;
+        }
         else if (n.nodeName === 'w:tab') out += ' ';
         else if (n.nodeName === 'w:br' || n.nodeName === 'w:cr') out += '\n';
       });
-      out = out.replace(/[ \u00a0]+/g, ' ').trim();
+      out = out.replace(/\}\}\{\{/g, '').replace(/[ \u00a0]+/g, ' ').trim();
       const list = pEl.getElementsByTagName('w:numPr').length;
       return out && list && !/^[-•]/.test(out) ? '- ' + out : out;
     };
@@ -6637,7 +6646,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const headT = tables.slice(0, ti < 0 ? 1 : ti).find((t) => rowsOf(t).some((r) => r.length >= 2 && /תאריך|הנדון|משתתפים/.test(r[0].text)));
     if (headT) rowsOf(headT).forEach((r) => {
       if (r.length < 2) return;
-      const k = r[0].text.replace(/[:\s]+$/, '').trim(); const v = r[1].text;
+      const k = noRed(r[0].text).replace(/[:\s]+$/, '').trim(); const v = noRed(r[1].text);
       if (/^תאריך/.test(k)) out.date = parseHeDate(v) || '';
       else if (/^הנדון/.test(k)) { const m = v.match(PROTO_NO_RE[tpl] || /$^/); if (m) out.reportNo = m[1].padStart(2, '0'); }
       else if (/^סטטוס/.test(k)) out.status = v;
@@ -6689,7 +6698,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const filled = r.filter((c) => c.text);
       // A row with only pictures: the photos of the topic above.
       if (!filled.length) { addPhotos(out.items[out.items.length - 1], phs); return; }
-      const all = r.map((c) => c.text).join('\n');
+      const all = noRed(r.map((c) => c.text).join('\n'));
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
         // The general status is kept whole, as it was written: only the "סטטוס כללי" title cell is left out.
         out.generalStatus = r.filter((c) => c.text && !/^סטטוס כללי\s*:?$/.test(c.text.trim())).map((c) => c.text).join('\n').replace(/^סטטוס כללי\s*:?\s*/, '').trim();
@@ -6708,6 +6717,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         return;
       }
       Object.keys(it).forEach((k) => { if (k !== 'topic' && !keep.includes(k)) { it.details = [it.details, it[k]].filter(Boolean).join('\n'); delete it[k]; } });
+      ['topic', 'instructions', 'owner', 'due'].forEach((k) => { if (it[k]) it[k] = noRed(it[k]); });
       addPhotos(it, phs);
       if (Object.keys(it).length) out.items.push(it);
       else addPhotos(out.items[out.items.length - 1], phs);
@@ -6836,7 +6846,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div id="protoAskBar"></div>
         <div id="protoItems"></div>
         <button type="button" class="btn sm" data-additem style="margin-top:8px">+ נושא</button>
-        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'}</span></div>
+        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} לטקסט באדום: מסמנים אותו ולוחצים על <b style="color:#e00000">A</b> (בטופס הוא מופיע בין {{ }}, ובמסמך באדום).</span></div>
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
@@ -7200,7 +7210,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoAskHtml = (text, tpl) => `<div class="pi-ask"><span class="pi-ask-q">📋 להעתיק ${tpl === 'meeting' ? 'מהסיכום הקודם' : 'מהדוח הקודם'}?</span>
     <span class="pi-ask-txt" title="${esc(text)}">${esc(text.length > 160 ? text.slice(0, 160) + '…' : text)}</span>
     <span class="pi-ask-btns"><button type="button" class="btn sm primary" data-copy>העתקה</button><button type="button" class="btn sm" data-skip>דילוג</button></span></div>`;
-  const protoPrevText = (tpl, it) => PROTO_TPL[tpl].cols.filter((c) => c[0] !== 'topic' && (it[c[0]] || '').trim()).map((c) => c[1] + ': ' + it[c[0]].trim().replace(/\s*\n\s*/g, ' / ')).join(' · ');
+  const protoPrevText = (tpl, it) => PROTO_TPL[tpl].cols.filter((c) => c[0] !== 'topic' && (it[c[0]] || '').trim()).map((c) => c[1] + ': ' + noRed(it[c[0]]).trim().replace(/\s*\n\s*/g, ' / ')).join(' · ');
   // Rows still waiting for an answer: [index, key, previous item].
   function protoAskPending() {
     if (!protoAsk || !$('#protoItems')) return [];
@@ -7226,6 +7236,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     drawProtoItems(protoAsk.tpl, cur.filter((i, n) => !drop.has(n)));
   }
   const protoAskAll = (copy) => protoAskAnswer(protoAskPending(), copy);
+  // The red button: {{...}} around the marked text, or taken off when it is already red. Line by line, as each line
+  // of a field is a line in the document.
+  let redField = null;
+  document.addEventListener('focusin', (e) => { const t = e.target; if (t && t.matches && t.matches('#modalBody textarea, #modalBody input.input[data-k]')) redField = t; });
+  function redToggle(f) {
+    const v = f.value; let a = f.selectionStart, b = f.selectionEnd;
+    if (a == null || a === b) return false;
+    let sel = v.slice(a, b);
+    if (v.slice(a - 2, a) === '{{' && v.slice(b, b + 2) === '}}') { a -= 2; b += 2; sel = v.slice(a, b); }
+    const isRed = /^\{\{[\s\S]*\}\}$/.test(sel.trim()) || (sel.includes('{{') && noRed(sel).trim() === sel.replace(/\{\{|\}\}/g, '').trim() && !sel.replace(RED_RE, '').trim());
+    const plain = sel.replace(/\{\{|\}\}/g, '');
+    const next = isRed ? plain : plain.split('\n').map((x) => { const m = x.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + '{{' + m[2] + '}}' + m[3] : x; }).join('\n');
+    f.value = v.slice(0, a) + next + v.slice(b);
+    f.focus(); f.setSelectionRange(a, a + next.length);
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
   function drawProtoItems(tpl, items) {
     const t = PROTO_TPL[tpl];
     const box = $('#protoItems');
@@ -7247,7 +7274,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     box.innerHTML = items.map((it, n) => `<div class="pi-row${askOf(it, n) ? ' asking' : ''}">
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl) : ''}
       <div class="pi-top"><span class="pi-num">${n + 1}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">
-        <button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="מחיקת הסעיף כולו: הנושא, התוכן והתמונות">🗑<span class="pi-del-l"> מחיקת הסעיף</span></button></div>
+        <button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="מחיקת הסעיף כולו: הנושא, התוכן והתמונות">🗑<span class="pi-del-l"> מחיקת הסעיף</span></button></div>
       <div class="pi-fields pi-${tpl}">${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
@@ -7262,6 +7289,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     </div>`).join('') || '<div class="hint">אין נושאים. לחצו "+ נושא".</div>';
     $$('.pi-row', box).forEach((row, n) => {
       const move = (d) => { const cur = readProtoItems(); const j = n + d; if (j < 0 || j >= cur.length) return; [cur[n], cur[j]] = [cur[j], cur[n]]; drawProtoItems(tpl, cur); };
+      // Red: the text marked in the field last typed in (in this topic, or else in this topic's details).
+      const redBtn = $('[data-red]', row);
+      redBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the marked text marked
+      redBtn.addEventListener('click', () => {
+        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
+      });
       $('[data-up]', row).addEventListener('click', () => move(-1));
       $('[data-down]', row).addEventListener('click', () => move(1));
       // Deletes the whole topic (text, photos). A topic offered from the previous report does not come back.
@@ -7448,7 +7482,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       + `<pic:nvPicPr><pic:cNvPr id="${1000 + n}" name="photo${n}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
       + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   }
-  const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => l.img ? wImgPara(l.img, w, l.sc) : wPara(wRun(l.t, { bold: l.b || o.bold, u: l.u, color: l.r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) }), { after: 20, center: o.center })).join('');
+  const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => l.img ? wImgPara(l.img, w, l.sc)
+    : wPara((l.r ? [[noRed(l.t), true]] : redParts(l.t).length ? redParts(l.t) : [['', false]]).map(([x, r]) => wRun(x, { bold: l.b || o.bold, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) })).join(''), { after: 20, center: o.center })).join('');
   // Photos at the left of the text: a borderless table of two cells inside the cell (the text at the right).
   function wSplit(w, text, imgs, o) {
     const inner = Math.max(1200, w - 160); const iw = Math.round(inner * 0.42), tw = inner - iw;
