@@ -706,11 +706,23 @@
   async function remove(id) { await api(await token(), `${DAPI}/${encodeURIComponent(id)}?supportsAllDrives=true`, { method: 'DELETE' }); }
   async function readFile(id) { return (await api(await token(), `${DAPI}/${id}?alt=media`)).text(); }
 
+  // ---------- Google Docs: reading a document's structure and editing it in place (the client's status report) ----------
+  // Needs "Google Docs API" enabled in the site's Google Cloud project (docs/GOOGLE-SETUP.md); the drive scope covers it.
+  const DOCS = 'https://docs.googleapis.com/v1/documents/';
+  async function docGet(id) { return json(DOCS + encodeURIComponent(id)); }
+  // rev: the document's revision the requests were computed on; Google refuses them if the document changed since.
+  async function docUpdate(id, requests, rev) {
+    const body = { requests };
+    if (rev) body.writeControl = { requiredRevisionId: rev };
+    return json(DOCS + encodeURIComponent(id) + ':batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
     calendar: { events, create: createEvent },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
+    docs: { get: docGet, update: docUpdate },
     drive: { exportFile, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME },
   };
 })();

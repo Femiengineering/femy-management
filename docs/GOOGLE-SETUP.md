@@ -15,13 +15,14 @@
 1. נכנסים ל-https://console.cloud.google.com עם חשבון ה-Google של החברה.
 2. למעלה, בבחירת הפרויקט › **New project**. שם: `femy-management` › **Create**. (אם כבר הוקם פרויקט Firebase בשם הזה, בוחרים אותו.)
 
-## 2. הפעלת שלושת ה-API
+## 2. הפעלת ה-API
 
 **APIs & Services › Library**. מחפשים כל אחד מהבאים ולוחצים **Enable**:
 
 - **Google Calendar API**
 - **Gmail API**
 - **Google Drive API**
+- **Google Docs API** (לדוח הסטטוס ללקוח: האתר עורך את קובץ ה-Docs של הלקוח במקום, בלי לשבור את העיצוב שלו)
 
 ## 3. מסך ההסכמה (OAuth consent screen)
 
@@ -167,6 +168,7 @@ npx wrangler deploy
 - **"Error 400: redirect_uri_mismatch" או "origin_mismatch":** הכתובת של האתר לא נוספה ב-Authorized JavaScript origins (שלב 4.3). שימו לב: בלי `/` בסוף ובלי `/femy-management`.
 - **"Access blocked: app has not completed the Google verification process":** המשתמש לא ברשימת Test users (שלב 3.2).
 - **"אין הרשאה" ביומן, במיילים או ב-Drive:** ה-API לא הופעל (שלב 2), או שבחלון של Google לא סומנו כל ההרשאות. מתנתקים בהגדרות ומתחברים שוב, ומסמנים הכול.
+- **"Google Docs API has not been used in project..." בדוח הלקוח:** צריך להפעיל את Google Docs API בפרויקט (שלב 2). אחרי ההפעלה מחכים דקה ולוחצים שוב "סנכרון עכשיו".
 - **החלון של Google לא נפתח:** הדפדפן חוסם חלונות קופצים. מאשרים חלונות קופצים לאתר ולוחצים שוב.
 - **"עוד שלב אחד: לחצו שוב על חיבור":** קורה פעם אחת אצל מי שהתחבר לפני הפעלת החיבור הקבוע. לוחצים שוב ומאשרים את ההרשאות.
 - **"שרת החיבור ל-Google לא זמין":** הכתובת ב-`tokenServer` שגויה, או שהשרת לא פורסם (שלב 7.5).

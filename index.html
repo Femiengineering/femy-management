@@ -365,7 +365,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cgen-wrap .cgen { flex: 1; min-width: 0; }
 .cgen-drive { display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--primary); border-radius: 10px; background: #fff; color: var(--primary); font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap; }
 .cgen-drive:hover { background: var(--primary-soft); }
-.ctiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 2px 0 10px; }
+.ctiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 10px; }
 .ctile { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #c9d6ea; border-radius: 12px; background: #fff; color: var(--text); text-decoration: none; min-width: 0; transition: border-color .12s, box-shadow .12s, transform .12s; }
 .ctile:hover { border-color: var(--primary); box-shadow: 0 2px 10px rgba(0,0,0,.08); transform: translateY(-1px); }
 .ct-ic { font-size: 30px; line-height: 1; flex: none; margin-inline-start: 8px; }
@@ -375,6 +375,29 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .ct-txt small span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .ct-doc { margin-inline-start: auto; flex: none; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
 .ct-doc:hover { border-color: var(--primary); background: var(--primary-soft); }
+.crep { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
+.crep-in { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 1.5; padding: 4px 6px; min-height: 30px; }
+.crep-in:hover { border-color: var(--border); }
+.crep-in:focus { outline: none; border-color: var(--primary); background: #fff; color: var(--text); box-shadow: 0 0 0 3px var(--primary-soft); }
+.crep-b { font-weight: 700; }
+.crep-h { font-weight: 700; color: var(--primary); }
+.crep-h1 { font-size: 19px; margin-top: 10px; }
+.crep-h2 { font-size: 16.5px; margin-top: 6px; }
+.crep-h3 { font-size: 15px; }
+.crep-ro { padding: 4px 6px; color: var(--muted); white-space: pre-wrap; font-size: 13.5px; }
+.crep-tw { overflow-x: auto; }
+.crep-t { width: 100%; border-collapse: collapse; }
+.crep-t td { border: 1px solid #cbd5e1; padding: 2px; vertical-align: top; min-width: 90px; }
+.crep-t td.crep-rt { border: none; min-width: 0; width: 1%; white-space: nowrap; padding: 0 4px; opacity: .25; transition: opacity .12s; }
+.crep-t tr:hover td.crep-rt, .crep-t tr:focus-within td.crep-rt { opacity: 1; }
+.crep-rt button { border: none; background: none; cursor: pointer; font-size: 13px; padding: 3px; border-radius: 6px; }
+.crep-rt button:hover { background: var(--primary-soft); }
+.crep-tip { margin: 0 2px 8px; }
+.crep-empty p { max-width: 720px; line-height: 1.6; }
+.crep-warn { margin-bottom: 12px; border-color: var(--red); color: var(--red); }
+@media (hover: none) { .crep-t td.crep-rt { opacity: 1; } }
+@media (max-width: 560px) { .crep-t td { min-width: 72px; } .crep-in { font-size: 13.5px; } }
+@media (max-width: 900px) { .ctiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .ctiles { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .cgen-wrap { flex-direction: column; } .cgen-drive { justify-content: center; padding: 8px 12px; } }
 .cl-folders { margin-top: 10px; }
@@ -1056,6 +1079,9 @@ label.ptk-photo { margin: 0; }
 .ptk-ic .dt-logo { width: 22px; height: 22px; inset-inline-start: -10px; bottom: -4px; }
 .ptk-ic .dt-logo img { max-width: 18px; max-height: 18px; }
 .ptiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ptiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) { .ptiles.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .ptiles.three { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) { .ptiles.two { grid-template-columns: minmax(0, 1fr); } }
 .cl-reps { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; margin-bottom: 18px; }
 @media (max-width: 520px) { .cl-reps { grid-template-columns: minmax(0, 1fr); } }
@@ -1583,6 +1609,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   <script src="google-config.js"></script>
   <script src="google.js"></script>
   <script src="sheet-sync.js"></script>
+  <script src="client-doc.js"></script>
   <script src="drive-protocols.js"></script>
   <script src="ledger-xlsx.js"></script>
   <script src="gantt-file.js"></script>
@@ -1712,6 +1739,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return demoData();
   }
   function save() {
+    scheduleDocAutoSync();
     if (CLOUD) { if (cloud && me) cloud.push(db).catch(() => {}); return; }
     try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
     catch (e) { toast('שמירה נכשלה: האחסון בדפדפן אינו זמין'); }
@@ -1781,7 +1809,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const h = location.hash.replace('#', '');
     if (h.indexOf('mail/') === 0) return 'mail';
     if (h.indexOf('project/') === 0) { const parts = h.slice(8).split('/'); ui.projectId = decodeURIComponent(parts[0]); ui.projSec = PROJ_SECS[parts[1]] ? parts[1] : ''; return 'project'; }
-    if (h.indexOf('client/') === 0) { const parts = h.slice(7).split('/'); ui.clientName = decodeURIComponent(parts[0]); ui.clientSec = parts[1] === 'status' ? 'status' : ''; return 'client'; }
+    if (h.indexOf('client/') === 0) { const parts = h.slice(7).split('/'); ui.clientName = decodeURIComponent(parts[0]); ui.clientSec = parts[1] === 'status' || parts[1] === 'report' ? parts[1] : ''; return 'client'; }
     if (h.indexOf('folder/') === 0) { const id = decodeURIComponent(h.slice(7).split('/')[0]); if (ui.fold.root !== id) ui.fold = { root: id, path: [], name: '' }; return 'folder'; }
     return VIEWS[h] && h !== 'project' && h !== 'client' && h !== 'folder' ? h : 'dashboard';
   }
@@ -1789,7 +1817,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function render() {
     const v = currentView();
     const curP = v === 'project' ? byId(db.projects, ui.projectId) : null;
-    $('#pageTitle').textContent = curP ? curP.name + (ui.projSec ? ' · ' + PROJ_SECS[ui.projSec][1] : '') : v === 'client' ? clientGenName(ui.clientName) + (ui.clientSec ? ' · סטטוס פרויקטים' : '') : v === 'folder' && ui.fold.name ? ui.fold.name : VIEWS[v].title;
+    $('#pageTitle').textContent = curP ? curP.name + (ui.projSec ? ' · ' + PROJ_SECS[ui.projSec][1] : '') : v === 'client' ? clientGenName(ui.clientName) + (ui.clientSec === 'report' ? ' · דוח סטטוס ללקוח' : ui.clientSec ? ' · דוח ניהול פרויקט' : '') : v === 'folder' && ui.fold.name ? ui.fold.name : VIEWS[v].title;
     $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === (v === 'project' || v === 'client' ? 'projects' : v === 'folder' ? 'drive' : v)));
     const openTasks = db.tasks.filter((t) => t.status !== 'done').length;
     $('#badgeTasks').textContent = openTasks || '';
@@ -2937,10 +2965,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <a class="ctile" href="${cf ? esc(folderHref(cf)) : '#'}" ${cf ? '' : 'data-ctfolder'} title="${cf ? 'כל תיקיות הפרויקטים של ' + esc(name) + ' ב-Drive' : 'קישור לתיקיית הלקוח ב-Drive'}">
         <span class="ct-ic dt-ic">📁${folderLogoBadge(name)}</span>
         <span class="ct-txt"><b>תיקיות פרויקטים</b><small>${cf ? `כל הפרויקטים של ${esc(name)} · ${d.projects.length} פרויקטים` : 'אין קישור לתיקיית הלקוח. לחצו להוספה'}</small></span></a>
-      <a class="ctile" href="${clientHref(name)}/status" title="דוח סיכום של כל הפרויקטים של ${esc(name)}">
+      <a class="ctile" href="${clientHref(name)}/status" title="דוח ניהול הפרויקט: סיכום אוטומטי של כל הפרויקטים של ${esc(name)} מנתוני האתר">
         <span class="ct-ic">📊</span>
-        <span class="ct-txt"><b>סטטוס פרויקטים</b><small>${clientStatusSum(d.projects)}${d.avg != null ? `<span>📈 ${d.avg}%</span>` : ''}${d.behind ? `<span class="cl-behind">▼ ${d.behind} בפיגור</span>` : ''}</small></span>
+        <span class="ct-txt"><b>דוח ניהול פרויקט</b><small>${clientStatusSum(d.projects)}${d.avg != null ? `<span>📈 ${d.avg}%</span>` : ''}${d.behind ? `<span class="cl-behind">▼ ${d.behind} בפיגור</span>` : ''}</small></span>
         <button type="button" class="ct-doc" data-ctdoc title="${docId ? 'קובץ Google Docs מקושר. לחיצה: שינוי הקישור' : 'קישור לקובץ Google Docs קיים לדוח'}">${docId ? '📝 Docs' : '🔗 Docs'}</button></a>
+      <a class="ctile" href="${clientHref(name)}/report" title="דוח הסטטוס ללקוח: נערך ידנית באתר ומתעדכן בקובץ ה-Google Docs שנשלח ללקוח">
+        <span class="ct-ic">📄</span>
+        <span class="ct-txt"><b>דוח סטטוס ללקוח</b><small>${clientRepSub(name)}</small></span></a>
     </div>`;
   }
   function bindClientTiles(root, name) {
@@ -2955,12 +2986,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function openClientDocForm(name) {
     openModal('קובץ Google Docs לסטטוס הפרויקטים', `
       <div class="field full"><label>קישור לקובץ Google Docs קיים</label><input class="input" name="cdoc" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${esc(clientDocUrl(name))}">
-        <span class="hint">דוח הסיכום של כל הפרויקטים של ${esc(name)} ייכתב לקובץ הזה בלחיצה על "עדכון קובץ ה-Docs" בעמוד הסטטוס. צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. ריק: הקישור יוסר, ובעדכון הבא ייווצר קובץ חדש בתיקיית הלקוח.</span></div>`,
+        <span class="hint">דוח ניהול הפרויקט (סיכום אוטומטי של כל הפרויקטים של ${esc(name)} מנתוני האתר) ייכתב לקובץ הזה בלחיצה על "עדכון קובץ ה-Docs" בעמוד הדוח, ומאז יתעדכן בו אוטומטית אחרי כל שינוי באתר. התוכן הקיים בקובץ מוחלף בדוח. לדוח שנשלח ללקוח יש קישור נפרד, בעמוד "דוח סטטוס ללקוח". צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. ריק: הקישור יוסר, ובעדכון הבא ייווצר קובץ חדש בתיקיית הלקוח.</span></div>`,
     (data) => {
       const t = String((data && data.cdoc) || '').trim(); const set = clientDocSet();
-      if (!t) { delete set[name]; save(); render(); toast('הקישור הוסר'); return; }
+      if (!t) { delete set[name]; delete mgmtSyncSet()[name]; save(); render(); toast('הקישור הוסר'); return; }
       const id = docIdOf(t); if (!id) { toast('הקישור לא תקין ולא נשמר. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
-      set[name] = id; save(); render(); toast('הקישור נשמר. דוח הסטטוס של הלקוח יתעדכן בקובץ הזה');
+      if (Object.keys(clientReps()).some((n) => clientReps()[n] && clientReps()[n].docId === id)) { toast('הקובץ הזה מקושר כבר כדוח סטטוס ללקוח, ולכן לא נשמר כדוח ניהול הפרויקט (הוא היה נמחק)'); return; }
+      if (set[name] !== id) delete mgmtSyncSet()[name];
+      set[name] = id; save(); render(); toast('הקישור נשמר. לחצו "עדכון קובץ ה-Docs" כדי לכתוב אליו את הדוח, ומאז הוא יתעדכן אוטומטית');
     }, () => {});
     const inp = $('#modalBody [name="cdoc"]'); if (inp) inp.focus();
   }
@@ -3025,7 +3058,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <a href="${clientHref(name)}" class="back-link">→ ${esc(clientGenName(name))}</a>
       <div class="card proj-bar">
         <span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>
-        <div class="pb-main"><h2>📊 סטטוס פרויקטים · ${esc(name)}</h2><div class="pb-meta"><span>נכון ל-${today}</span><span>${d.projects.length} פרויקטים</span>${docId ? '<span>📝 מקושר לקובץ Google Docs</span>' : ''}</div></div>
+        <div class="pb-main"><h2>📊 דוח ניהול פרויקט · ${esc(name)}</h2><div class="pb-meta"><span>נכון ל-${today}</span><span>${d.projects.length} פרויקטים</span>${docId ? '<span>📝 מקושר לקובץ Google Docs</span>' + mgmtSyncNote(name) : ''}</div></div>
         <div class="acts">
           ${docId ? `<a class="btn sm" href="${esc(clientDocUrl(name))}" target="_blank" rel="noopener" title="פתיחת קובץ ה-Google Docs של הדוח">📝 Google Docs</a>` : ''}
           ${GOOGLE ? `<button type="button" class="btn sm primary" data-cldocpush title="${docId ? 'כתיבת הדוח העדכני לקובץ ה-Google Docs המקושר' : 'יצירת קובץ Google Docs עם הדוח בתיקיית הלקוח'}">${docId ? '⟳ עדכון קובץ ה-Docs' : '📝 יצירת קובץ Docs'}</button>` : ''}
@@ -3056,8 +3089,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       try {
         const id = clientDocId(name);
         const blob = new Blob([clientReportHtml(name, d)], { type: 'text/html' });
-        const f = await G.drive.save('סטטוס פרויקטים - ' + name, blob, id, id ? '' : clientFolderId(name), { gdoc: true, keepName: !!id, noFallback: !!id });
-        if (f && f.id && f.id !== id) { clientDocSet()[name] = f.id; save(); }
+        const f = await G.drive.save('דוח ניהול פרויקט - ' + name, blob, id, id ? '' : clientFolderId(name), { gdoc: true, keepName: !!id, noFallback: !!id });
+        if (f && f.id && f.id !== id) clientDocSet()[name] = f.id;
+        mgmtSyncSet()[name] = { h: mgmtHash(name), at: Date.now() }; save();
         toast(id ? 'קובץ ה-Google Docs עודכן' : 'נוצר קובץ Google Docs עם הדוח' + (f && f.inFolder ? ' בתיקיית הלקוח' : ''));
         render();
       } catch (e) {
@@ -3068,7 +3102,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     fillPhotos(el);
   }
   // The client's report as a stand-alone page: printed, and written into the client's Google Doc.
-  function clientReportHtml(name, d) {
+  // asOf: the date shown in the report (the auto-sync compares the report without it, so a new day alone is no change).
+  function clientReportHtml(name, d, asOf) {
     const R = 'direction:rtl;text-align:right;';
     const td = 'border:1px solid #cbd5e1;padding:6px 8px;' + R;
     const rows = d.projects.map((p) => {
@@ -3085,10 +3120,263 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>סטטוס פרויקטים - ${esc(name)}</title></head>
       <body dir="rtl" style="font-family:Arial,sans-serif;${R}">
       <h1 style="${R}">סטטוס פרויקטים · ${esc(name)}</h1>
-      <p style="${R}">פמי הנדסה · נכון ל-${fmtDate(todayStr())} · ${d.projects.length} פרויקטים · ${d.running.length} פעילים${d.avg != null ? ' · התקדמות ממוצעת ' + d.avg + '%' : ''}${d.behind ? ' · ' + d.behind + ' בפיגור' : ''} · ${d.open.length} משימות פתוחות${d.overdue.length ? ' (' + d.overdue.length + ' באיחור)' : ''}</p>
+      <p style="${R}">פמי הנדסה · נכון ל-${asOf != null ? asOf : fmtDate(todayStr())} · ${d.projects.length} פרויקטים · ${d.running.length} פעילים${d.avg != null ? ' · התקדמות ממוצעת ' + d.avg + '%' : ''}${d.behind ? ' · ' + d.behind + ' בפיגור' : ''} · ${d.open.length} משימות פתוחות${d.overdue.length ? ' (' + d.overdue.length + ' באיחור)' : ''}</p>
       <h2 style="${R}">סיכום כל הפרויקטים</h2>
       <table dir="rtl" style="border-collapse:collapse;width:100%"><tr><th style="${td}">פרויקט</th><th style="${td}">סטטוס</th><th style="${td}">שלב והתקדמות</th><th style="${td}">סיום מתוכנן</th><th style="${td}">מנהל</th><th style="${td}">משימות פתוחות</th></tr>${rows}</table>
       <h2 style="${R}">פירוט לפי פרויקט</h2>${secs}</body></html>`;
+  }
+  // ---------- Auto-sync of the project management report: site data -> its Google Doc ----------
+  // After the first write (the "עדכון קובץ ה-Docs" button), every change on the site that changes the report
+  // rewrites the linked Doc a few seconds later. The report is compared without its date, so a new day alone is no change.
+  const mgmtSyncSet = () => (settings().mgmtSync = settings().mgmtSync || {});
+  function strHash(t) { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  const mgmtHash = (name) => strHash(clientReportHtml(name, clientData(name), ''));
+  const fmtStamp = (t) => { if (!t) return ''; const d = new Date(t); const day = toISO(d) === todayStr() ? 'היום' : fmtDate(toISO(d)); return day + ' ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); };
+  const mgmtErr = {};
+  function mgmtSyncNote(name) {
+    if (mgmtErr[name]) return `<span class="cl-behind" title="${esc(mgmtErr[name])}">⚠ העדכון האוטומטי של הקובץ נכשל</span>`;
+    const st = mgmtSyncSet()[name];
+    return st ? `<span title="הקובץ מתעדכן אוטומטית אחרי כל שינוי באתר">⟳ עודכן אוטומטית ${esc(fmtStamp(st.at))}</span>` : '<span>העדכון האוטומטי יתחיל אחרי העדכון הראשון בלחיצה</span>';
+  }
+  let mgmtBusy = false;
+  async function runMgmtSync() {
+    if (mgmtBusy || !GOOGLE || !G.silent()) return;
+    const docs = (db.settings && db.settings.clientDocs) || {}; const st = mgmtSyncSet();
+    // Never into a file that is linked as a client's status report (it would wipe it).
+    const repIds = new Set(Object.keys(clientReps()).map((n) => clientReps()[n] && clientReps()[n].docId).filter(Boolean));
+    mgmtBusy = true; let changed = false;
+    try {
+      for (const name of Object.keys(docs)) {
+        const id = docs[name];
+        if (!id || !st[name] || repIds.has(id)) continue;
+        const d = clientData(name); if (!d.projects.length) continue;
+        const h = strHash(clientReportHtml(name, d, ''));
+        if (h === st[name].h) continue;
+        try {
+          const blob = new Blob([clientReportHtml(name, d)], { type: 'text/html' });
+          await G.drive.save('דוח ניהול פרויקט - ' + name, blob, id, '', { gdoc: true, keepName: true, noFallback: true });
+          st[name] = { h, at: Date.now() }; delete mgmtErr[name]; changed = true;
+        } catch (e) { mgmtErr[name] = e && (e.status === 403 || e.status === 404) ? 'אין גישה או הרשאת עריכה לקובץ' : gErr(e); }
+      }
+    } finally { mgmtBusy = false; }
+    if (changed) { save(); if (currentView() === 'client' && ui.clientSec === 'status') render(); }
+  }
+  // Called on every save: a little later, writes what changed into the linked Google Docs (both reports).
+  let autoTimer = null, autoSince = 0;
+  function scheduleDocAutoSync(delay) {
+    if (!GOOGLE) return;
+    // While changes keep coming, the sync still runs at least once a minute.
+    if (autoTimer && Date.now() - autoSince > 45000) return;
+    clearTimeout(autoTimer); if (!autoTimer) autoSince = Date.now();
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      runMgmtSync().catch(() => {});
+      Object.keys(clientReps()).forEach((n) => { const r = clientReps()[n]; if (r && r.docId && r.blocks && CDoc && !CDoc.isClean(r.blocks)) syncClientRep(n); });
+    }, delay == null ? 12000 : delay);
+  }
+
+  // ---------- The client's status report: the client's own Google Doc, edited on the site ----------
+  // Every client designs its report differently, so the site keeps the document's own layout: its paragraphs and
+  // table cells are edited here, and only the text that changed (and table rows added or removed) is written back
+  // into the Doc, in place, keeping its design, images and colors (client-doc.js). Changes made directly in the Doc
+  // are read back into the site.
+  const CDoc = window.FemyClientDoc;
+  const clientReps = () => (settings().clientReports = settings().clientReports || {});
+  const clientRep = (name) => ((db.settings && db.settings.clientReports) || {})[name] || null;
+  const docUrlOf = (id) => 'https://docs.google.com/document/d/' + encodeURIComponent(id) + '/edit';
+  const repState = {};
+  const repSt = (n) => (repState[n] = repState[n] || {});
+  function clientRepSub(name) {
+    const r = clientRep(name);
+    if (!r || !r.docId) return 'עוד לא מקושר לקובץ Google Docs';
+    if ((repState[name] || {}).err) return '<span class="cl-behind">⚠ הסנכרון עם הקובץ נכשל</span>';
+    if (r.blocks && CDoc && !CDoc.isClean(r.blocks)) return 'שינויים ממתינים לעדכון בקובץ';
+    return r.syncedAt ? 'מסונכרן עם Google Docs · ' + esc(fmtStamp(r.syncedAt)) : 'מקושר לקובץ Google Docs';
+  }
+  function docsErr(e) {
+    const m = String((e && e.message) || '');
+    if (e && e.status === 403 && /has not been used|is disabled|SERVICE_DISABLED|docs\.googleapis/i.test(m)) return 'צריך להפעיל פעם אחת את Google Docs API בפרויקט ה-Google Cloud של האתר (docs/GOOGLE-SETUP.md, שלב 2)';
+    if (e && (e.status === 403 || e.status === 404)) return 'אין גישה או הרשאת עריכה לקובץ בחשבון ה-Google המחובר';
+    if (e && e.status === 400 && /revision/i.test(m)) return 'הקובץ השתנה באמצע העדכון. מנסים שוב';
+    return e && !e.status && m ? m : gErr(e);
+  }
+  const repTimers = {};
+  function scheduleRepSync(name, delay) { clearTimeout(repTimers[name]); repTimers[name] = setTimeout(() => syncClientRep(name), delay || 3000); }
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // Pulls the document's changes into the site and writes the site's changes into the document.
+  // opts.interactive: from a click (may open Google's sign-in). opts.reload: loads the document anew, dropping unsynced edits.
+  async function syncClientRep(name, opts) {
+    const o = opts || {}; const st = repSt(name);
+    const rep = clientRep(name);
+    if (!rep || !rep.docId || !CDoc || !GOOGLE) return;
+    if (st.busy) { st.again = true; return; }
+    if (!o.interactive && !G.silent()) { st.wait = true; updateRepView(name); return; }
+    st.busy = true; st.wait = false; updateRepView(name);
+    const id = rep.docId;
+    const cur = () => { const r = clientRep(name); return r && r.docId === id ? r : null; };
+    try {
+      if (o.interactive) await G.token();
+      let live = CDoc.fromDoc(await G.docs.get(id));
+      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.err = ''; st.conflict = false; save(); };
+      if (!rep.blocks || o.reload) { loadAnew(); if (o.interactive) toast('התוכן נטען מהקובץ'); return; }
+      let snap = clone(rep.blocks); const work = clone(snap);
+      if (!CDoc.sameStruct(work, live)) {
+        // The document's layout changed in Google Docs: with nothing pending on the site, simply load it anew.
+        if (CDoc.isClean(work)) { loadAnew(); return; }
+        st.conflict = true;
+        throw new Error('המבנה של הקובץ שונה ישירות ב-Google Docs (נוספו או נמחקו פסקאות או שורות), ולכן השינויים מהאתר לא נכתבו. אפשר לטעון את הקובץ מחדש לאתר ולהזין שוב את מה שלא נשמר');
+      }
+      const sreq = CDoc.structRequests(work, live);
+      if (sreq.length) {
+        await G.docs.update(id, sreq, live.rev);
+        const r = cur(); if (r) r.blocks = CDoc.adopt(r.blocks, snap, work);
+        snap = clone(work);
+        live = CDoc.fromDoc(await G.docs.get(id));
+        if (!CDoc.sameStruct(work, live)) { st.conflict = true; throw new Error('השורות בקובץ לא התעדכנו כמצופה. טענו את הקובץ מחדש לאתר'); }
+      }
+      const t = CDoc.textRequests(work, live);
+      if (t.requests.length) await G.docs.update(id, t.requests, live.rev);
+      const r = cur(); if (!r) return;
+      r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now();
+      st.err = ''; st.conflict = false; st.tries = 0;
+      save();
+      if (o.interactive) toast(t.requests.length || sreq.length ? 'קובץ ה-Google Docs עודכן' : 'הדוח מסונכרן עם הקובץ');
+    } catch (e) {
+      st.err = docsErr(e);
+      if (e && e.status === 400 && /revision/i.test(String(e.message)) && (st.tries = (st.tries || 0) + 1) < 4) st.again = true;
+    } finally {
+      st.busy = false; updateRepView(name);
+      if (st.again) { st.again = false; scheduleRepSync(name, 2500); }
+    }
+  }
+  function updateRepView(name) { if (currentView() === 'client' && ui.clientSec === 'report' && ui.clientName === name) renderClientRep(content(), name); }
+  function openClientRepForm(name) {
+    const r = clientRep(name);
+    openModal('קובץ Google Docs של דוח הסטטוס ללקוח', `
+      <div class="field full"><label>קישור לקובץ ה-Google Docs של הדוח שנשלח ל${esc(name)}</label><input class="input" name="rdoc" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${esc(r && r.docId ? docUrlOf(r.docId) : '')}">
+        <span class="hint">האתר טוען את התוכן של הקובץ, ומאז עורכים אותו כאן: כל שינוי נכתב לקובץ, במקום, והעיצוב, התמונות והצבעים שלו נשארים כמו שהם. גם מה שמשנים ישירות בקובץ נטען לאתר. צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. ריק: הקישור יוסר מהאתר, והקובץ עצמו לא ישתנה.</span></div>`,
+    (data) => {
+      const t = String((data && data.rdoc) || '').trim(); const set = clientReps();
+      if (!t) { delete set[name]; delete repState[name]; save(); render(); toast('הקישור הוסר. הקובץ עצמו לא השתנה'); return; }
+      const id = docIdOf(t); if (!id) { toast('הקישור לא תקין ולא נשמר. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
+      // The same file can't also be the management report (the site rewrites that one from its own data).
+      const md = settings().clientDocs || {};
+      const was = Object.keys(md).filter((n) => md[n] === id);
+      was.forEach((n) => { delete md[n]; delete mgmtSyncSet()[n]; });
+      if (!r || r.docId !== id) { set[name] = { docId: id, blocks: null }; delete repState[name]; }
+      save(); render();
+      if (was.length) toast('הקובץ היה מקושר גם כדוח ניהול הפרויקט, והקישור הזה הוסר כדי שהקובץ לא ייכתב מחדש');
+      syncClientRep(name, { interactive: true });
+    }, () => {});
+    const inp = $('#modalBody [name="rdoc"]'); if (inp) inp.focus();
+  }
+  const repUnit = (blocks, path) => { const [i, r, c] = String(path).split('.').map(Number); const b = blocks && blocks[i]; if (!b) return null; return r == null || isNaN(r) ? b : (b.rows && b.rows[r] && b.rows[r].c[c]) || null; };
+  // A layout key: the editor is drawn anew only when it changes; otherwise only the texts are refreshed (so the
+  // cursor stays where it is while the sync runs).
+  function repSig(name) {
+    const r = clientRep(name);
+    if (!r || !r.docId) return 'none';
+    if (!r.blocks) return 'load|' + r.docId;
+    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '')).join(',')).join('/')
+      : b.t + (b.ro ? 'r' : '') + (b.h || '') + (b.x || b.b ? '' : 'e')).join(';');
+  }
+  const darkBg = (hex) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 140; };
+  function repBlockHtml(b, i) {
+    if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
+    if (b.t === 'p') {
+      if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
+      const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
+      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: נערכת רק ב-Google Docs">${b.x ? esc(b.x) + ' ' : ''}🖼️</div>`;
+      return `<textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>`;
+    }
+    const rows = b.rows.map((r, ri) => `<tr>${r.c.map((c, ci) => {
+      if (c.hid) return '';
+      const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
+      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
+        : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
+      return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${style}>${inner}</td>`;
+    }).join('')}<td class="crep-rt"><button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</td></tr>`).join('');
+    return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
+  }
+  function repStatusHtml(name) {
+    const r = clientRep(name), st = repSt(name);
+    if (!r || !r.docId) return '<span>לא מקושר לקובץ</span>';
+    if (st.busy) return '<span>⟳ מסנכרן עם Google Docs...</span>';
+    if (st.err) return `<span class="cl-behind">⚠ ${esc(st.err)}</span>`;
+    if (!GOOGLE) return '<span>החיבור ל-Google לא הוגדר באתר</span>';
+    if (st.wait || !G.silent()) return '<span>כדי לסנכרן עם הקובץ מתחברים לחשבון Google (בהגדרות) או לוחצים "סנכרון עכשיו"</span>';
+    if (r.blocks && !CDoc.isClean(r.blocks)) return '<span>✎ שינויים ממתינים, ייכתבו לקובץ בעוד רגע</span>';
+    return r.syncedAt ? `<span>✓ מסונכרן עם הקובץ · ${esc(fmtStamp(r.syncedAt))}</span>` : '';
+  }
+  const growTa = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+  function renderClientRep(el, name) {
+    const r = clientRep(name); const st = repSt(name);
+    // Opening the report (or coming back to it) brings in what was changed directly in the Doc.
+    if (r && r.docId && GOOGLE && !st.busy && G.silent() && Date.now() - (st.pulledAt || 0) > 60000) { st.pulledAt = Date.now(); setTimeout(() => syncClientRep(name), 0); }
+    const sig = repSig(name) + (st.conflict ? '|c' : '');
+    const ed = $('.crep-page', el);
+    if (ed && ed.dataset.name === name && ed.dataset.sig === sig) {
+      // Same layout: refresh the texts that are not being edited, and the status line.
+      const blocks = (r && r.blocks) || [];
+      $$('textarea[data-u]', ed).forEach((ta) => { if (ta === document.activeElement) return; const u = repUnit(blocks, ta.dataset.u); if (u && ta.value !== u.x) { ta.value = u.x; growTa(ta); } });
+      $$('[data-repstatus]', ed).forEach((x) => { x.innerHTML = repStatusHtml(name); });
+      $$('[data-repsync]', ed).forEach((b) => { b.disabled = !!st.busy; });
+      return;
+    }
+    const lg = clientLogo(name);
+    const id = r && r.docId;
+    el.innerHTML = `<div class="crep-page" data-name="${esc(name)}" data-sig="${esc(sig)}">
+      <a href="${clientHref(name)}" class="back-link">→ ${esc(clientGenName(name))}</a>
+      <div class="card proj-bar">
+        <span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>
+        <div class="pb-main"><h2>📄 דוח סטטוס ללקוח · ${esc(name)}</h2><div class="pb-meta">${r && r.title ? `<span>📝 ${esc(r.title)}</span>` : ''}<span data-repstatus>${repStatusHtml(name)}</span></div></div>
+        <div class="acts">
+          ${id ? `<a class="btn sm" href="${esc(docUrlOf(id))}" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">📝 Google Docs</a>
+          ${GOOGLE ? `<button type="button" class="btn sm primary" data-repsync ${st.busy ? 'disabled' : ''} title="טעינת השינויים מהקובץ וכתיבת השינויים מהאתר">⟳ סנכרון עכשיו</button>` : ''}` : ''}
+          <button type="button" class="btn sm" data-replink title="קישור לקובץ ה-Google Docs של הדוח">${id ? '✏️ קישור' : '🔗 קישור לקובץ Docs'}</button>
+          ${id && r.blocks && GOOGLE ? `<button type="button" class="btn sm" data-repreload title="טעינת הקובץ מחדש לאתר. שינויים שעוד לא נכתבו לקובץ יימחקו">⬇️ טעינה מחדש</button>` : ''}
+        </div>
+      </div>
+      ${!id ? `<div class="card card-pad crep-empty">
+          <h2>דוח הסטטוס שנשלח ל${esc(name)}</h2>
+          <p>לכל לקוח שני דוחות: <b>דוח ניהול פרויקט</b>, שהאתר מרכיב לבד מהנתונים שלו, ו<b>דוח סטטוס ללקוח</b>, שנכתב ידנית בעיצוב של הלקוח. מקשרים כאן את קובץ ה-Google Docs של דוח הלקוח, ואז עורכים אותו באתר: כל שינוי מתעדכן בקובץ, בלי לשנות את העיצוב שלו.</p>
+          <button type="button" class="btn primary" data-replink>🔗 קישור לקובץ Google Docs</button></div>`
+        : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
+          ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
+        : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
+          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. ➕ מוסיף שורה לטבלה ו-🗑 מוחק שורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="card card-pad crep">${r.blocks.map(repBlockHtml).join('')}</div>`}
+    </div>`;
+    const page = $('.crep-page', el);
+    $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openClientRepForm(name)));
+    $$('[data-repsync]', page).forEach((b) => b.addEventListener('click', () => syncClientRep(name, { interactive: true })));
+    const rl = $('[data-repreload]', page);
+    if (rl) rl.addEventListener('click', () => {
+      if (!CDoc.isClean(clientRep(name).blocks) && !confirm('לטעון את הקובץ מחדש? שינויים מהאתר שעוד לא נכתבו לקובץ יימחקו')) return;
+      syncClientRep(name, { interactive: true, reload: true });
+    });
+    const box = $('.crep', page);
+    if (box) {
+      $$('textarea[data-u]', box).forEach(growTa);
+      box.addEventListener('input', (e) => {
+        const ta = e.target.closest('textarea[data-u]'); if (!ta) return;
+        const cur = clientRep(name); const u = cur && repUnit(cur.blocks, ta.dataset.u); if (!u) return;
+        u.x = ta.value; growTa(ta);
+        clearTimeout(st.typeT);
+        st.typeT = setTimeout(() => { save(); $$('[data-repstatus]', page).forEach((x) => { x.innerHTML = repStatusHtml(name); }); scheduleRepSync(name, 2500); }, 700);
+      });
+      box.addEventListener('click', (e) => {
+        const add = e.target.closest('[data-addrow]'), del = e.target.closest('[data-delrow]');
+        if (!add && !del) return;
+        const cur = clientRep(name); if (!cur || !cur.blocks) return;
+        const [i, ri] = (add || del).dataset[add ? 'addrow' : 'delrow'].split('.').map(Number);
+        const tb = cur.blocks[i]; if (!tb || tb.t !== 'tbl') return;
+        if (add) tb.rows.splice(ri + 1, 0, CDoc.newRow(tb.rows[ri]));
+        else { if (tb.rows.length < 2 || !confirm('למחוק את השורה? היא תימחק גם מקובץ ה-Google Docs')) return; tb.rows.splice(ri, 1); }
+        save(); renderClientRep(el, name); scheduleRepSync(name, 1500);
+        if (add) { const ta = $(`textarea[data-u^="${i}.${ri + 1}."]`, el); if (ta) ta.focus(); }
+      });
+    }
   }
   function renderClientPage(el) {
     const name = ui.clientName || '';
@@ -3100,6 +3388,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }
     ui.projGroup = 'client'; ui.projClient = name;
     if (ui.clientSec === 'status') { renderClientStatus(el, name, d); return; }
+    if (ui.clientSec === 'report') { renderClientRep(el, name); return; }
     const lg = clientLogo(name);
     const budget = d.projects.reduce((s, p) => s + (Number(p.budget) || 0), 0);
     const inv = db.invoices.filter((i) => d.ids.has(i.projectId));
@@ -3121,7 +3410,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         ${cf ? `<div class="acts"><a class="btn sm" href="#" data-clpath ${TITLE_LP}>📋 נתיב התיקייה</a></div>` : ''}
       </div>
       ${clientKpisHtml(d, inv, billed, invLate)}
-      <div class="ptiles big two">
+      <div class="ptiles big three">
         <a href="${cf ? esc(folderHref(cf)) : '#'}" class="card ptk" ${cf ? '' : 'data-clfolder'} title="${cf ? 'כל תיקיות הפרויקטים של ' + esc(name) + ' ב-Drive' : 'קישור לתיקיית הלקוח ב-Drive'}">
           <button type="button" class="ptk-photo" data-clfolder title="${cf ? 'שינוי הקישור לתיקיית הלקוח ב-Drive' : 'קישור לתיקיית הלקוח ב-Drive'}">${cf ? '✏️' : '🔗'}</button>
           <span class="ptk-ic">📁${folderLogoBadge(name)}</span><span class="lab">תיקיות פרויקטים</span>
@@ -3130,10 +3419,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <span class="ptk-where">${cf ? `תיקיית "${esc(clientFolderName(cf) || name)}" ב-Drive` : ''}</span></a>
         <a href="${clientHref(name)}/status" class="card ptk" title="דוח סיכום של כל הפרויקטים של ${esc(name)}">
           <button type="button" class="ptk-photo" data-cldoc title="${docId ? 'שינוי הקישור לקובץ ה-Google Docs של הדוח' : 'קישור לקובץ Google Docs קיים לדוח'}">${docId ? '📝' : '🔗'}<span>Docs</span></button>
-          <span class="ptk-ic">📊</span><span class="lab">סטטוס פרויקטים</span>
+          <span class="ptk-ic">📊</span><span class="lab">דוח ניהול פרויקט</span>
           <span class="val">${d.avg != null ? d.avg + '% <small>התקדמות ממוצעת</small>' : d.projects.length + ' <small>פרויקטים</small>'}</span>
           <span class="sub">${d.running.length} פעילים${d.behind ? ` · <span class="cl-behind">${d.behind} בפיגור</span>` : ''} · ${d.open.length} משימות פתוחות</span>
-          <span class="ptk-where">${docId ? '📝 מקושר לקובץ Google Docs' : 'דוח סיכום של כל הפרויקטים'}</span></a>
+          <span class="ptk-where">${docId ? '📝 מקושר לקובץ Google Docs, מתעדכן אוטומטית' : 'סיכום אוטומטי מנתוני האתר'}</span></a>
+        <a href="${clientHref(name)}/report" class="card ptk" title="דוח הסטטוס ללקוח: נערך ידנית ומתעדכן בקובץ ה-Google Docs שלו">
+          <span class="ptk-ic">📄</span><span class="lab">דוח סטטוס ללקוח</span>
+          <span class="val">${clientRep(name) && clientRep(name).docId ? '📝 <small>Google Docs</small>' : '- <small>לא מקושר</small>'}</span>
+          <span class="sub">${clientRepSub(name)}</span>
+          <span class="ptk-where">${clientRep(name) && clientRep(name).docId ? 'נערך באתר ומתעדכן בקובץ שנשלח ללקוח' : 'לחצו כדי לקשר את קובץ הדוח של הלקוח'}</span></a>
       </div>
       <div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>סטטוס הפרויקטים</h2><a href="${clientHref(name)}/status">לדוח הסיכום</a></div>
@@ -7550,6 +7844,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (a && $('#content').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
       if (!pendingRender) { pendingRender = true; a.addEventListener('blur', () => { pendingRender = false; render(); }, { once: true }); }
     } else render();
+    scheduleDocAutoSync(8000 + Math.round(Math.random() * 8000));
   }
 
   // ---------- Local sign-in (users.json) ----------
@@ -9892,6 +10187,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     window.addEventListener('hashchange', render);
     loadDriveProtos();
     G.onChange(() => { if (currentView() === 'google' || currentView() === 'drive' || currentView() === 'mail' || currentView() === 'settings') render(); refreshMailBadge(); });
+    // The linked Google Docs (management and client reports) catch up once Google is connected, and the open
+    // client report brings in what was changed directly in its Doc when the site comes back to the screen.
+    G.onChange(() => { if (G.silent()) scheduleDocAutoSync(3000); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && currentView() === 'client' && ui.clientSec === 'report') renderClientRep(content(), ui.clientName); });
     if (CLOUD) { render(); startCloud(); }
     else if (!localSession) { localGate(); }
     else {
