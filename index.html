@@ -393,6 +393,18 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rt button { border: none; background: none; cursor: pointer; font-size: 13px; padding: 3px; border-radius: 6px; }
 .crep-rt button:hover { background: var(--primary-soft); }
 .crep-tip { margin: 0 2px 8px; }
+.crep-u { display: flex; align-items: flex-start; gap: 6px; border-radius: 8px; }
+.crep-u .crep-in { flex: 1; }
+.crep-new, .crep-t tr.crep-new td:not(.crep-rt) { background: #fef9c3; }
+.crep-t tr.crep-new td.crep-rt { opacity: 1; }
+.crep-keep { flex: none; border: 1px solid #ca8a04; background: #fff; color: #854d0e; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; margin-top: 3px; }
+.crep-keep:hover { background: #fef08a; }
+.crep-rt .crep-keep { margin: 0 2px 0 0; padding: 2px 8px; }
+.crep-ok { flex: none; color: var(--green); font-weight: 700; padding: 4px 6px; }
+.crep-review { margin-bottom: 12px; border-color: #ca8a04; background: #fffbeb; display: flex; flex-direction: column; gap: 10px; line-height: 1.6; }
+.crep-rv-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.crep-rv-bar .progress { flex: 1; min-width: 120px; }
+.crep-rv-n { font-weight: 700; white-space: nowrap; }
 .crep-empty p { max-width: 720px; line-height: 1.6; }
 .crep-warn { margin-bottom: 12px; border-color: var(--red); color: var(--red); }
 @media (hover: none) { .crep-t td.crep-rt { opacity: 1; } }
@@ -3073,7 +3085,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </div>
       <div class="cl-reps">${cards}</div>
       ${gen.length ? `<div class="card card-pad" style="margin-bottom:18px">
-        <div class="card-head"><h2>📂 סטטוסים וסיכומים כלליים מתיקיית הלקוח (${gen.length})</h2></div>
+        <div class="card-head"><h2>📂 סטטוסים וסיכומים כלליים מתיקיית הלקוח (${gen.length})</h2><a href="${clientHref(name)}/report">לעריכת דוח הסטטוס ללקוח</a></div>
         <div class="dp-cols cl-dp">${['report', 'meeting'].map((k) => { const l = gen.filter((it) => it.kind === k);
           return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
       </div>` : ''}`;
@@ -3186,9 +3198,25 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const docUrlOf = (id) => 'https://docs.google.com/document/d/' + encodeURIComponent(id) + '/edit';
   const repState = {};
   const repSt = (n) => (repState[n] = repState[n] || {});
+  // The client's status reports that already exist in its Drive folder ("סטטוס נתיבות 11.26"...), newest first.
+  const clientStatusDocs = (name) => clientDriveDocs(name).filter((it) => it.kind === 'report' && /סטטוס/.test((it.label || '') + ' ' + (it.title || '')));
+  const gdocOf = (it) => (it.files || []).find((f) => f.ext === 'gdoc');
+  const latestStatusGdoc = (name) => { const it = clientStatusDocs(name).find(gdocOf); return it ? { id: gdocOf(it).id, title: it.title, date: it.date } : null; };
+  // The report the site edits is the client's existing one: the newest status report (a Google Doc) in its Drive
+  // folder, moving on by itself to the next one when a new status file is opened there; or a file chosen on the site.
+  function ensureClientRep(name) {
+    const set = clientReps(); const r = set[name]; const lt = latestStatusGdoc(name);
+    if (lt && (!r || !r.docId || (r.auto && r.docId !== lt.id) || (r.made && lt.id !== r.docId && (lt.date || '') > r.made))) { set[name] = { docId: lt.id, auto: true, blocks: null, title: lt.title }; repState[name] = {}; return true; }
+    return false;
+  }
+  function useClientRepDoc(name, id, title) {
+    const lt = latestStatusGdoc(name);
+    clientReps()[name] = { docId: id, auto: !!(lt && lt.id === id), blocks: null, title: title || '' };
+    repState[name] = {}; save(); render(); syncClientRep(name, { interactive: true });
+  }
   function clientRepSub(name) {
     const r = clientRep(name);
-    if (!r || !r.docId) return 'עוד לא מקושר לקובץ Google Docs';
+    if (!r || !r.docId) { const lt = latestStatusGdoc(name); return lt ? '📝 ' + esc(lt.title) : 'עוד לא נמצא דוח סטטוס בתיקיית הלקוח'; }
     if ((repState[name] || {}).err) return '<span class="cl-behind">⚠ הסנכרון עם הקובץ נכשל</span>';
     if (r.blocks && CDoc && !CDoc.isClean(r.blocks)) return 'שינויים ממתינים לעדכון בקובץ';
     return r.syncedAt ? 'מסונכרן עם Google Docs · ' + esc(fmtStamp(r.syncedAt)) : 'מקושר לקובץ Google Docs';
@@ -3250,20 +3278,49 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }
   }
   function updateRepView(name) { if (currentView() === 'client' && ui.clientSec === 'report' && ui.clientName === name) renderClientRep(content(), name); }
+  // A new report: a copy of the current one in the same Drive folder, named with today's date in the same format.
+  function nextRepName(title) {
+    const d = new Date(); const p2 = (n) => String(n).padStart(2, '0');
+    const t = String(title || '').trim();
+    const m = t.match(/\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?/);
+    if (!m) return (t ? t + ' ' : '') + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + String(d.getFullYear()).slice(2);
+    const parts = m[0].split(/[./]/); const sep = m[0].includes('/') ? '/' : '.';
+    const yy = parts.length === 3 && parts[2].length === 4 ? String(d.getFullYear()) : String(d.getFullYear()).slice(2);
+    const next = parts.length === 3 ? [p2(d.getDate()), p2(d.getMonth() + 1), yy].join(sep) : [p2(d.getMonth() + 1), String(d.getFullYear()).slice(2)].join(sep);
+    return t.replace(m[0], next);
+  }
+  function openNewClientRep(name) {
+    const r = clientRep(name); if (!r || !r.docId) return;
+    if (r.blocks && !CDoc.isClean(r.blocks)) { toast('יש שינויים שעוד לא נכתבו לדוח הנוכחי. לחצו "סנכרון עכשיו" ואז צרו דוח חדש'); return; }
+    const from = r.title || 'הדוח הקודם';
+    openModal('דוח סטטוס חדש ל' + name, `
+      <div class="field full"><label>שם הקובץ החדש</label><input class="input" name="rname" value="${esc(nextRepName(r.title || ('סטטוס ' + name)))}">
+        <span class="hint">נוצר עותק של "${esc(from)}" באותה תיקייה ב-Drive, עם כל העיצוב שלו. כל סעיף נטען כמו בדוח הקודם, ועוברים עליהם: משאירים (✓) או עורכים. הדוח הקודם נשאר כמו שהוא.</span></div>`,
+    async (data) => {
+      const nm = String((data && data.rname) || '').trim() || nextRepName(from);
+      try {
+        const f = await G.drive.copy(r.docId, nm);
+        clientReps()[name] = { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from } };
+        repState[name] = {}; save(); render();
+        toast('נוצר דוח חדש: ' + nm);
+        syncClientRep(name, { interactive: true });
+      } catch (e) { toast('הדוח החדש לא נוצר: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה ליצור קובץ בתיקייה של הדוח' : gErr(e))); }
+    }, () => {});
+  }
   function openClientRepForm(name) {
     const r = clientRep(name);
     openModal('קובץ Google Docs של דוח הסטטוס ללקוח', `
       <div class="field full"><label>קישור לקובץ ה-Google Docs של הדוח שנשלח ל${esc(name)}</label><input class="input" name="rdoc" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${esc(r && r.docId ? docUrlOf(r.docId) : '')}">
-        <span class="hint">האתר טוען את התוכן של הקובץ, ומאז עורכים אותו כאן: כל שינוי נכתב לקובץ, במקום, והעיצוב, התמונות והצבעים שלו נשארים כמו שהם. גם מה שמשנים ישירות בקובץ נטען לאתר. צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. ריק: הקישור יוסר מהאתר, והקובץ עצמו לא ישתנה.</span></div>`,
+        <span class="hint">האתר טוען את התוכן של הקובץ, ומאז עורכים אותו כאן: כל שינוי נכתב לקובץ, במקום, והעיצוב, התמונות והצבעים שלו נשארים כמו שהם. גם מה שמשנים ישירות בקובץ נטען לאתר. צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. בלי קישור, האתר עורך את דוח הסטטוס האחרון שנמצא בתיקיית הלקוח ב-Drive. ריק: חזרה לדוח הזה.</span></div>`,
     (data) => {
       const t = String((data && data.rdoc) || '').trim(); const set = clientReps();
-      if (!t) { delete set[name]; delete repState[name]; save(); render(); toast('הקישור הוסר. הקובץ עצמו לא השתנה'); return; }
+      if (!t) { set[name] = null; repState[name] = {}; ensureClientRep(name); save(); render(); toast(clientRep(name) ? 'חזרה לדוח הסטטוס האחרון שבתיקיית הלקוח' : 'הקישור הוסר. הקובץ עצמו לא השתנה'); return; }
       const id = docIdOf(t); if (!id) { toast('הקישור לא תקין ולא נשמר. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); return; }
       // The same file can't also be the management report (the site rewrites that one from its own data).
       const md = settings().clientDocs || {};
       const was = Object.keys(md).filter((n) => md[n] === id);
       was.forEach((n) => { delete md[n]; delete mgmtSyncSet()[n]; });
-      if (!r || r.docId !== id) { set[name] = { docId: id, blocks: null }; delete repState[name]; }
+      if (!r || r.docId !== id) { const lt = latestStatusGdoc(name); set[name] = { docId: id, auto: !!(lt && lt.id === id), blocks: null }; repState[name] = {}; }
       save(); render();
       if (was.length) toast('הקובץ היה מקושר גם כדוח ניהול הפרויקט, והקישור הזה הוסר כדי שהקובץ לא ייכתב מחדש');
       syncClientRep(name, { interactive: true });
@@ -3281,21 +3338,51 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       : b.t + (b.ro ? 'r' : '') + (b.h || '') + (b.x || b.b ? '' : 'e')).join(';');
   }
   const darkBg = (hex) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 140; };
-  function repBlockHtml(b, i) {
+  // ---------- A new report from the previous one: every part starts as it was, and is kept (✓) or edited ----------
+  // Parts to go over: every table row and every text paragraph that is not a heading. A heading's ✓ keeps its
+  // whole section (up to the next heading).
+  const repKey = (blocks, path) => { const [i, r] = String(path).split('.').map(Number); const b = blocks[i]; return b && b.t === 'tbl' && !isNaN(r) && b.rows[r] ? 'r' + b.rows[r].id : 'p' + i; };
+  function repParts(blocks) {
+    const out = [];
+    (blocks || []).forEach((b, i) => {
+      if (b.t === 'p' && !b.ro && !b.h && (b.x || b.b)) out.push('p' + i);
+      else if (b.t === 'tbl') b.rows.forEach((r) => { if (r.c.some((c) => !c.hid && (c.x || c.b))) out.push('r' + r.id); });
+    });
+    return out;
+  }
+  function repSectionParts(blocks, i) {
+    const out = [];
+    for (let k = i + 1; k < blocks.length; k++) {
+      const b = blocks[k];
+      if (b.t === 'p' && b.h && b.h <= blocks[i].h) break;
+      if (b.t === 'p' && !b.ro && !b.h && (b.x || b.b)) out.push('p' + k);
+      else if (b.t === 'tbl') b.rows.forEach((r) => out.push('r' + r.id));
+    }
+    return out;
+  }
+  const repReview = (r) => (r && r.review && r.review.on ? r.review : null);
+  function repBlockHtml(b, i, rv, blocks) {
+    const okBtn = (key, title) => rv ? (rv.ok[key] ? '<span class="crep-ok" title="נבדק">✓</span>' : `<button type="button" class="crep-keep" data-keep="${esc(key)}" title="${title || 'להשאיר כמו בדוח הקודם'}">✓ להשאיר</button>`) : '';
     if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
     if (b.t === 'p') {
       if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
       if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: נערכת רק ב-Google Docs">${b.x ? esc(b.x) + ' ' : ''}🖼️</div>`;
-      return `<textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>`;
+      const ta = `<textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>`;
+      if (!rv) return ta;
+      if (b.h) {
+        const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
+        return `<div class="crep-u">${ta}${sec.length ? (left ? `<button type="button" class="crep-keep" data-keepsec="${i}" title="להשאיר את כל מה שבסעיף הזה כמו בדוח הקודם">✓ להשאיר את כל הסעיף (${left})</button>` : '<span class="crep-ok" title="כל הסעיף נבדק">✓</span>') : ''}</div>`;
+      }
+      return `<div class="crep-u${rv.ok['p' + i] ? '' : ' crep-new'}" data-key="p${i}">${ta}${okBtn('p' + i)}</div>`;
     }
-    const rows = b.rows.map((r, ri) => `<tr>${r.c.map((c, ci) => {
+    const rows = b.rows.map((r, ri) => `<tr${rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? ' class="crep-new"' : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt"><button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</td></tr>`).join('');
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -3310,10 +3397,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   const growTa = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
   function renderClientRep(el, name) {
+    if (ensureClientRep(name)) save();
     const r = clientRep(name); const st = repSt(name);
     // Opening the report (or coming back to it) brings in what was changed directly in the Doc.
     if (r && r.docId && GOOGLE && !st.busy && G.silent() && Date.now() - (st.pulledAt || 0) > 60000) { st.pulledAt = Date.now(); setTimeout(() => syncClientRep(name), 0); }
-    const sig = repSig(name) + (st.conflict ? '|c' : '');
+    const hist = clientStatusDocs(name);
+    const rvw = repReview(r);
+    const sig = repSig(name) + (st.conflict ? '|c' : '') + '|' + hist.map((it) => it.id).join(',') + (rvw ? '|rv' + Object.keys(rvw.ok).length : '');
     const ed = $('.crep-page', el);
     if (ed && ed.dataset.name === name && ed.dataset.sig === sig) {
       // Same layout: refresh the texts that are not being edited, and the status line.
@@ -3334,21 +3424,47 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${id ? `<a class="btn sm" href="${esc(docUrlOf(id))}" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">📝 Google Docs</a>
           ${GOOGLE ? `<button type="button" class="btn sm primary" data-repsync ${st.busy ? 'disabled' : ''} title="טעינת השינויים מהקובץ וכתיבת השינויים מהאתר">⟳ סנכרון עכשיו</button>` : ''}` : ''}
           <button type="button" class="btn sm" data-replink title="קישור לקובץ ה-Google Docs של הדוח">${id ? '✏️ קישור' : '🔗 קישור לקובץ Docs'}</button>
+          ${id && r.blocks && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הדוח הזה כדוח חדש: כל סעיף נטען מהדוח הקודם, ומשאירים או עורכים">➕ דוח חדש</button>` : ''}
           ${id && r.blocks && GOOGLE ? `<button type="button" class="btn sm" data-repreload title="טעינת הקובץ מחדש לאתר. שינויים שעוד לא נכתבו לקובץ יימחקו">⬇️ טעינה מחדש</button>` : ''}
         </div>
       </div>
       ${!id ? `<div class="card card-pad crep-empty">
           <h2>דוח הסטטוס שנשלח ל${esc(name)}</h2>
-          <p>לכל לקוח שני דוחות: <b>דוח ניהול פרויקט</b>, שהאתר מרכיב לבד מהנתונים שלו, ו<b>דוח סטטוס ללקוח</b>, שנכתב ידנית בעיצוב של הלקוח. מקשרים כאן את קובץ ה-Google Docs של דוח הלקוח, ואז עורכים אותו באתר: כל שינוי מתעדכן בקובץ, בלי לשנות את העיצוב שלו.</p>
+          <p>לכל לקוח שני דוחות: <b>דוח ניהול פרויקט</b>, שהאתר מרכיב לבד מהנתונים שלו, ו<b>דוח סטטוס ללקוח</b>, שנכתב ידנית בעיצוב של הלקוח. האתר עורך את דוח הסטטוס הקיים של הלקוח: את קובץ ה-Google Docs האחרון ששמו כולל "סטטוס" בתיקיית הלקוח ב-Drive. ל${esc(name)} עוד לא נמצא קובץ כזה, ואפשר לקשר אותו ידנית. כל שינוי באתר מתעדכן בקובץ, בלי לשנות את העיצוב שלו.</p>
           <button type="button" class="btn primary" data-replink>🔗 קישור לקובץ Google Docs</button></div>`
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
           <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. ➕ מוסיף שורה לטבלה ו-🗑 מוחק שורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
-          <div class="card card-pad crep">${r.blocks.map(repBlockHtml).join('')}</div>`}
+          ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
+            return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
+              <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
+              ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
+          <div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>`}
+      ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
+        <div class="card-head"><h2>📂 דוחות הסטטוס של ${esc(name)} בתיקיית הלקוח (${hist.length})</h2></div>
+        ${hist.map((it) => { const g = gdocOf(it); const curDoc = g && id && g.id === id;
+          return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}</div>`; }).join('')}
+      </div>` : ''}
     </div>`;
     const page = $('.crep-page', el);
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openClientRepForm(name)));
+    const nb = $('[data-repnew]', page); if (nb) nb.addEventListener('click', () => openNewClientRep(name));
+    const markOk = (keys) => { const cur = clientRep(name); const rv = repReview(cur); if (!rv) return; keys.forEach((k) => { rv.ok[k] = true; }); save(); renderClientRep(el, name); };
+    $$('[data-keep]', page).forEach((b) => b.addEventListener('click', () => markOk([b.dataset.keep])));
+    $$('[data-keepsec]', page).forEach((b) => b.addEventListener('click', () => markOk(repSectionParts(clientRep(name).blocks, Number(b.dataset.keepsec)))));
+    const ka = $('[data-keepall]', page); if (ka) ka.addEventListener('click', () => markOk(repParts(clientRep(name).blocks)));
+    const rd = $('[data-rvdone]', page); if (rd) rd.addEventListener('click', () => {
+      const cur = clientRep(name); const rv = repReview(cur); if (!rv) return;
+      const left = repParts(cur.blocks).filter((k) => !rv.ok[k]).length;
+      if (left && !confirm('נשארו ' + left + ' סעיפים שלא נבדקו. הם יישארו כמו בדוח הקודם. לסיים?')) return;
+      cur.review = null; save(); renderClientRep(el, name);
+    });
+    $$('[data-repuse]', page).forEach((b) => b.addEventListener('click', () => {
+      const cur = clientRep(name);
+      if (cur && cur.blocks && !CDoc.isClean(cur.blocks) && !confirm('יש שינויים שעוד לא נכתבו לקובץ הנוכחי. לעבור לקובץ אחר בכל זאת?')) return;
+      useClientRepDoc(name, b.dataset.repuse, b.dataset.reptitle);
+    }));
     $$('[data-repsync]', page).forEach((b) => b.addEventListener('click', () => syncClientRep(name, { interactive: true })));
     const rl = $('[data-repreload]', page);
     if (rl) rl.addEventListener('click', () => {
@@ -3362,6 +3478,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const ta = e.target.closest('textarea[data-u]'); if (!ta) return;
         const cur = clientRep(name); const u = cur && repUnit(cur.blocks, ta.dataset.u); if (!u) return;
         u.x = ta.value; growTa(ta);
+        const rv = repReview(cur);
+        if (rv) { const key = repKey(cur.blocks, ta.dataset.u); const isHead = key[0] === 'p' && (cur.blocks[Number(key.slice(1))] || {}).h; if (!rv.ok[key] && !isHead) { rv.ok[key] = true; const row = ta.closest('[data-key]'); if (row) { row.classList.remove('crep-new'); const kb = $('[data-keep]', row); if (kb) kb.outerHTML = '<span class="crep-ok" title="נבדק">✓</span>'; } } }
         clearTimeout(st.typeT);
         st.typeT = setTimeout(() => { save(); $$('[data-repstatus]', page).forEach((x) => { x.innerHTML = repStatusHtml(name); }); scheduleRepSync(name, 2500); }, 700);
       });
@@ -3371,7 +3489,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const cur = clientRep(name); if (!cur || !cur.blocks) return;
         const [i, ri] = (add || del).dataset[add ? 'addrow' : 'delrow'].split('.').map(Number);
         const tb = cur.blocks[i]; if (!tb || tb.t !== 'tbl') return;
-        if (add) tb.rows.splice(ri + 1, 0, CDoc.newRow(tb.rows[ri]));
+        if (add) { const nr = CDoc.newRow(tb.rows[ri]); tb.rows.splice(ri + 1, 0, nr); const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true; }
         else { if (tb.rows.length < 2 || !confirm('למחוק את השורה? היא תימחק גם מקובץ ה-Google Docs')) return; tb.rows.splice(ri, 1); }
         save(); renderClientRep(el, name); scheduleRepSync(name, 1500);
         if (add) { const ta = $(`textarea[data-u^="${i}.${ri + 1}."]`, el); if (ta) ta.focus(); }
@@ -3425,9 +3543,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <span class="ptk-where">${docId ? '📝 מקושר לקובץ Google Docs, מתעדכן אוטומטית' : 'סיכום אוטומטי מנתוני האתר'}</span></a>
         <a href="${clientHref(name)}/report" class="card ptk" title="דוח הסטטוס ללקוח: נערך ידנית ומתעדכן בקובץ ה-Google Docs שלו">
           <span class="ptk-ic">📄</span><span class="lab">דוח סטטוס ללקוח</span>
-          <span class="val">${clientRep(name) && clientRep(name).docId ? '📝 <small>Google Docs</small>' : '- <small>לא מקושר</small>'}</span>
+          <span class="val">${(clientRep(name) && clientRep(name).docId) || latestStatusGdoc(name) ? '📝 <small>Google Docs</small>' : '- <small>לא נמצא</small>'}</span>
           <span class="sub">${clientRepSub(name)}</span>
-          <span class="ptk-where">${clientRep(name) && clientRep(name).docId ? 'נערך באתר ומתעדכן בקובץ שנשלח ללקוח' : 'לחצו כדי לקשר את קובץ הדוח של הלקוח'}</span></a>
+          <span class="ptk-where">${(clientRep(name) && clientRep(name).docId) || latestStatusGdoc(name) ? 'הדוח הקיים של הלקוח: נערך באתר ומתעדכן בקובץ' : 'לחצו כדי לקשר את קובץ הדוח של הלקוח'}</span></a>
       </div>
       <div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>סטטוס הפרויקטים</h2><a href="${clientHref(name)}/status">לדוח הסיכום</a></div>
