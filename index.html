@@ -4052,7 +4052,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
 
   // ---------- Photo documentation: a gallery by date ----------
-  // Photos go to Drive: <project>/תיעוד/<YYYY-MM-DD>/. A photo from the camera goes under today; a photo from the
+  // Photos go to Drive: <project>/ניהול ובקרה/תיעוד/<YYYY-MM-DD>/. A photo from the camera goes under today; a photo from the
   // gallery or the computer under the day it was taken (the file's date).
   async function docUploadByDate(p, files, camera) {
     const by = new Map();
@@ -4418,7 +4418,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <label class="btn sm primary" title="צילום במצלמה. נשמר ב-Drive בתיקיית ${esc(G.drive.docName)} של הפרויקט, בתיקייה של היום">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-doccam></label>
             <label class="btn sm" title="העלאת תמונות מהגלריה או מהמחשב. כל תמונה נשמרת בתיקייה של התאריך שבו צולמה">🖼 העלאת תמונות<input type="file" accept="image/*" multiple hidden data-docgal></label>
             <a class="btn sm" href="#" data-docopen>פתיחה ב-Drive ↗</a></span>` : ''}</div>
-          <div id="projGal">${!p.driveFolder ? '<div class="hint">לפרויקט הזה עוד אין קישור לתיקייה ב-Drive. <a href="#" data-pedit>הוספת קישור</a>, והתמונות יישמרו בה בתיקיית "תיעוד".</div>'
+          <div id="projGal">${!p.driveFolder ? '<div class="hint">לפרויקט הזה עוד אין קישור לתיקייה ב-Drive. <a href="#" data-pedit>הוספת קישור</a>, והתמונות יישמרו בה בתיקיית "ניהול ובקרה/תיעוד".</div>'
             : !ready ? '<div class="hint">כדי לראות ולהעלות תמונות, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</div>'
             : '<div class="hint">טוען תמונות...</div>'}</div>
         </div>`;
@@ -5900,7 +5900,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function fillPhotos(root) {
     $$('img[data-photo]', root).forEach((im) => { if (!im.getAttribute('src')) photoGet(im.dataset.photo).then((v) => { if (v) im.src = v; }); });
   }
-  // ---------- Photo documentation in Drive: <project folder>/תיעוד/<date>/ ----------
+  // ---------- Photo documentation in Drive: <project folder>/ניהול ובקרה/תיעוד/<date>/ ----------
   // Photos taken on the site are kept in the project's Drive folder, one folder per date, and can be put from
   // there into any section of a report.
   const docOk = (p) => !!(p && p.driveFolder && GOOGLE && G.valid() && G.drive && G.drive.docUpload);
@@ -7343,9 +7343,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
       <div class="pi-photos">${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')}
-        <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית תיעוד של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
+        <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית ניהול ובקרה/תיעוד של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
         <label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phadd></label>
-        <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית תיעוד של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
+        <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית ניהול ובקרה/תיעוד של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
         ${photoIds(it.photos).length ? `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${it.photoPos === 'left' ? '' : ' primary'}" data-phpos="">⬇ בתחתית הסעיף</button><button type="button" class="btn sm${it.photoPos === 'left' ? ' primary' : ''}" data-phpos="left">⬅ משמאל למלל</button></span>
           <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-phsz="-10" title="הקטנה">−</button><b>${photoScaleOf(it)}%</b><button type="button" class="btn sm" data-phsz="10" title="הגדלה">+</button></span>` : ''}
         <input type="hidden" data-k="photos" value="${esc(it.photos || '')}"><input type="hidden" data-k="photoPos" value="${esc(it.photos && it.photoPos ? it.photoPos : '')}"><input type="hidden" data-k="photoScale" value="${it.photos && photoScaleOf(it) !== 100 ? photoScaleOf(it) : ''}"></div>
