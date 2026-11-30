@@ -2000,6 +2000,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function psStart() {
     if (!PSHARE) return;
+    // Live typing left behind by this user (no form is open yet at startup) is taken away, so it is not shown in
+    // place of the saved document. Such leftovers came from a form that kept listening after it was closed.
+    let stale = false;
+    db.protocols.forEach((p) => { if (p.live && (!p.live.by || p.live.by === psWho())) { delete p.live; stale = true; } });
+    if (stale) save();
     psSync();
     // Every 15 seconds, and every 4 seconds while another user is typing in a protocol (to follow it as it is written).
     let last = Date.now();
@@ -7657,10 +7662,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // document as it is now, marked "<name> מקליד עכשיו". It is not saved: closing without saving takes it away.
     if (proto && liveOf(proto)) toast(liveOf(proto).by + ' עורך את המסמך הזה עכשיו. השינויים שלו יופיעו אצלך אחרי שישמור');
     let liveT = null;
+    const liveGen = modalGen;
     const liveRec = () => (rec && db.protocols.includes(rec) ? rec : rec ? byId(db.protocols, rec.id) : null);
     const sendLive = () => {
       liveT = null;
-      const r = liveRec(); if (!PSHARE || !r || !dirty || !$('#modalBg').classList.contains('show')) return;
+      const r = liveRec(); if (!PSHARE || !r || !dirty || liveGen !== modalGen || !$('#modalBg').classList.contains('show')) return;
       const data = {}; new FormData($('#modalForm')).forEach((v, k) => { if (typeof v === 'string') data[k] = v; });
       const base = Object.assign({}, p); delete base.live; delete base.editing;
       const view = protoFormFinish(Object.assign(base, data));
@@ -7668,7 +7674,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       r.live = { by: psWho(), at: Date.now(), data: view };
       save(); psSchedule(600);
     };
-    const queueLive = () => { if (PSHARE && rec) { clearTimeout(liveT); liveT = setTimeout(sendLive, 1200); } };
+    const queueLive = () => { if (PSHARE && rec && liveGen === modalGen) { clearTimeout(liveT); liveT = setTimeout(sendLive, 1200); } };
     body.addEventListener('input', queueLive);
     body.addEventListener('change', queueLive);
     modalOnClose = () => { clearTimeout(liveT); const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); } };
@@ -11148,7 +11154,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function openModal(title, bodyHtml, onSubmit, onDelete, deleteNote) {
     $('#modalTitle').textContent = title;
     $('#modalForm').classList.remove('wide', 'with-pv');
-    $('#modalBody').innerHTML = bodyHtml;
+    // A fresh element for every form: listeners a previous form added to the body (typing, live sharing, preview)
+    // must not keep running in the next one. Before this, a report opened earlier kept receiving what was typed
+    // in the next form, and showed another project's document in its place.
+    const oldBody = $('#modalBody'), freshBody = oldBody.cloneNode(false);
+    oldBody.replaceWith(freshBody);
+    freshBody.innerHTML = bodyHtml;
     modalSubmit = onSubmit; modalDelete = onDelete; modalOnClose = null; modalBeforeClose = null; modalGen++;
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
