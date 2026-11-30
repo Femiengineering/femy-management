@@ -7091,7 +7091,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const ids = photoIds(inp.value);
       box.innerHTML = ids.map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')
         + `<label class="btn sm pi-phadd" title="צילום במצלמה, לתוך הסטטוס הכללי">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phin></label>`
-        + `<label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב, לתוך הסטטוס הכללי">🖼 תמונה לסטטוס הכללי<input type="file" accept="image/*" multiple hidden data-phin></label>`;
+        + `<label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב, לתוך הסטטוס הכללי">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phin></label>`
+        + `<button type="button" class="btn sm" data-gendoc title="בחירה מתמונות התיעוד של הפרויקט ב-Drive, לתוך הסטטוס הכללי">🗂 מתמונות הפרויקט</button>`;
       fillPhotos(box);
       const setIds = (list) => { inp.value = list.join(','); drawGenPhotos(); inp.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
       $$('[data-phdel]', box).forEach((b) => b.addEventListener('click', () => setIds(photoIds(inp.value).filter((x) => x !== b.dataset.phdel))));
@@ -7101,7 +7102,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const add = [];
         for (const f of files) { try { add.push(await makePhoto(f)); } catch (x) { toast('לא ניתן לקרוא את הקובץ ' + f.name); } }
         if (add.length) setIds(photoIds(inp.value).concat(add));
+        // A photo from the camera is kept also in the project's "תיעוד" folder in Drive (the report's date).
+        const pj = byId(db.projects, ($('#modalBody [name="projectId"]') || {}).value);
+        if (fi.hasAttribute('capture') && add.length && docOk(pj)) docUpload(pj, ($('#modalBody [name="date"]') || {}).value || todayStr(), files, true).catch(() => {});
       }));
+      $('[data-gendoc]', box).addEventListener('click', () => protoDocPick(box, 'לסטטוס הכללי', (add) => setIds(photoIds(inp.value).concat(add))));
     };
     const drawFieldAsks = () => {
       $$('[data-fask]', body).forEach((box) => {
@@ -7280,6 +7285,37 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     f.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
+  // Picks photos from the project's latest photos in Drive ("תיעוד", the project's gallery), shown in host;
+  // onIds gets the chosen ones as report photos. A second click closes it. where: "לסעיף" / "לסטטוס הכללי".
+  async function protoDocPick(host, where, onIds) {
+    const old = $('.pi-docpick', host); if (old) { old.remove(); return; }
+    const pj = byId(db.projects, ($('#modalBody [name="projectId"]') || {}).value);
+    const pick = document.createElement('div'); pick.className = 'pi-docpick';
+    host.appendChild(pick);
+    if (!pj) { pick.innerHTML = '<div class="hint">בחרו קודם את הפרויקט של הדוח.</div>'; return; }
+    if (!pj.driveFolder) { pick.innerHTML = '<div class="hint">לפרויקט אין קישור לתיקייה ב-Drive. הוסיפו אותו בעריכת הפרויקט.</div>'; return; }
+    if (!docOk(pj)) { pick.innerHTML = '<div class="hint">כדי לבחור מתמונות הפרויקט, חברו את חשבון ה-Google בלשונית "קבצים".</div>'; return; }
+    pick.innerHTML = '<div class="hint">טוען את התמונות האחרונות של הפרויקט...</div>';
+    let res;
+    try { res = await docList(pj); } catch (x) { pick.innerHTML = `<div class="hint">${esc(docErr(x))}</div>`; return; }
+    if (!res.files.length) { pick.innerHTML = `<div class="hint">אין עדיין תמונות בתיקיית ${esc(G.drive.docName)} של הפרויקט. צלמו מעמוד הפרויקט או בכפתור "📷 צילום".</div>`; return; }
+    const lbl = 'הוספה ' + where;
+    pick.innerHTML = docDays(res.files.slice(0, 60)).map(([d, l]) => `<div class="doc-day"><h3>${esc(fmtDate(d) || d)}</h3><div class="doc-grid">${l.map((f) => docThumb(f)).join('')}</div></div>`).join('')
+      + `<div class="pi-docpick-bar"><button type="button" class="btn sm primary" data-docadd disabled>${esc(lbl)}</button><button type="button" class="btn sm" data-docx>סגירה</button><span class="hint">לחצו על התמונות שרוצים להוסיף</span></div>`;
+    fixDocThumbs(pick);
+    const addB = $('[data-docadd]', pick);
+    const count = () => { const n = $$('.doc-th.sel', pick).length; addB.disabled = !n; addB.textContent = n ? lbl + ' (' + n + ')' : lbl; };
+    $$('.doc-th', pick).forEach((b) => b.addEventListener('click', () => { b.classList.toggle('sel'); count(); }));
+    $('[data-docx]', pick).addEventListener('click', () => pick.remove());
+    addB.addEventListener('click', async () => {
+      const sel = $$('.doc-th.sel', pick).map((b) => b.dataset.docid);
+      addB.disabled = true; addB.textContent = 'מוסיף ' + sel.length + '...';
+      const ids = [];
+      for (const id of sel) { try { ids.push(await makePhoto(await G.drive.readBlob(id))); } catch (x) { toast('לא ניתן להוריד תמונה מה-Drive'); } }
+      if (ids.length) { onIds(ids); toast(ids.length === 1 ? 'התמונה נוספה ' + where : ids.length + ' תמונות נוספו ' + where); }
+      else count();
+    });
+  }
   function drawProtoItems(tpl, items) {
     const t = PROTO_TPL[tpl];
     const box = $('#protoItems');
@@ -7364,34 +7400,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         else if (ids.length) toast(pj && pj.driveFolder ? 'התמונה נוספה לסעיף. כדי לשמור אותה גם ב-Drive, חברו את חשבון ה-Google' : 'התמונה נוספה לסעיף. כדי לשמור אותה גם ב-Drive, בחרו פרויקט עם תיקיית Drive');
       });
       // From the project's latest photos in Drive ("תיעוד"): pick one or more and they are put into the section.
-      $('[data-phdoc]', row).addEventListener('click', async () => {
-        const old = $('.pi-docpick', row); if (old) { old.remove(); return; }
-        const pj = byId(db.projects, ($('#modalBody [name="projectId"]') || {}).value);
-        const pick = document.createElement('div'); pick.className = 'pi-docpick';
-        $('.pi-photos', row).appendChild(pick);
-        if (!pj) { pick.innerHTML = '<div class="hint">בחרו קודם את הפרויקט של הדוח.</div>'; return; }
-        if (!pj.driveFolder) { pick.innerHTML = '<div class="hint">לפרויקט אין קישור לתיקייה ב-Drive. הוסיפו אותו בעריכת הפרויקט.</div>'; return; }
-        if (!docOk(pj)) { pick.innerHTML = '<div class="hint">כדי לבחור מתמונות הפרויקט, חברו את חשבון ה-Google בלשונית "קבצים".</div>'; return; }
-        pick.innerHTML = '<div class="hint">טוען את התמונות האחרונות של הפרויקט...</div>';
-        let res;
-        try { res = await docList(pj); } catch (x) { pick.innerHTML = `<div class="hint">${esc(docErr(x))}</div>`; return; }
-        if (!res.files.length) { pick.innerHTML = `<div class="hint">אין עדיין תמונות בתיקיית ${esc(G.drive.docName)} של הפרויקט. צלמו מעמוד הפרויקט או בכפתור "📷 צילום".</div>`; return; }
-        pick.innerHTML = docDays(res.files.slice(0, 60)).map(([d, l]) => `<div class="doc-day"><h3>${esc(fmtDate(d) || d)}</h3><div class="doc-grid">${l.map((f) => docThumb(f)).join('')}</div></div>`).join('')
-          + '<div class="pi-docpick-bar"><button type="button" class="btn sm primary" data-docadd disabled>הוספה לסעיף</button><button type="button" class="btn sm" data-docx>סגירה</button><span class="hint">לחצו על התמונות שרוצים להוסיף</span></div>';
-        fixDocThumbs(pick);
-        const addB = $('[data-docadd]', pick);
-        const count = () => { const n = $$('.doc-th.sel', pick).length; addB.disabled = !n; addB.textContent = n ? 'הוספה לסעיף (' + n + ')' : 'הוספה לסעיף'; };
-        $$('.doc-th', pick).forEach((b) => b.addEventListener('click', () => { b.classList.toggle('sel'); count(); }));
-        $('[data-docx]', pick).addEventListener('click', () => pick.remove());
-        addB.addEventListener('click', async () => {
-          const sel = $$('.doc-th.sel', pick).map((b) => b.dataset.docid);
-          addB.disabled = true; addB.textContent = 'מוסיף ' + sel.length + '...';
-          const ids = [];
-          for (const id of sel) { try { ids.push(await makePhoto(await G.drive.readBlob(id))); } catch (x) { toast('לא ניתן להוריד תמונה מה-Drive'); } }
-          if (ids.length) { setPhotos((cur) => cur.concat(ids)); toast(ids.length === 1 ? 'התמונה נוספה לסעיף' : ids.length + ' תמונות נוספו לסעיף'); }
-          else count();
-        });
-      });
+      $('[data-phdoc]', row).addEventListener('click', () => protoDocPick($('.pi-photos', row), 'לסעיף', (ids) => setPhotos((cur) => cur.concat(ids))));
       fillPhotos(row);
       const ask = askOf(items[n], n);
       if (ask) {
