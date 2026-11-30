@@ -469,7 +469,9 @@
   // Runs fn over items, a few at a time, retrying when Google asks to slow down (429).
   async function pool(items, n, fn) {
     const out = new Array(items.length); let i = 0;
-    const one = async (k) => { for (let t = 0; ; t++) { try { return await fn(items[k]); } catch (e) { if (e.status !== 429 || t > 3) throw e; await new Promise((r) => setTimeout(r, 600 * (t + 1))); } } };
+    // Gmail answers a burst with 429, or 403 "rate limit exceeded", or a passing 5xx: wait and try again.
+    const busy = (e) => e.status === 429 || e.status >= 500 || (e.status === 403 && /rate ?limit|quota/i.test(e.message || ''));
+    const one = async (k) => { for (let t = 0; ; t++) { try { return await fn(items[k]); } catch (e) { if (!busy(e) || t > 4) throw e; await new Promise((r) => setTimeout(r, 600 * (t + 1))); } } };
     await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await one(k).catch(() => null); } }));
     return out;
   }
@@ -496,7 +498,11 @@
     const r = await json(GM + '/threads?' + p);
     const ids = r.threads || [];
     const meta = '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date';
-    const full = await pool(ids, 10, (t) => json(GM + '/threads/' + t.id + meta));
+    const one = (t) => json(GM + '/threads/' + t.id + meta);
+    const full = await pool(ids, 8, one);
+    // A conversation that still failed is fetched again on its own, so the page doesn't silently show fewer rows.
+    const miss = ids.filter((t, k) => !full[k]);
+    if (miss.length) { const again = await pool(miss, 1, one); miss.forEach((t, j) => { full[ids.indexOf(t)] = again[j]; }); }
     return {
       next: r.nextPageToken || '', estimate: r.resultSizeEstimate || 0,
       threads: full.filter(Boolean).map((t) => threadRow(t, labelIds)),
