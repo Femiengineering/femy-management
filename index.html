@@ -6821,11 +6821,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : n.nodeName === 'w:tbl' ? Array.from(n.getElementsByTagName('w:tc')).map(cellText).filter(Boolean).join('\n') : ''))
       .join('\n').replace(/\n{2,}/g, '\n').trim();
     const span = (tc) => { const g = tc.getElementsByTagName('w:gridSpan')[0]; return g ? parseInt(g.getAttribute('w:val'), 10) || 1 : 1; };
-    const rowsOf = (tbl) => kids(tbl, 'w:tr').map((tr) => { let pos = 0; return kids(tr, 'w:tc').map((tc) => { const c = { pos, span: span(tc), text: cellText(tc) }; pos += c.span; return c; }); });
+    const rowsOf = (tbl) => kids(tbl, 'w:tr').map((tr) => { let pos = 0; return kids(tr, 'w:tc').map((tc) => { const c = { pos, span: span(tc), text: cellText(tc) }; const pr = kids(tc, 'w:tcPr')[0]; const vm = pr && kids(pr, 'w:vMerge')[0]; if (vm && (vm.getAttribute('w:val') || 'continue') === 'continue') c.cont = true; pos += c.span; return c; }); });
     const tables = Array.from(xml.getElementsByTagName('w:tbl')).filter((t) => !t.parentNode || t.parentNode.nodeName !== 'w:tc');
     const out = { template: tpl, items: [] };
-    // The topics table: the first one with a "נושא" column.
-    const ti = tables.findIndex((t) => rowsOf(t).slice(0, 3).some((r) => r.some((c) => /^נושא/.test(c.text))));
+    // The topics tables: those with a "נושא" column ("סעיף", "יועץ", "תחום" in other offices' documents). A document
+    // can have several, each under its own heading ("כללי", "מבנה A"...): the heading becomes a section row.
+    const TOPIC_H = /^(נושא|סעיף|יועץ|תחום)/;
+    const isTopics = (t) => rowsOf(t).slice(0, 3).some((r) => r.some((c) => TOPIC_H.test(c.text)));
+    const ti = tables.findIndex(isTopics);
     // The header table before it: date, subject, status, location, participants, copies.
     const headT = tables.slice(0, ti < 0 ? 1 : ti).find((t) => rowsOf(t).some((r) => r.length >= 2 && /תאריך|הנדון|משתתפים/.test(r[0].text)));
     if (headT) rowsOf(headT).forEach((r) => {
@@ -6838,15 +6841,39 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else if (/^משתתפים/.test(k)) out.participants = v;
       else if (/^העתק/.test(k)) out.copies = v.replace(/\n/g, ', ');
     });
+    // No header table: "תאריך הפגישה: ..." / "משתתפים: ..." lines above the first table.
+    const bodyEl = xml.getElementsByTagName('w:body')[0];
+    const tops = bodyEl ? kids(bodyEl, 'w:p').concat(kids(bodyEl, 'w:tbl')) : [];
+    const topOrder = bodyEl ? Array.from(bodyEl.childNodes).filter((n) => n.nodeName === 'w:p' || n.nodeName === 'w:tbl') : tops;
+    if (!headT) {
+      for (const n of topOrder) {
+        if (n.nodeName === 'w:tbl') break;
+        const t = noRed(paraText(n)).replace(/^-\s*/, ''); const m = t.match(/^([^:]{2,20}):\s*(.+)$/s); if (!m) continue;
+        const k = m[1].trim(), v = m[2].trim();
+        if (/^תאריך/.test(k) && !out.date) out.date = parseHeDate(v) || '';
+        else if (/^משתתפים/.test(k)) out.participants = v;
+        else if (/^מיקום/.test(k)) out.location = v;
+        else if (/^העתק/.test(k)) out.copies = v;
+        else if (/^סטטוס/.test(k)) out.status = v;
+      }
+    }
     if (ti < 0) return out;
-    const rows = rowsOf(tables[ti]);
+    const topicTables = tables.filter(isTopics);
+    const headingOf = (tbl) => {
+      let h = '';
+      for (const n of topOrder) { if (n === tbl) break; if (n.nodeName === 'w:tbl') h = ''; else { const t = noRed(paraText(n)); if (t) h = t; } }
+      return h.length <= 60 ? h.replace(/^-\s*/, '') : '';
+    };
+    for (const tbl of topicTables) {
+    if (topicTables.length > 1) { const h = headingOf(tbl); if (h) out.items.push({ topic: h }); }
+    const rows = rowsOf(tbl);
     // The photos of each row of the topics table (pictures in its cells), read as photos of the topic.
     const relsF = zip.file('word/_rels/document.xml.rels');
     const rels = {};
     if (relsF) Array.from(new DOMParser().parseFromString(await relsF.async('string'), 'application/xml').getElementsByTagName('Relationship'))
       .forEach((r) => { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
     const rowPhotos = [];
-    const trs = kids(tables[ti], 'w:tr');
+    const trs = kids(tbl, 'w:tr');
     for (let i = 0; i < trs.length; i++) {
       const ids = [];
       // By namespace, not by prefix: a document exported from Google Docs may name the prefixes differently.
@@ -6870,9 +6897,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
     }
     const addPhotos = (it, ids) => { if (it && ids.length) { it.photos = photoIds(it.photos).concat(ids).join(','); if (ids.left) it.photoPos = 'left'; } };
-    const hi = rows.findIndex((r) => r.some((c) => /^נושא/.test(c.text)));
-    const keyOf = (h) => (/^נושא/.test(h) ? 'topic' : /פירוט|סיכום|החלטות|תיאור/.test(h) ? 'details' : /הנחיות/.test(h) ? 'instructions'
-      : /לוח זמנים|לו"ז|מועד/.test(h) ? 'due' : /באחריות|אחראי|מטפל/.test(h) ? 'owner' : '');
+    const hi = rows.findIndex((r) => r.some((c) => TOPIC_H.test(c.text)));
+    const keyOf = (h) => (TOPIC_H.test(h) ? 'topic' : /פירוט|סיכום|החלטות|תיאור/.test(h) ? 'details' : /הנחיות/.test(h) ? 'instructions'
+      : /לוח זמנים|לו"ז|מועד|יעד/.test(h) ? 'due' : /באחריות|אחראי|מטפל/.test(h) ? 'owner' : /משימות|המשך/.test(h) ? 'tasks' : '');
     const cols = rows[hi].map((c) => ({ pos: c.pos, key: keyOf(c.text) }));
     const width = rows[hi].reduce((a, c) => a + c.span, 0);
     const numPos = cols.some((c) => !c.key && c.pos === 0) ? 0 : -1;
@@ -6882,6 +6909,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const filled = r.filter((c) => c.text);
       // A row with only pictures: the photos of the topic above.
       if (!filled.length) { addPhotos(out.items[out.items.length - 1], phs); return; }
+      // A row whose topic cell continues the merged cell above (a topic with several lines of tasks): its texts
+      // belong to the topic above.
+      const tPos = (cols.find((c) => c.key === 'topic') || {}).pos;
+      const tCell = r.find((c) => c.pos === tPos);
+      const lastIt = out.items[out.items.length - 1];
+      if (tCell && tCell.cont && lastIt && Object.keys(lastIt).some((k) => k !== 'topic')) {
+        r.forEach((c) => { const col = cols.filter((x) => x.pos <= c.pos).pop(); if (!col || !col.key || col.key === 'topic' || !c.text || c.cont) return;
+          const k = keep.includes(col.key) ? col.key : col.key === 'tasks' ? '_tasks' : 'details';
+          lastIt[k] = lastIt[k] ? lastIt[k] + (k === 'due' || k === 'owner' ? ', ' : '\n') + c.text : c.text; });
+        addPhotos(lastIt, phs);
+        return;
+      }
       const all = noRed(r.map((c) => c.text).join('\n'));
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
         // The general status is kept whole, as it was written: only the "סטטוס כללי" title cell is left out.
@@ -6907,6 +6946,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (Object.keys(it).length) out.items.push(it);
       else addPhotos(out.items[out.items.length - 1], phs);
     });
+    }
+    // Tasks collected from merged rows go after the topic's other text.
+    out.items.forEach((it) => { if (it._tasks) { it.details = [it.details, it._tasks].filter(Boolean).join('\n'); delete it._tasks; } });
     return out;
   }
   // The latest report of a project in Drive, read and parsed once per version of the file.
