@@ -7051,7 +7051,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return pj ? projGdoc(pj, protoKind(pr)) : pr.gdocId || '';
   }
   // A Drive document that is the Google Docs copy of a protocol written here.
-  const dpOwn = (it) => { const own = new Set(db.protocols.map((x) => x.gdocId).filter(Boolean)); return (it.files || []).some((f) => own.has(f.id)); };
+  const dpOwn = (it) => { const own = new Set(db.protocols.flatMap((x) => [x.gdocId, x.pdfId]).filter(Boolean)); return (it.files || []).some((f) => own.has(f.id)); };
 
   // ---------- The latest report in Drive (a Google Doc or a Word file) ----------
   // The office keeps the latest report / summary of each project as a Google Doc in the project's folder.
@@ -7394,7 +7394,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!proto && !p.copies) p.copies = p.template === 'supervision' ? 'המזמין, הקבלן וניהול הפרויקט' : 'משתתפים';
     const vis = (tpls) => `data-tpls="${tpls}" style="${tpls.split(' ').includes(p.template) ? '' : 'display:none'}"`;
     openModal(proto ? 'עריכת ' + PROTO_TPL[p.template].label : 'פרוטוקול חדש', `
-      <div class="pv-pane"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">המסמך כפי שיודפס, על נייר החברה. מתעדכן תוך כדי עריכה.</span><span class="spacer" style="flex:1"></span><span class="hint pv-gdoc" id="gdocState" data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto)}</span><button type="button" class="btn sm" data-preview>הסתרה</button></div><iframe title="תצוגה מקדימה" data-pvframe></iframe></div>
+      <div class="pv-pane"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">המסמך כפי שיודפס, על נייר החברה. מתעדכן תוך כדי עריכה.</span><span class="spacer" style="flex:1"></span><span class="hint pv-gdoc" id="gdocState" data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span><button type="button" class="btn sm" data-preview>הסתרה</button></div><iframe title="תצוגה מקדימה" data-pvframe></iframe></div>
       <div class="pv-form">
       <div class="field"><label>תבנית</label><select class="input" name="template">${PROTO_TPL_KEYS.map((k) => `<option value="${k}" ${k === p.template ? 'selected' : ''}>${esc(PROTO_TPL[k].label)}</option>`).join('')}</select></div>
       <div class="field"><label>תאריך</label><input class="input" type="date" name="date" required value="${esc(p.date)}"></div>
@@ -7424,7 +7424,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
       ${GOOGLE ? `<div class="field"><label>📝 מסמך ה-Google Docs הקבוע של הפרויקט</label><select class="input" name="gdocPick" data-gdocpick></select>
         <input class="input" name="gdocPaste" data-gdoclink dir="ltr" placeholder="או הדביקו קישור לקובץ Google Docs" style="margin-top:6px">
-        <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto)}</span>
+        <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span>
         <span class="hint">כל השמירות של כל הדוחות והסיכומים בפרויקט נכתבות לאותו קובץ. בחירת קובץ אחר משנה אותו לכל הפרויקט.</span></div>` : ''}
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
         <div class="pf-mail-row"><input class="input" name="emailTo" dir="ltr" value="${esc(p.emailTo)}" placeholder="name@example.com, ...">
@@ -7708,7 +7708,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const gFoot = $('#modalGdoc');
     if (GOOGLE) {
       gFoot.style.display = 'inline-flex';
-      const fst = $('[data-gdocst]', gFoot); fst.dataset.id = proto ? proto.id : ''; fst.innerHTML = protoGdocHtml(proto);
+      const fst = $('[data-gdocst]', gFoot); fst.dataset.id = proto ? proto.id : ''; fst.innerHTML = protoGdocHtml(proto) + protoPdfHtml(proto);
     }
     $('[data-gdocfoot]', gFoot).onclick = () => {
       const isNew = !rec;
@@ -8610,6 +8610,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     } catch (e) { gdocReport(pr, 'החיבור ל-Google נכשל: ' + esc(gErr(e))); return; }
     toast('מעדכן את ה-Google Docs של הפרויקט...');
     clearTimeout(gdocTimers.get(pr.id));
+    pdfWant[pr.id] = true;
     await protoGdocPush(pr.id);
     if (!inForm) render();
     const st = gdocState[pr.id] || {}, cur = byId(db.protocols, pr.id) || pr;
@@ -8637,7 +8638,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (pr && pr.gdocLink) return `<a href="${esc(pr.gdocLink)}" target="_blank" rel="noopener">📝 פתיחת ה-Google Docs</a> (יתעדכן בשמירה)`;
     return '📝 יישמר גם כ-Google Docs';
   }
-  const gdocShow = (id) => { document.querySelectorAll('#gdocState, [data-gdocst]').forEach((el) => { if (el.dataset.id === id) el.innerHTML = protoGdocHtml(byId(db.protocols, id)); }); };
+  const protoPdfHtml = (pr) => (GOOGLE && pr && pr.pdfLink ? ` · <a href="${esc(pr.pdfLink)}" target="_blank" rel="noopener">📑 PDF בדרייב</a>` : '');
+  const gdocShow = (id) => { document.querySelectorAll('#gdocState, [data-gdocst]').forEach((el) => { if (el.dataset.id === id) { const pr = byId(db.protocols, id); el.innerHTML = protoGdocHtml(pr) + protoPdfHtml(pr); } }); };
   // "אישור עכשיו": Google's window asks for the permission to edit the Drive documents, then the report is written.
   document.addEventListener('click', (e) => {
     const a = e.target.closest('[data-gdocauth]'); if (!a) return;
@@ -8650,9 +8652,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }).catch((x) => toast('האישור נכשל: ' + gErr(x)));
   });
   function protoGdocSync(pr, now) {
-    if (!GOOGLE || !G.silent() || !pr || !protoTpl(pr)) return;
-    // The project's file holds its newest report: editing an older one must not overwrite it.
-    if (protoOlder(pr)) return;
+    if (!GOOGLE || !G.silent() || !pr) return;
+    // An explicit save: the report's PDF in Drive is updated too (after the Google Doc, from it).
+    if (now) pdfWant[pr.id] = true;
+    // The project's file holds its newest report: editing an older one must not overwrite it (its PDF still is).
+    if (!protoTpl(pr) || protoOlder(pr)) { if (now) { delete pdfWant[pr.id]; protoPdfPush(pr.id, ''); } return; }
     clearTimeout(gdocTimers.get(pr.id));
     gdocTimers.set(pr.id, setTimeout(() => protoGdocPush(pr.id), now ? 0 : 8000));
   }
@@ -8741,15 +8745,61 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         save();
       }
       gdocState[id] = { s: 'ok', at: Date.now() };
+      if (pdfWant[id]) { delete pdfWant[id]; protoPdfPush(id, f.id); }
     } catch (e) {
       const scope = e && (e.status === 403 || e.status === 401) && /scope|insufficient|permission/i.test(e.message || '');
       gdocState[id] = { s: 'err', scope, m: e && e.linkErr ? esc(e.message) : scope ? 'חסרה הרשאה לעדכן קבצים ב-Drive. <a href="#" data-gdocauth>אישור עכשיו</a>'
         : e && (e.status === 403 || e.status === 404) ? 'אין הרשאת עריכה למסמך הקבוע של הפרויקט. בדקו שהוא משותף אליכם לעריכה' : esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : '') };
     }
-    if (gdocState[id].s === 'err') toast('Google Docs לא עודכן: ' + gdocState[id].m.replace(/<[^>]+>/g, ''));
+    if (gdocState[id].s === 'err') { toast('Google Docs לא עודכן: ' + gdocState[id].m.replace(/<[^>]+>/g, '')); if (pdfWant[id] && !gdocState[id].scope) { delete pdfWant[id]; protoPdfPush(id, ''); } }
     gdocShow(id);
     const again = gdocBusy[id] === 'again'; delete gdocBusy[id];
     if (again) protoGdocPush(id);
+  }
+  // ---------- The report's PDF in Drive ----------
+  // On every explicit save, the report / summary is kept as a PDF in Drive too: one file per report (same file,
+  // replaced on every save; renamed when its name changes), next to the project's Google Doc, else in the folder
+  // of the project's reports. Made from the project's Google Doc right after it was written (fromDoc), else
+  // through a temporary Google Doc (the Word file on the letterhead, deleted right after).
+  const pdfWant = {}; const pdfBusy = {};
+  async function protoPdfParent(pr, fromDoc) {
+    if (fromDoc) { try { const m = await G.drive.meta(fromDoc, 'parents'); if (m.parents && m.parents[0]) return m.parents[0]; } catch (e) {} }
+    if (pr.pdfFolder) return pr.pdfFolder;
+    if (pr.gdocId) { try { const m = await G.drive.meta(pr.gdocId, 'parents'); if (m.parents && m.parents[0]) return m.parents[0]; } catch (e) {} }
+    if (pr.gdocFolder) return pr.gdocFolder;
+    try { return await protoGdocFolder(pr); } catch (e) { const p = byId(db.projects, pr.projectId); return (p && p.driveFolder) || ''; }
+  }
+  async function protoPdfPush(id, fromDoc) {
+    if (!GOOGLE || !G.silent() || G.status().driveWrite === false) return;
+    if (pdfBusy[id]) { pdfBusy[id] = 'again'; return; }
+    const pr = byId(db.protocols, id); if (!pr) return;
+    pdfBusy[id] = true;
+    try {
+      let buf;
+      if (fromDoc) buf = await G.drive.exportFile(fromDoc, 'application/pdf');
+      else {
+        await ensurePhotos(pr);
+        if (protoPhotoIds(pr).some((x) => !photoCache.get(x))) throw new Error('חלק מהתמונות בדוח לא נמצאות במכשיר הזה. עדכנו מהמכשיר שבו צורפו התמונות');
+        const tmp = await G.drive.save('זמני - ' + protoFileName(pr, 'docx').replace(/\.docx$/, ''), await buildProtocolDocx(pr), '', '', { gdoc: true });
+        try { buf = await G.drive.exportFile(tmp.id, 'application/pdf'); } finally { G.drive.remove(tmp.id).catch(() => {}); }
+      }
+      const cur = byId(db.protocols, id) || pr;
+      const parent = await protoPdfParent(cur, fromDoc);
+      const f = await G.drive.save(protoFileName(cur, 'pdf'), new Blob([buf], { type: 'application/pdf' }), cur.pdfId || '', parent);
+      const link = f.webViewLink || ('https://drive.google.com/file/d/' + f.id + '/view');
+      if (cur.pdfId !== f.id || cur.pdfLink !== link || (parent && f.inFolder && cur.pdfFolder !== parent)) {
+        cur.pdfId = f.id; cur.pdfLink = link;
+        if (parent && f.inFolder) cur.pdfFolder = parent;
+        save();
+      }
+      cur.pdfAt = Date.now();
+      toast('📑 ה-PDF עודכן בדרייב');
+    } catch (e) {
+      toast('ה-PDF בדרייב לא עודכן: ' + gErr(e));
+    }
+    gdocShow(id);
+    const again = pdfBusy[id] === 'again'; delete pdfBusy[id];
+    if (again) protoPdfPush(id, '');
   }
   // ---------- A report by mail, in the project's fixed thread ----------
   // Each project has one fixed mail thread for its reports (kept on the project as a link to the Gmail thread).
