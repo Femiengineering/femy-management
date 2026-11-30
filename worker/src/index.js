@@ -79,6 +79,12 @@ export default {
         if (st !== 200) return reply(st, out);
         return new Response(out, { headers: Object.assign({ 'Content-Type': DOCX, 'Cache-Control': 'no-store' }, cors) });
       }
+      if (req.method === 'GET' && path === '/data/protocols') return reply(...(await readProtocols(env, new URL(req.url).searchParams.get('mod') || '')));
+      if (req.method === 'GET' && path === '/data/photo') {
+        const [st, out] = await readPhoto(env, new URL(req.url).searchParams.get('id') || '');
+        if (st !== 200) return reply(st, out);
+        return new Response(out, { headers: Object.assign({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }, cors) });
+      }
       if (req.method === 'GET' && path === '/data/status') return reply(200, JSON.parse((await env.TOKENS.get('sync:status')) || '{}'));
       if (req.method === 'POST' && path === '/data/refresh') return reply(...(await refresh(env)));
     } catch (e) {
@@ -313,6 +319,51 @@ async function readDoc(env, id) {
   const url = meta.mimeType === GDOC ? `${DRIVE}/${id}/export?mimeType=${encodeURIComponent(DOCX)}` : `${DRIVE}/${id}?alt=media&supportsAllDrives=true`;
   return [200, await (await gfetch(tok, url)).arrayBuffer()];
 }
+// The protocols written on the site (local mode) are shared in "נתוני מערכת הניהול/protocols.json" inside the projects
+// folder, which every user's site reads and writes with their own Google account. A device with no Google account
+// connected (a phone, usually) reads it here instead, with the sync account, so it still sees the latest protocols
+// and reports. Read only. mod: the file's modifiedTime the device already has; when it is the same, only that is sent.
+const PS_FOLDER = 'נתוני מערכת הניהול', PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
+const qs = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+async function childId(tok, parent, name, folder) {
+  const q = `'${qs(parent)}' in parents and name='${qs(name)}' and trashed=false` + (folder ? ` and mimeType='${FOLDER_MIME}'` : '');
+  const p = new URLSearchParams({ q, orderBy: 'createdTime', pageSize: '5', fields: 'files(id,modifiedTime)', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+  return ((await (await gfetch(tok, DRIVE + '?' + p)).json()).files || [])[0] || null;
+}
+// The shared folder's id (and its photos folder), kept in KV for a day.
+async function sharedFolderId(env, tok, sub) {
+  const key = 'sync:psfolder' + (sub ? ':' + sub : '');
+  const c = await env.TOKENS.get(key);
+  if (c) return c;
+  let f = await childId(tok, env.PROJECTS_FOLDER_ID, PS_FOLDER, true);
+  if (f && sub) f = await childId(tok, f.id, sub, true);
+  if (!f) return '';
+  await env.TOKENS.put(key, f.id, { expirationTtl: 86400 });
+  return f.id;
+}
+async function readProtocols(env, mod) {
+  if (!env.PROJECTS_FOLDER_ID) return [404, { error: 'no_data' }];
+  const tok = await syncToken(env);
+  const folder = await sharedFolderId(env, tok);
+  const file = folder ? await childId(tok, folder, PS_FILE) : null;
+  if (!file) return [404, { error: 'no_file' }];
+  if (mod && file.modifiedTime === mod) return [200, { fileId: file.id, modifiedTime: file.modifiedTime, same: true }];
+  const txt = await (await gfetch(tok, `${DRIVE}/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`)).text();
+  let data = {};
+  try { data = JSON.parse(txt) || {}; } catch (e) { data = {}; }
+  return [200, { fileId: file.id, modifiedTime: file.modifiedTime, data }];
+}
+// One photo of a shared protocol ("<id>.jpg" in the photos folder beside protocols.json).
+async function readPhoto(env, id) {
+  if (!/^[\w-]{4,120}$/.test(id)) return [400, { error: 'bad_id' }];
+  if (!env.PROJECTS_FOLDER_ID) return [404, { error: 'no_data' }];
+  const tok = await syncToken(env);
+  const folder = await sharedFolderId(env, tok, PS_PHOTOS);
+  const f = folder ? await childId(tok, folder, id + '.jpg') : null;
+  if (!f) return [404, { error: 'not_found' }];
+  return [200, await (await gfetch(tok, `${DRIVE}/${encodeURIComponent(f.id)}?alt=media&supportsAllDrives=true`)).arrayBuffer()];
+}
+
 // The sync account's access token, kept (sealed) in KV for 50 minutes so browsing a folder costs one Drive call.
 async function syncToken(env) {
   try {
