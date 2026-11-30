@@ -489,6 +489,21 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .ptpl-sel { flex: 1 1 260px; min-width: 0; max-width: 520px; }
 .ptpl-h { flex-basis: 100%; margin: 0; }
 .ptpl-br { flex-basis: 100%; height: 0; }
+.ptpl-pdfs { flex-basis: 100%; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 2px; }
+.ppdf-h { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
+.ppdf-l { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.ppdf-l li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13.5px; }
+.ppdf-l a { color: inherit; text-decoration: none; } .ppdf-l a:hover { color: var(--primary); text-decoration: underline; }
+.ppdf-l small { color: var(--muted, #6b7280); }
+/* Editing the template file itself: Google Docs' editor, full screen inside the site */
+.gde { display: none; position: fixed; inset: 0; z-index: 2000; background: var(--bg, #f5f6f8); flex-direction: column; }
+.gde.show { display: flex; }
+body.gde-open { overflow: hidden; }
+.gde-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--card, #fff); border-bottom: 1px solid var(--border); }
+.gde-t { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gde-x { border: 0; background: none; font-size: 26px; line-height: 1; cursor: pointer; padding: 0 6px; color: inherit; }
+.gde-fr { flex: 1; width: 100%; border: 0; background: #fff; }
+@media (max-width: 620px) { .gde-st { display: none; } .gde-t { max-width: 60vw; } }
 /* Project page: the Gantt chart. Positions are inset-inline-start, so time runs from right to left. */
 .phase-card { margin-bottom: 14px; }
 .gantt-title { font-size: 16px; margin: 0; }
@@ -5470,7 +5485,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function projTplHtml(p) {
     if (!GOOGLE) return '';
     const cur = projTplCur(p); const fav = p.tplDocId;
-    const open = (id) => `<a class="btn sm" href="https://docs.google.com/document/d/${esc(encodeURIComponent(id))}/edit" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">פתיחה ↗</a>`;
+    const open = (id) => `<button type="button" class="btn sm primary" data-gdedit="${esc(id)}" title="עריכת הקובץ עצמו כאן באתר, עם כל העיצוב, התמונות והכלים של Google Docs">✏️ עריכה</button><a class="btn sm" href="https://docs.google.com/document/d/${esc(encodeURIComponent(id))}/edit" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs בכרטיסייה חדשה">↗</a>`;
     return `<div class="card ptpl" data-ptplbox>
       <span class="ptpl-l">📄 קובץ תבנית לדוחות</span>
       <select class="input ptpl-sel" data-ptplfav title="קובץ Google Docs קיים שדוחות וסיכומים חדשים בפרויקט נפתחים לפיו">${projFavOptions(p)}</select>
@@ -5480,6 +5495,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <select class="input ptpl-sel" data-ptpl title="קובץ ה-Google Docs שאליו נכתבים הדוחות והסיכומים של הפרויקט">${projTplOptions(p)}</select>
       ${cur ? open(cur) : ''}
       <p class="hint ptpl-h" data-ptplhint>${esc(projTplHint(p))}</p>
+      <div class="ptpl-pdfs" data-ppdfs>${projPdfsHtml(p)}</div>
     </div>`;
   }
   function bindProjTpl(p, el) {
@@ -5493,6 +5509,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const h = $('[data-ptplhint]', b); if (h) h.textContent = projTplHint(p);
     };
     autoScanProjTpl(p, redraw);
+    $$('[data-gdedit]', box).forEach((b) => b.addEventListener('click', () => openGdocEditor(p, b.dataset.gdedit)));
+    bindProjPdfs(p, box);
     // The names of linked files outside the project's folders, for the lists.
     const cur = projTplCur(p);
     if (cur && G.silent() && !projTplName(p, cur)) {
@@ -5530,6 +5548,110 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         } catch (e) { /* checked again at the next save */ }
       }
     });
+  }
+  // ----- Editing the template file itself, in the site -----
+  // The linked Google Doc opens inside the site in Google Docs' own editor: the file is edited in place, at the
+  // same link, with all its design, sections, images, colors and tools. Nothing is rebuilt or copied: every change
+  // is saved into the file itself (Google Docs saves as you type; "שמירה" waits for it and closes). From the editor
+  // the file can be saved as a PDF into the project's "ניהול ובקרה / דוחות PDF" folder: the list of reports sent.
+  function openGdocEditor(p, id) {
+    if (!id) return;
+    const name = projTplName(p, id) || (id === p.tplDocId && p.tplDocName) || 'קובץ Google Docs';
+    const url = 'https://docs.google.com/document/d/' + encodeURIComponent(id) + '/edit';
+    let ov = $('#gdEditor');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'gdEditor'; ov.className = 'gde'; document.body.appendChild(ov); }
+    ov.innerHTML = `<div class="gde-bar">
+        <b class="gde-t" title="${esc(name)}">✏️ ${esc(name)}</b>
+        <span class="hint gde-st" data-gdest>כל שינוי נשמר בקובץ עצמו, באותו קישור, עם כל העיצוב שלו</span>
+        <span class="spacer" style="flex:1"></span>
+        ${p.driveFolder ? '<button type="button" class="btn sm" data-gdepdf title="שמירת הקובץ כפי שהוא עכשיו כ-PDF ברשימת הדוחות שנשלחו (ניהול ובקרה / דוחות PDF)">📑 שמירה כ-PDF</button>' : ''}
+        <a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener" title="אם העורך לא נטען כאן: פתיחה ב-Google Docs">↗ Google Docs</a>
+        <button type="button" class="btn sm primary" data-gdesave>💾 שמירה וסגירה</button>
+        <button type="button" class="gde-x" data-gdex title="סגירה" aria-label="סגירה">×</button>
+      </div>
+      <iframe class="gde-fr" src="${esc(url)}" title="${esc(name)}" allow="clipboard-read; clipboard-write"></iframe>`;
+    ov.classList.add('show'); document.body.classList.add('gde-open');
+    const st = $('[data-gdest]', ov);
+    const close = () => { ov.classList.remove('show'); document.body.classList.remove('gde-open'); ov.innerHTML = ''; document.removeEventListener('keydown', esc1); };
+    const esc1 = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', esc1);
+    $('[data-gdex]', ov).addEventListener('click', close);
+    $('[data-gdesave]', ov).addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true; st.textContent = '⟳ שומר...';
+      // Google Docs saves every change within a second or two: a short wait, then the file's time is read back.
+      await new Promise((r) => setTimeout(r, 1800));
+      let at = '';
+      if (G.silent()) { try { const m = await G.drive.meta(id, 'id,name,modifiedTime'); at = m.modifiedTime || ''; if (m.name) { if (id === p.gdocId) p.gdocName = m.name; if (id === p.tplDocId) p.tplDocName = m.name; save(); } } catch (er) { /* the file is saved by Google either way */ } }
+      close(); render();
+      toast('✓ הקובץ נשמר' + (at ? ' · עודכן ' + fmtStamp(at) : ''));
+    });
+    const pb = $('[data-gdepdf]', ov);
+    if (pb) pb.addEventListener('click', async () => {
+      pb.disabled = true; st.textContent = '⟳ שומר PDF...';
+      try {
+        await new Promise((r) => setTimeout(r, 1500)); // the last typing reaches the file first
+        const f = await saveProjPdf(p, id, name);
+        st.innerHTML = '✓ נשמר PDF: ' + (f.webViewLink ? `<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name));
+        toast('📑 נשמר PDF ברשימת הדוחות: ' + f.name);
+      } catch (e) { st.textContent = '⚠ ה-PDF לא נשמר: ' + gErr(e); }
+      finally { pb.disabled = false; }
+    });
+  }
+  // A PDF of the file as it is now, named with today's date, into the project's PDF folder; recorded on the project.
+  async function saveProjPdf(p, id, name) {
+    if (!p.driveFolder) throw new Error('לפרויקט אין תיקייה ב-Drive');
+    await G.token();
+    const d = new Date(); const p2 = (n) => String(n).padStart(2, '0');
+    const base = String(name || 'דוח').replace(/\.(pdf|docx?)$/i, '').trim();
+    const nm = base + ' - ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + String(d.getFullYear()).slice(2) + '.pdf';
+    const buf = await G.drive.exportFile(id, 'application/pdf');
+    const f = await G.drive.pdfUpload(p.driveFolder, nm, new Blob([buf], { type: 'application/pdf' }));
+    recordProjPdf(p, f, id);
+    return f;
+  }
+  function recordProjPdf(p, f, src) {
+    if (!f || !f.id) return;
+    const list = (p.sentPdfs = (p.sentPdfs || []).filter((x) => x.id !== f.id));
+    list.unshift({ id: f.id, name: f.name || 'דוח.pdf', link: f.webViewLink || '', at: f.createdTime || new Date().toISOString(), src: src || '', by: (me && me.name) || '' });
+    if (list.length > 200) list.length = 200;
+    save();
+    const st = pdfScan[p.id]; if (st && st.list) st.list = [{ id: f.id, name: f.name, webViewLink: f.webViewLink, createdTime: f.createdTime || new Date().toISOString() }].concat(st.list.filter((x) => x.id !== f.id));
+    redrawProjPdfs(p);
+  }
+  // ----- The list of previous reports sent as PDF: the project's PDF folder, and what the site recorded -----
+  const pdfScan = {}; // project id -> { busy, at, list, err }
+  function projPdfList(p) {
+    const seen = new Set(); const out = [];
+    const add = (x) => { if (x && x.id && !seen.has(x.id)) { seen.add(x.id); out.push(x); } };
+    ((pdfScan[p.id] || {}).list || []).forEach((f) => add({ id: f.id, name: f.name, link: f.webViewLink, at: f.createdTime }));
+    (p.sentPdfs || []).forEach(add);
+    return out.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  }
+  function projPdfsHtml(p) {
+    const list = projPdfList(p); const st = pdfScan[p.id] || {};
+    const open = !!ui.pdfOpen && ui.pdfOpen === p.id;
+    const shown = open ? list : list.slice(0, 5);
+    const url = (x) => x.link || ('https://drive.google.com/file/d/' + encodeURIComponent(x.id) + '/view');
+    return `<div class="ppdf-h"><b>📑 דוחות קודמים שנשלחו (PDF)</b><span class="hint">${st.busy ? '⟳ טוען מה-Drive...' : list.length ? list.length + ' קבצים' : st.err ? '⚠ ' + esc(st.err) : 'עוד אין. "שמירה כ-PDF" בעורך, או שליחה במייל, מוסיפים לכאן'}</span></div>
+      ${shown.length ? `<ul class="ppdf-l">${shown.map((x) => `<li><a href="${esc(url(x))}" target="_blank" rel="noopener">📕 ${esc(x.name || 'דוח.pdf')}</a>${x.at ? `<small>${esc(fmtStamp(x.at))}${x.by ? ' · ' + esc(x.by) : ''}</small>` : ''}</li>`).join('')}</ul>` : ''}
+      ${list.length > 5 ? `<button type="button" class="btn sm" data-ppdfmore>${open ? 'פחות' : 'כל ' + list.length + ' הדוחות'}</button>` : ''}`;
+  }
+  function redrawProjPdfs(p) {
+    const b = currentView() === 'project' && ui.projectId === p.id ? $('[data-ppdfs]', content()) : null;
+    if (b) { b.innerHTML = projPdfsHtml(p); bindProjPdfMore(p, b); }
+  }
+  function bindProjPdfMore(p, b) {
+    const m = $('[data-ppdfmore]', b);
+    if (m) m.addEventListener('click', () => { ui.pdfOpen = ui.pdfOpen === p.id ? '' : p.id; redrawProjPdfs(p); });
+  }
+  function bindProjPdfs(p, box) {
+    const b = $('[data-ppdfs]', box); if (!b) return;
+    bindProjPdfMore(p, b);
+    const st = pdfScan[p.id] = pdfScan[p.id] || {};
+    if (!GOOGLE || !p.driveFolder || !G.silent() || st.busy || Date.now() - (st.at || 0) < 600000) return;
+    st.busy = true; st.err = ''; redrawProjPdfs(p);
+    G.drive.pdfList(p.driveFolder).then((list) => { st.list = list; }, (e) => { st.err = 'הרשימה לא נטענה: ' + gErr(e); })
+      .finally(() => { st.busy = false; st.at = Date.now(); redrawProjPdfs(p); });
   }
   // The project's Google Docs link on its own: paste, change or remove it.
   function openGdocLinkForm(p) {
@@ -8398,6 +8520,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           if (w) w.location.href = url; else location.href = url;
         }
         if (pj && tid) { pj.mailThreads = Object.assign({}, pj.mailThreads, { [protoKind(pr)]: tid, any: (pj.mailThreads && pj.mailThreads.any) || tid }); }
+        // The PDF that went out joins the project's list of reports sent (ניהול ובקרה / דוחות PDF).
+        if (pj && pj.driveFolder && att && att.blob) G.drive.pdfUpload(pj.driveFolder, att.name, att.blob).then((f) => recordProjPdf(pj, f, pr.gdocId || '')).catch(() => {});
         const cur = byId(db.protocols, pr.id) || pr;
         cur.emailTo = toList.split(',').join(', ');
         protoMarkSent(cur); save(); render();
