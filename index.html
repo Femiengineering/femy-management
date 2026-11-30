@@ -11104,6 +11104,39 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
   }
+  // ---------- A new version of the site ----------
+  // A page left open keeps running the code it was loaded with, so a fix (like sharing the protocols) reached a
+  // user only after they reloaded. Every 5 minutes and whenever the page comes back to the screen, the site checks
+  // whether index.html changed on the server. If it did, the page reloads by itself while it is in the background,
+  // or right away when no form is open; otherwise a bar offers to reload.
+  function watchVersion() {
+    if (location.protocol === 'file:') return;
+    let base = null, fresh = false;
+    const busy = () => $('#modalBg').classList.contains('show') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const reload = () => { if (!busy()) location.reload(); };
+    function bar() {
+      if ($('#newVersionBar')) return;
+      const b = document.createElement('div'); b.id = 'newVersionBar';
+      b.style.cssText = 'position:fixed;bottom:16px;inset-inline-start:16px;z-index:9999;background:var(--blue,#2563eb);color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.2);display:flex;gap:10px;align-items:center;font-size:14px';
+      b.innerHTML = '<span>יש גרסה חדשה של האתר</span><button class="btn sm" type="button">רענון</button>';
+      b.querySelector('button').addEventListener('click', () => location.reload());
+      document.body.appendChild(b);
+    }
+    async function check() {
+      if (fresh) { if (document.visibilityState === 'hidden') reload(); return; }
+      let txt;
+      try { const r = await fetch('index.html', { cache: 'no-store' }); if (!r.ok) return; txt = await r.text(); } catch (e) { return; }
+      if (base === null) { base = txt; return; }
+      if (txt === base) return;
+      fresh = true;
+      if (document.visibilityState === 'hidden' || !busy()) reload();
+      if (!busy()) return;
+      bar();
+    }
+    check();
+    setInterval(check, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (fresh && document.visibilityState === 'visible') reload(); else check(); });
+  }
   function closeSidebar() { $('#sidebar').classList.remove('open'); $('#overlay').classList.remove('show'); }
 
   // PWA install prompt (Android / desktop Chrome)
@@ -11182,6 +11215,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
+    watchVersion();
   });
 })();
 </script>
