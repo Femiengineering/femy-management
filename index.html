@@ -4507,10 +4507,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   async function listDriveFolder(id) {
     // Straight from Google only when a token is at hand without a popup (a popup asked for here, not from a click,
     // is blocked and the list would wait forever), and never longer than 15 seconds; otherwise the sync server.
+    let empty = null;
     if (GOOGLE && G.valid() && (!G.silent || G.silent() || !SYNC)) {
       try {
         const r = await Promise.race([G.drive.browse(id, {}), new Promise((_, rej) => setTimeout(() => rej(new Error('Google לא ענה בזמן')), 15000))]);
-        return { files: r.files, src: 'google' };
+        // An empty answer is not an error: Google lists nothing when the connected account (often another account
+        // on a phone) cannot see the folder. Then the sync server, whose account can, is asked too.
+        empty = { files: r.files, src: 'google' };
+        if (r.files.length || !SYNC) return empty;
       } catch (e) { if (!SYNC) throw e; }
     }
     if (SYNC) {
@@ -4519,6 +4523,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         if (r.ok) { const j = await r.json(); return { files: j.files || [], name: j.name || '', src: 'server' }; }
       } catch (e) { /* fall back to the cache */ }
     }
+    if (empty) return empty;
     return cachedDriveFolder(id);
   }
   function cachedDriveFolder(id) {
@@ -4595,7 +4600,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $('[data-clear]', box).addEventListener('click', () => { st.q = ''; const inp = $('#pdq'); if (inp) inp.value = ''; renderProjDrive(p, box); });
       const openDir = (it) => { st.q = ''; const inp = $('#pdq'); if (inp) inp.value = ''; st.path = it.path.concat([{ id: it.f.id, name: it.f.name }]); renderProjDrive(p, box); };
       $$('[data-dir]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); openDir(pick(a.dataset.dir)); }));
-      $$('.pd-dir', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; openDir(pick(r.dataset.i)); }));
+      $$('.dtile[data-i]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; openDir(pick(r.dataset.i)); }));
       $$('[data-copy]', box).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); const it = pick(b.dataset.copy); copyProjectPath(p, it.path.map((c) => c.name).concat([it.f.name])); }));
       const preview = (i, row) => { const it = pick(i); fileTap(it.f, projLocalParts(p, it.path.map((c) => c.name).concat([it.f.name])), row); };
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
@@ -4641,7 +4646,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון, רק תיקיות וסיכומים שכבר זוהו. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
       bindHead();
       $$('[data-dir]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); open(res.files[Number(a.dataset.dir)]); }));
-      $$('.pd-dir', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; open(res.files[Number(r.dataset.i)]); }));
+      $$('.dtile[data-i]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; open(res.files[Number(r.dataset.i)]); }));
       $$('[data-copy]', box).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); copyProjectPath(p, names.concat([res.files[Number(b.dataset.copy)].name])); }));
       const preview = (i, row) => { const f = res.files[Number(i)]; fileTap(f, projLocalParts(p, names.concat([f.name])), row); };
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
