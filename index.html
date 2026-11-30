@@ -1979,7 +1979,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         await psPhotosUp(Object.values(out));
       }
       ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
-      if (viaServer) ps.ahead = ps.ahead || push;
+      if (viaServer) ps.ahead = push; // only what this device has that the shared file lacks (or has older)
       else { ps.ahead = false; ps.synced = true; ps.denied = false; }
       ps.at = Date.now(); ps.err = '';
     } catch (e) {
