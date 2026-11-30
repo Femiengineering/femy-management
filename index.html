@@ -5872,7 +5872,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const ensurePhotos = (pr) => Promise.all(protoPhotoIds(pr).map((id) => photoGet(id).catch(() => '')));
   const photoSize = (id) => { const m = /-(\d+)x(\d+)$/.exec(id); return m ? [+m[1], +m[2]] : [4, 3]; };
   // A photo from the camera or the gallery, made smaller (up to 1400 px, JPEG) so a report with many photos stays light.
-  async function makePhoto(file) {
+  // defer: the photo is only held in memory until a protocol that uses it is saved (photoKeep), so a previous
+  // report read from Drive does not store all its photos when they are only offered for copying.
+  const photoPending = new Map();
+  async function photoKeep(ids) {
+    for (const id of ids) { const v = photoPending.get(id); if (v) { photoPending.delete(id); await photoPut(id, v).catch(() => {}); } }
+  }
+  async function makePhoto(file, defer) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
@@ -5883,7 +5889,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       let data = c.toDataURL('image/jpeg', 0.72);
       if (data.length > 900000) data = c.toDataURL('image/jpeg', 0.5);
       const id = 'ph' + uid() + '-' + w + 'x' + h;
-      await photoPut(id, data);
+      if (defer) { photoCache.set(id, data); photoPending.set(id, data); } else await photoPut(id, data);
       return id;
     } finally { URL.revokeObjectURL(url); }
   }
@@ -6592,6 +6598,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     });
     if (ti < 0) return out;
     const rows = rowsOf(tables[ti]);
+    // The photos of each row of the topics table (pictures in its cells), read as photos of the topic.
+    const relsF = zip.file('word/_rels/document.xml.rels');
+    const rels = {};
+    if (relsF) Array.from(new DOMParser().parseFromString(await relsF.async('string'), 'application/xml').getElementsByTagName('Relationship'))
+      .forEach((r) => { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
+    const rowPhotos = [];
+    const trs = kids(tables[ti], 'w:tr');
+    for (let i = 0; i < trs.length; i++) {
+      const ids = [];
+      for (const b of Array.from(trs[i].getElementsByTagName('a:blip'))) {
+        const t = rels[b.getAttribute('r:embed')]; if (!t) continue;
+        const f = zip.file(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, '')); if (!f) continue;
+        try { const blob = await f.async('blob'); ids.push(await makePhoto(new File([blob], t.split('/').pop(), { type: /\.png$/i.test(t) ? 'image/png' : 'image/jpeg' }), true)); } catch (e) { /* not an image the browser can read */ }
+      }
+      rowPhotos.push(ids);
+    }
+    const addPhotos = (it, ids) => { if (it && ids.length) it.photos = photoIds(it.photos).concat(ids).join(','); };
     const hi = rows.findIndex((r) => r.some((c) => /^נושא/.test(c.text)));
     const keyOf = (h) => (/^נושא/.test(h) ? 'topic' : /פירוט|סיכום|החלטות|תיאור/.test(h) ? 'details' : /הנחיות/.test(h) ? 'instructions'
       : /לוח זמנים|לו"ז|מועד/.test(h) ? 'due' : /באחריות|אחראי|מטפל/.test(h) ? 'owner' : '');
@@ -6599,9 +6622,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const width = rows[hi].reduce((a, c) => a + c.span, 0);
     const numPos = cols.some((c) => !c.key && c.pos === 0) ? 0 : -1;
     const keep = PROTO_TPL[tpl].cols.map((c) => c[0]);
-    rows.slice(hi + 1).forEach((r) => {
+    rows.slice(hi + 1).forEach((r, ri) => {
+      const phs = rowPhotos[hi + 1 + ri] || [];
       const filled = r.filter((c) => c.text);
-      if (!filled.length) return;
+      // A row with only pictures: the photos of the topic above.
+      if (!filled.length) { addPhotos(out.items[out.items.length - 1], phs); return; }
       const all = r.map((c) => c.text).join('\n');
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
         const labels = [['doneWork', /עבודות שבוצעו\s*:?/], ['nextWork', /הספקים לשבוע הקרוב\s*:?/], ['notDone', /עבודות בהספק[^:\n]*:?/]];
@@ -6618,10 +6643,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (numPos === 0 && !num && out.items.length && out.items[out.items.length - 1].details !== undefined && Object.keys(it).length <= 2) {
         const prevIt = out.items[out.items.length - 1];
         prevIt.details = [prevIt.details, it.topic, it.details].filter(Boolean).join('\n');
+        addPhotos(prevIt, phs);
         return;
       }
       Object.keys(it).forEach((k) => { if (k !== 'topic' && !keep.includes(k)) { it.details = [it.details, it[k]].filter(Boolean).join('\n'); delete it[k]; } });
+      addPhotos(it, phs);
       if (Object.keys(it).length) out.items.push(it);
+      else addPhotos(out.items[out.items.length - 1], phs);
     });
     return out;
   }
@@ -6882,6 +6910,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
       else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
       if (auto) rec.editing = { by: (me && me.name) || '', at: Date.now() }; else delete rec.editing;
+      if (photoPending.size) photoKeep(protoPhotoIds(rec).concat(protoPhotoIds({ items: rec.draftRows }), protoPhotoIds(rec.prevSnap)));
       save();
       protoGdocSync(rec, !auto);
       return rec;
