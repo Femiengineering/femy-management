@@ -6469,6 +6469,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // before: only one dated on or before it (the report before a report that is still being written).
   const protoPrev = (tpl, projectId, exceptId, before) => db.protocols.filter((x) => x.template === tpl && x.projectId === projectId && x.id !== exceptId && projectId && (!before || (x.date || '') <= before))
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+  // The template of the latest document of a project (a report written here or one in the project's Drive folder):
+  // a new document of the project starts with it, so the structure follows what the project last used.
+  function protoLastTpl(projectId) {
+    if (!projectId) return '';
+    const own = db.protocols.filter((x) => x.projectId === projectId && PROTO_TPL[x.template])
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+    let tpl = own ? own.template : '', at = own ? (own.date || '') : '';
+    ['supervision', 'meeting'].forEach((t) => { const d = driveLatestDoc(t, projectId); const dat = d ? (d.item.date || d.at || '').slice(0, 10) : ''; if (d && dat > at) { tpl = t; at = dat; } });
+    return tpl;
+  }
   // The next number of a supervision report / meeting summary in a project: after the highest number among the
   // reports written here and the documents in the project's Drive folder ("דוח פיקוח 09", "סיכום פגישה מס' 4"),
   // plus the unnumbered ones dated after it. With no numbers at all, after the count of earlier documents.
@@ -6800,6 +6810,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function openProtocolForm(proto, defaults) {
     if (proto && !protoTpl(proto)) { openLegacyProtocolForm(proto); return; }
     const p = proto ? Object.assign({}, proto) : Object.assign({ date: todayStr(), template: 'meeting', title: '', projectId: ui.protoProject && ui.protoProject !== '_none' ? ui.protoProject : '', location: '', participants: '', copies: '', status: '', reportNo: '' }, defaults || {});
+    // A new document without a chosen template takes the one the project's latest document used.
+    let tplPicked = !!proto || !!(defaults && defaults.template);
+    if (!tplPicked) p.template = protoLastTpl(p.projectId) || p.template;
     // Until it is sent, a report keeps offering the previous one's topics, also when it is opened again after a save.
     const inEdit = !proto || protoInEdit(proto);
     const prevFor = (tpl, pid) => (proto ? (inEdit ? protoPrev(tpl, pid, proto.id, proto.date) : null)
@@ -7190,7 +7203,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       sendAfter = true;
       const f = $('#modalForm'); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
     });
+    let tplAuto = false;
+    tplSel.addEventListener('change', () => { if (!tplAuto) tplPicked = true; });
     projSel.addEventListener('change', () => {
+      // Until a template is chosen by hand, it follows the latest document of the project picked.
+      const lt = !tplPicked && protoLastTpl(projSel.value);
+      if (lt && lt !== curTpl) { tplSel.value = lt; tplAuto = true; try { tplSel.dispatchEvent(new Event('change')); } finally { tplAuto = false; } }
       renumber();
       const mt = $('[name="emailTo"]', body);
       if (!proto && (mt.value === autoMail || !mt.value.trim())) mt.value = autoMail = protoPrevEmails(projSel.value, curTpl);
