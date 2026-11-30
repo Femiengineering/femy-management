@@ -1825,7 +1825,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const PSHARE = !CLOUD && GOOGLE;
   const PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
   const PS_META = { updatedAt: 1, updatedBy: 1 };
-  const ps = { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
+  const ps = { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
   const psKey = () => STORE_KEY + '-pshare';
   // A protocol's content as one string (keys sorted, without updatedAt / updatedBy), to see what changed.
   function psSig(o) {
@@ -1836,7 +1836,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return st(c);
   }
   function psStore() {
-    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at, synced: ps.synced })); } catch (e) { /* ignore */ }
   }
   // The state of the last sync, kept in this browser. On the first run, the protocols already here count as seen:
   // they have no updatedAt, so a copy in the shared file always wins over them, and the ones missing there are added.
@@ -1846,7 +1846,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     try { s = JSON.parse(localStorage.getItem(psKey()) || 'null'); } catch (e) { /* ignore */ }
     if (s && s.snap) {
       ps.snap = new Map(Object.entries(s.snap)); ps.del = s.del || {}; ps.up = new Set(s.up || []);
-      ps.fileId = s.fileId || ''; ps.mod = s.mod || ''; ps.ahead = !!s.ahead; ps.at = s.at || 0;
+      ps.fileId = s.fileId || ''; ps.mod = s.mod || ''; ps.ahead = !!s.ahead; ps.at = s.at || 0; ps.synced = !!s.synced;
     } else {
       ps.snap = new Map(db.protocols.map((p) => [p.id, psSig(p)])); ps.ahead = db.protocols.length > 0;
     }
@@ -1906,8 +1906,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ids.forEach((id) => {
         const r = R[id], l = L.get(id);
         const rt = (r && r.updatedAt) || '', lt = (l && l.updatedAt) || '';
-        const win = r && l ? (lt > rt ? l : r) : (r || l);
-        const wt = win === l ? lt : rt;
+        // Neither copy was changed since sharing began (no updatedAt) but they differ: on this browser's first sync,
+        // its own copy wins, since before sharing a protocol could only be edited in the browser that wrote it
+        // (the other copy is the one imported from drive-projects.json, as it was).
+        const firstTie = !ps.synced && r && l && !lt && !rt && psSig(r) !== psSig(l);
+        if (firstTie) { l.updatedAt = new Date().toISOString(); l.updatedBy = l.updatedBy || psWho(); localChanged = true; }
+        const win = r && l ? (firstTie || (l.updatedAt || '') > rt ? l : r) : (r || l);
+        const wt = win === l ? (l.updatedAt || '') : rt;
         if (D[id] && D[id] >= wt) { if (l) { removed.add(id); localChanged = true; } if (r) push = true; return; }
         out[id] = win;
         if (win === l) { if (!r || rt !== lt || psSig(r) !== psSig(l)) push = true; return; }
@@ -1931,7 +1936,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         await psPhotosUp(Object.values(out));
       }
       ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
-      ps.ahead = false; ps.at = Date.now(); ps.err = ''; ps.denied = false;
+      ps.ahead = false; ps.synced = true; ps.at = Date.now(); ps.err = ''; ps.denied = false;
     } catch (e) {
       ps.err = e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
       ps.denied = !!(e && e.status === 403);
