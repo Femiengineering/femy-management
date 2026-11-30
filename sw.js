@@ -1,5 +1,5 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v50';
+const CACHE = 'femy-v52';
 const ASSETS = [
   './',
   './index.html',
@@ -21,6 +21,9 @@ const ASSETS = [
   './docs/letterhead.jpg',
   './docs/blank-template.docx',
   './vendor/jszip.min.js',
+  './favicon.ico',
+  './icons/favicon-32.png',
+  './icons/favicon-64.png',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

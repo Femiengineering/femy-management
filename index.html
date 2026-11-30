@@ -7,7 +7,9 @@
   <meta name="description" content="מערכת ניהול ומעקב: משימות, פרויקטים, חשבונות ופרוטוקולים">
   <meta name="theme-color" content="#15253d">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="icons/favicon-64.png" sizes="64x64" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1853,7 +1855,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const PSHARE = !CLOUD && GOOGLE;
   const PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
   const PS_META = { updatedAt: 1, updatedBy: 1 };
-  const ps = { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
+  const ps = { via: '', ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
   const psKey = () => STORE_KEY + '-pshare';
   // A protocol's content as one string (keys sorted, without updatedAt / updatedBy), to see what changed.
   function psSig(o) {
@@ -1902,21 +1904,49 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     ps.timer = setTimeout(() => { ps.timer = null; psSync(); }, delay);
   }
   const psOn = (manual) => PSHARE && !db.demo && (G.silent() || (manual && G.valid()));
+  // A device with no Google account connected (usually a phone) still gets the other users' protocols and reports:
+  // the sync server reads the shared file for it with the company's sync account. Read only: what is changed on such
+  // a device waits (ps.ahead) until Google is connected there, and is written to the shared file then.
+  let psServerDown = false; // the server does not offer the shared file yet (older server version)
+  const psServerOn = () => PSHARE && !db.demo && !!SYNC && !psServerDown && !G.silent();
+  async function psServerRead(mod) {
+    let r;
+    try { r = await fetch(SYNC + '/data/protocols' + (mod ? '?mod=' + encodeURIComponent(mod) : ''), { cache: 'no-store' }); }
+    catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    if (r.status === 404) {
+      let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
+      if (j.error === 'no_file') return null; // nobody shared protocols yet
+      psServerDown = true; throw new Error('server_old');
+    }
+    if (r.status === 405) { psServerDown = true; throw new Error('server_old'); }
+    if (!r.ok) throw new Error('שרת הסנכרון: HTTP ' + r.status);
+    return r.json();
+  }
   async function psSync(manual) {
-    if (!psOn(manual) || !psInit()) return;
+    const viaServer = !psOn(manual) && psServerOn();
+    if (!(psOn(manual) || viaServer) || !psInit()) return;
     if (ps.busy) { ps.again = true; return; }
     ps.busy = true;
     const v0 = currentView();
     let localChanged = false;
     try {
-      let file = ps.fileId ? await G.drive.shared.meta(ps.fileId).catch(() => null) : null;
-      if (!file || file.trashed) { file = await G.drive.shared.find(PS_FILE); ps.mod = ''; }
-      if (file && file.modifiedTime === ps.mod && !ps.ahead && !manual) {
-        if (ps.photoMore) await psPhotosUp(db.protocols);
-        ps.at = Date.now(); ps.err = ''; return;
+      let file = null, remote = {};
+      if (viaServer) {
+        const r = await psServerRead(manual ? '' : ps.mod); // nothing to send from here, so an unchanged file needs no merge
+        ps.via = 'server';
+        if (r && r.same) { ps.at = Date.now(); ps.err = ''; return; }
+        file = r ? { id: r.fileId, modifiedTime: r.modifiedTime } : null;
+        remote = (r && r.data) || {};
+      } else {
+        ps.via = 'google';
+        file = ps.fileId ? await G.drive.shared.meta(ps.fileId).catch(() => null) : null;
+        if (!file || file.trashed) { file = await G.drive.shared.find(PS_FILE); ps.mod = ''; }
+        if (file && file.modifiedTime === ps.mod && !ps.ahead && !manual) {
+          if (ps.photoMore) await psPhotosUp(db.protocols);
+          ps.at = Date.now(); ps.err = ''; return;
+        }
+        if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
       }
-      let remote = {};
-      if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
       const R = remote.protocols || {};
       const D = Object.assign({}, remote.deleted || {});
       let push = !file;
@@ -1937,7 +1967,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         // Neither copy was changed since sharing began (no updatedAt) but they differ: on this browser's first sync,
         // its own copy wins, since before sharing a protocol could only be edited in the browser that wrote it
         // (the other copy is the one imported from drive-projects.json, as it was).
-        const firstTie = !ps.synced && r && l && !lt && !rt && psSig(r) !== psSig(l);
+        const firstTie = !viaServer && !ps.synced && r && l && !lt && !rt && psSig(r) !== psSig(l);
         if (firstTie) { l.updatedAt = new Date().toISOString(); l.updatedBy = l.updatedBy || psWho(); localChanged = true; }
         const win = r && l ? (firstTie || (l.updatedAt || '') > rt ? l : r) : (r || l);
         const wt = win === l ? (l.updatedAt || '') : rt;
@@ -1954,7 +1984,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         db.protocols.forEach((p) => ps.snap.set(p.id, psSig(p)));
         removed.forEach((id) => ps.snap.delete(id));
       }
-      if (push) {
+      if (push && !viaServer) {
         // Old deletion marks (half a year) are dropped from the file.
         const old = new Date(Date.now() - 183 * 86400000).toISOString();
         Object.keys(D).forEach((id) => { if (D[id] < old) delete D[id]; });
@@ -1964,8 +1994,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         await psPhotosUp(Object.values(out));
       }
       ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
-      ps.ahead = false; ps.synced = true; ps.at = Date.now(); ps.err = ''; ps.denied = false;
+      if (viaServer) ps.ahead = ps.ahead || push;
+      else { ps.ahead = false; ps.synced = true; ps.denied = false; }
+      ps.at = Date.now(); ps.err = '';
     } catch (e) {
+      if (viaServer) {
+        ps.err = e && e.message === 'server_old' ? '' : (e && e.message) || 'שרת הסנכרון לא זמין';
+        if (manual && ps.err) toast('עדכון הפרוטוקולים מהשרת נכשל: ' + ps.err);
+        return;
+      }
       ps.err = e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
       ps.denied = !!(e && e.status === 403);
       if (manual) toast('סנכרון הפרוטוקולים בין המשתמשים נכשל: ' + ps.err);
@@ -2005,6 +2042,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (need.length > 12) ps.again = true;
   }
   async function psPhotoGet(id) {
+    if (PSHARE && !G.silent() && SYNC && !db.demo) {
+      const r = await fetch(SYNC + '/data/photo?id=' + encodeURIComponent(id));
+      if (!r.ok) return '';
+      const blob = await r.blob();
+      return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || '')); fr.onerror = () => res(''); fr.readAsDataURL(blob); });
+    }
     if (!PSHARE || !G.silent()) return '';
     const f = await G.drive.shared.find(id + '.jpg', PS_PHOTOS);
     if (!f) return '';
@@ -2016,6 +2059,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const liveOf = (pr) => (pr && pr.live && pr.live.by && pr.live.data && pr.live.by !== psWho() && Date.now() - (pr.live.at || 0) < 120000 ? pr.live : null);
   function psStatusHtml() {
     if (!PSHARE) return '';
+    if (!G.silent() && psServerOn() && ps.via === 'server' && !ps.err && ps.at) {
+      return ' · 👥 הפרוטוקולים של כל המשתמשים מתעדכנים מהשרת, נבדק ' + esc(agoText(ps.at))
+        + (ps.ahead ? ' · <span class="overdue">שינויים שנעשו במכשיר הזה יישלחו לשאר המשתמשים אחרי חיבור חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>' : '');
+    }
     if (!G.silent()) return ' · 👥 <span class="overdue">כדי לראות את הפרוטוקולים שמשתמשים אחרים כתבו וערכו, ולשתף את שלך, חברו את חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>';
     if (ps.err) return ` · 👥 <span class="overdue">שיתוף עם המשתמשים: ${esc(ps.err)}</span>`;
     return ps.at ? ' · 👥 משותף לכל המשתמשים, נבדק ' + esc(agoText(ps.at)) : ' · 👥 משותף לכל המשתמשים';
@@ -2033,7 +2080,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       const live = db.protocols.some((p) => liveOf(p));
-      if (Date.now() - last >= (live ? 4000 : 15000)) { last = Date.now(); psSync(); }
+      const every = live ? 4000 : ps.via === 'server' && !G.silent() ? 30000 : 15000;
+      if (Date.now() - last >= every) { last = Date.now(); psSync(); }
     }, 2000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); });
     window.addEventListener('online', () => psSync());
@@ -6834,6 +6882,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           if (manual) await syncRefresh();
           const d = await (await syncFetch('/data/drive')).json();
           if (!d || !Array.isArray(d.files)) throw new Error('no_data');
+          // The server's copy is more than an hour old (its background run is failing): with Google connected
+          // here, the folder is read directly instead.
+          if (GOOGLE && G.silent() && Date.now() - (d.at || 0) > 60 * 60 * 1000) throw new Error('stale');
           dprot.items = DP.buildItems(d.files, d.folders || {}, d.root, db.projects);
           Object.assign(dprot.folders, d.folders || {});
           dprot.at = d.at || Date.now();
