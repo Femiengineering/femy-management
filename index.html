@@ -828,6 +828,11 @@ label.ptk-photo { margin: 0; }
 .pi-f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .pi-f textarea { min-height: 54px; resize: vertical; }
 .pi-row.asking { border-color: #93c5fd; }
+.pi-ins { position: relative; height: 18px; margin: 2px 0 -6px; display: flex; align-items: center; justify-content: center; }
+.pi-ins::before { content: ''; position: absolute; inset-inline: 0; top: 50%; border-top: 1px dashed var(--border); opacity: 0; transition: opacity .15s; }
+.pi-ins-b { position: relative; border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; font: inherit; font-size: 12px; line-height: 1; padding: 3px 10px; cursor: pointer; opacity: .75; transition: opacity .15s, color .15s, border-color .15s; }
+.pi-ins:hover::before, .pi-ins:focus-within::before { opacity: 1; }
+.pi-ins:hover .pi-ins-b, .pi-ins-b:focus-visible { opacity: 1; color: var(--primary); border-color: var(--primary); }
 .pf-mail { border-top: 1px dashed var(--border); padding-top: 10px; }
 .pf-mail-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .pf-mail-row .input { flex: 1 1 260px; }
@@ -7944,7 +7949,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const isSub = (n) => n > 0 && items[n].split;
     let num = 0;
     const nums = items.map((it, n) => (isSub(n) ? num : ++num));
-    box.innerHTML = items.map((it, n) => `<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}">
+    // Between two topics: "+ סעיף חדש" inserts a new topic right there, not only at the end.
+    const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}">+ סעיף חדש</button></div>` : '');
+    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}">
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
@@ -8053,6 +8060,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         $('.pi-ask [data-skip]', row).addEventListener('click', () => protoAskAnswer([[n, keys[n], ask]], false));
       }
     });
+    $$('[data-ins]', box).forEach((b) => b.addEventListener('click', () => {
+      const at = Number(b.dataset.ins);
+      const cur = readProtoItems();
+      cur.splice(at, 0, {});
+      drawProtoItems(tpl, cur);
+      const nr = $$('.pi-row', box)[at]; const f = nr && $('[data-k="topic"]', nr);
+      if (f) { f.focus(); nr.scrollIntoView({ block: 'nearest' }); }
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
   }
   function readProtoItems() {
     return $$('#protoItems .pi-row').map((row) => {
