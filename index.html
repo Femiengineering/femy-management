@@ -1801,12 +1801,194 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function save() {
     scheduleDocAutoSync();
     if (CLOUD) { if (cloud && me) cloud.push(db).catch(() => {}); return; }
+    psStamp();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
     catch (e) { toast('שמירה נכשלה: האחסון בדפדפן אינו זמין'); }
   }
   // Data saved in this browser before the move to the cloud (not the demo data).
   function localLegacy() {
     try { const d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); return d && !d.demo && (d.tasks || []).length + (d.projects || []).length + (d.protocols || []).length + (d.invoices || []).length ? d : null; } catch (e) { return null; }
+  }
+
+  // ---------- Shared protocols (local mode) ----------
+  // Without the cloud, every browser keeps its own data, so a protocol written or edited by one user was seen only
+  // by that user. The protocols are therefore also kept in one file in the company's Drive ("נתוני מערכת הניהול/
+  // protocols.json" inside the projects folder), which every user reads and writes with their own Google account:
+  // a change is written there a moment after it is saved (also while a report is being typed), and every user's
+  // site checks the file every 20 seconds and when it comes back to the screen. Each protocol carries the time and
+  // the user of its last change (updatedAt, updatedBy); when two users changed the same protocol, the later change
+  // wins. A deleted protocol leaves a mark (deleted: id -> time), so it is deleted for everyone.
+  // The photos of the protocols go to the "תמונות" folder beside the file, one file per photo, read when shown.
+  const PSHARE = !CLOUD && GOOGLE;
+  const PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
+  const PS_META = { updatedAt: 1, updatedBy: 1 };
+  const ps = { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
+  const psKey = () => STORE_KEY + '-pshare';
+  // A protocol's content as one string (keys sorted, without updatedAt / updatedBy), to see what changed.
+  function psSig(o) {
+    const st = (v) => Array.isArray(v) ? '[' + v.map(st).join(',') + ']'
+      : v && typeof v === 'object' ? '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + st(v[k])).join(',') + '}'
+      : JSON.stringify(v === undefined ? null : v);
+    const c = Object.assign({}, o); Object.keys(PS_META).forEach((k) => { delete c[k]; });
+    return st(c);
+  }
+  function psStore() {
+    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at })); } catch (e) { /* ignore */ }
+  }
+  // The state of the last sync, kept in this browser. On the first run, the protocols already here count as seen:
+  // they have no updatedAt, so a copy in the shared file always wins over them, and the ones missing there are added.
+  function psInit() {
+    if (ps.ready || !PSHARE || db.demo) return ps.ready;
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(psKey()) || 'null'); } catch (e) { /* ignore */ }
+    if (s && s.snap) {
+      ps.snap = new Map(Object.entries(s.snap)); ps.del = s.del || {}; ps.up = new Set(s.up || []);
+      ps.fileId = s.fileId || ''; ps.mod = s.mod || ''; ps.ahead = !!s.ahead; ps.at = s.at || 0;
+    } else {
+      ps.snap = new Map(db.protocols.map((p) => [p.id, psSig(p)])); ps.ahead = db.protocols.length > 0;
+    }
+    ps.ready = true; psStore();
+    return true;
+  }
+  const psWho = () => (localSession && (localSession.name || localSession.username)) || (G.status && G.status().email) || '';
+  // Called on every save: stamps the protocols that changed, marks the deleted ones, and writes them to Drive soon.
+  function psStamp() {
+    if (!psInit()) return;
+    const now = new Date().toISOString(); const seen = new Set(); let changed = false;
+    db.protocols.forEach((p) => {
+      seen.add(p.id);
+      const sig = psSig(p);
+      if (ps.snap.get(p.id) !== sig) { p.updatedAt = now; p.updatedBy = psWho(); ps.snap.set(p.id, sig); changed = true; }
+    });
+    for (const id of Array.from(ps.snap.keys())) if (!seen.has(id)) { ps.snap.delete(id); ps.del[id] = now; changed = true; }
+    if (changed) { ps.ahead = true; psStore(); psSchedule(2500); }
+  }
+  // While changes keep coming (a report being typed), they are still written at least every 10 seconds.
+  function psSchedule(delay) {
+    if (!PSHARE) return;
+    if (ps.timer && Date.now() - ps.since > 10000) return;
+    clearTimeout(ps.timer); if (!ps.timer) ps.since = Date.now();
+    ps.timer = setTimeout(() => { ps.timer = null; psSync(); }, delay);
+  }
+  const psOn = (manual) => PSHARE && !db.demo && (G.silent() || (manual && G.valid()));
+  async function psSync(manual) {
+    if (!psOn(manual) || !psInit()) return;
+    if (ps.busy) { ps.again = true; return; }
+    ps.busy = true;
+    const v0 = currentView();
+    let localChanged = false;
+    try {
+      let file = ps.fileId ? await G.drive.shared.meta(ps.fileId).catch(() => null) : null;
+      if (!file || file.trashed) { file = await G.drive.shared.find(PS_FILE); ps.mod = ''; }
+      if (file && file.modifiedTime === ps.mod && !ps.ahead && !manual) {
+        if (ps.photoMore) await psPhotosUp(db.protocols);
+        ps.at = Date.now(); ps.err = ''; return;
+      }
+      let remote = {};
+      if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
+      const R = remote.protocols || {};
+      const D = Object.assign({}, remote.deleted || {});
+      let push = !file;
+      // This browser's deletions stay for a week and are added every time, so a deletion is not lost when another
+      // user wrote the file at the same moment.
+      const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+      Object.keys(ps.del).forEach((id) => {
+        if (ps.del[id] < weekAgo) { delete ps.del[id]; return; }
+        if (!D[id] || D[id] < ps.del[id]) { D[id] = ps.del[id]; push = true; }
+      });
+      const L = new Map(db.protocols.map((p) => [p.id, p]));
+      const out = {};
+      const ids = new Set(Object.keys(R).concat(Array.from(L.keys())));
+      const removed = new Set(); const added = [];
+      ids.forEach((id) => {
+        const r = R[id], l = L.get(id);
+        const rt = (r && r.updatedAt) || '', lt = (l && l.updatedAt) || '';
+        const win = r && l ? (lt > rt ? l : r) : (r || l);
+        const wt = win === l ? lt : rt;
+        if (D[id] && D[id] >= wt) { if (l) { removed.add(id); localChanged = true; } if (r) push = true; return; }
+        out[id] = win;
+        if (win === l) { if (!r || rt !== lt || psSig(r) !== psSig(l)) push = true; return; }
+        if (l && lt === rt && psSig(l) === psSig(r)) return;
+        localChanged = true;
+        if (l) { Object.keys(l).forEach((k) => { if (!(k in r)) delete l[k]; }); Object.assign(l, JSON.parse(JSON.stringify(r))); }
+        else added.push(JSON.parse(JSON.stringify(r)));
+      });
+      if (localChanged) {
+        db.protocols = db.protocols.filter((p) => !removed.has(p.id)).concat(added);
+        db.protocols.forEach((p) => ps.snap.set(p.id, psSig(p)));
+        removed.forEach((id) => ps.snap.delete(id));
+      }
+      if (push) {
+        // Old deletion marks (half a year) are dropped from the file.
+        const old = new Date(Date.now() - 183 * 86400000).toISOString();
+        Object.keys(D).forEach((id) => { if (D[id] < old) delete D[id]; });
+        const body = JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), protocols: out, deleted: D });
+        const f = await G.drive.shared.write(PS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
+        file = f;
+        await psPhotosUp(Object.values(out));
+      }
+      ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
+      ps.ahead = false; ps.at = Date.now(); ps.err = ''; ps.denied = false;
+    } catch (e) {
+      ps.err = e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
+      ps.denied = !!(e && e.status === 403);
+      if (manual) toast('סנכרון הפרוטוקולים בין המשתמשים נכשל: ' + ps.err);
+    } finally {
+      ps.busy = false; psStore();
+      if (localChanged) {
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
+        psRedraw(v0);
+      } else showDriveProtoStatus();
+      if (ps.again) { ps.again = false; psSchedule(500); }
+    }
+  }
+  // Another user's change shows right away, unless the user is typing in a search box or filter on the page.
+  let psPending = false;
+  function psRedraw(v0) {
+    const v = currentView();
+    if (v !== v0 || !['dashboard', 'protocols', 'project', 'client'].includes(v)) return;
+    const a = document.activeElement;
+    if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
+      if (!psPending) { psPending = true; a.addEventListener('blur', () => { psPending = false; render(); }, { once: true }); }
+    } else render();
+  }
+  // The photos of the protocols this browser wrote, so the other users see them too (a few at a time).
+  async function psPhotosUp(list) {
+    const need = []; let failed = false;
+    list.forEach((p) => protoPhotoIds(p).forEach((id) => { if (!ps.up.has(id) && !need.includes(id)) need.push(id); }));
+    for (const id of need.slice(0, 12)) {
+      try {
+        const data = await photoGet(id, true);
+        if (!data) continue;
+        const blob = await (await fetch(data)).blob();
+        if (!(await G.drive.shared.find(id + '.jpg', PS_PHOTOS))) await G.drive.shared.write(id + '.jpg', blob, '', PS_PHOTOS);
+        ps.up.add(id);
+      } catch (e) { failed = true; /* tried again on the next sync */ }
+    }
+    ps.photoMore = failed || need.length > 12;
+    if (need.length > 12) ps.again = true;
+  }
+  async function psPhotoGet(id) {
+    if (!PSHARE || !G.silent()) return '';
+    const f = await G.drive.shared.find(id + '.jpg', PS_PHOTOS);
+    if (!f) return '';
+    const blob = await G.drive.readBlob(f.id);
+    ps.up.add(id);
+    return new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = () => res(''); r.readAsDataURL(blob); });
+  }
+  function psStatusHtml() {
+    if (!PSHARE) return '';
+    if (!G.silent()) return ' · 👥 <span class="overdue">כדי לראות את הפרוטוקולים שמשתמשים אחרים כתבו וערכו, ולשתף את שלך, חברו את חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>';
+    if (ps.err) return ` · 👥 <span class="overdue">שיתוף עם המשתמשים: ${esc(ps.err)}</span>`;
+    return ps.at ? ' · 👥 משותף לכל המשתמשים, נבדק ' + esc(agoText(ps.at)) : ' · 👥 משותף לכל המשתמשים';
+  }
+  function psStart() {
+    if (!PSHARE) return;
+    psSync();
+    setInterval(() => { if (document.visibilityState === 'visible') psSync(); }, 20000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); });
+    window.addEventListener('online', () => psSync());
+    G.onChange(() => { if (G.silent()) psSync(); });
   }
 
   function demoData() {
@@ -6040,11 +6222,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     await idbDo('readwrite', (st) => st.put(data, id)).catch(() => {});
     if (CLOUD && cloud && cloud.putPhoto) await cloud.putPhoto(id, data);
   }
-  async function photoGet(id) {
+  // local: only this browser's copy (not from the shared Drive folder).
+  async function photoGet(id, local) {
     if (photoCache.has(id)) return photoCache.get(id);
     let v = await idbDo('readonly', (st) => st.get(id)).catch(() => null);
     if (!v && CLOUD && cloud && cloud.getPhoto) {
       v = await cloud.getPhoto(id).catch(() => null);
+      if (v) idbDo('readwrite', (st) => st.put(v, id)).catch(() => {});
+    }
+    if (!v && !local && PSHARE) {
+      v = await psPhotoGet(id).catch(() => '');
       if (v) idbDo('readwrite', (st) => st.put(v, id)).catch(() => {});
     }
     if (v) photoCache.set(id, v);
@@ -6494,14 +6681,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const n = dprot.items.length;
     const when = dprot.syncing ? 'מסנכרן מה-Drive...' : dprot.at ? 'עודכן ' + agoText(dprot.at) : dprot.base ? 'לפי הרשימה מ-' + fmtDate(dprot.base.version) : '';
     return `☁️ ${n} מסמכים מתיקיית "פרויקטים פמי" · ${esc(when)}${dprot.err && !dprot.syncing ? ` · <span class="overdue">${esc(dprot.err)}</span>` : ''}
-      ${(GOOGLE || SYNC) && !dprot.syncing ? ' · <a href="#" data-dpsync>🔄 סנכרון עכשיו</a>' : ''}`;
+      ${psStatusHtml()}${(GOOGLE || SYNC) && !dprot.syncing ? ' · <a href="#" data-dpsync>🔄 סנכרון עכשיו</a>' : ''}`;
   }
   function showDriveProtoStatus() {
     $$('.dp-status').forEach((b) => { b.innerHTML = driveProtoStatusHtml(); });
   }
   document.addEventListener('click', (e) => {
     const a = e.target.closest('[data-dpsync]'); if (!a) return;
-    e.preventDefault(); syncDriveProtos(true);
+    e.preventDefault(); syncDriveProtos(true); psSync(true);
   });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('[data-dppath]'); if (!a) return;
@@ -7240,7 +7427,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const pjPick = byId(db.projects, rec.projectId);
       if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
       else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
-      if (auto) rec.editing = { by: (me && me.name) || '', at: Date.now() }; else delete rec.editing;
+      if (auto) rec.editing = { by: (me && me.name) || (localSession && localSession.name) || '', at: Date.now() }; else delete rec.editing;
       if (photoPending.size) photoKeep(protoPhotoIds(rec).concat(protoPhotoIds({ items: rec.draftRows }), protoPhotoIds(rec.prevSnap)));
       save();
       protoGdocSync(rec, !auto);
@@ -10878,11 +11065,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('#logoutTop').style.display = '';
       $('#logoutTop').addEventListener('click', localSignOut);
       G.init(localSession.username, /@/.test(localSession.username) ? localSession.username : '');
-      window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) { db = load(); mergeContacts(); render(); } });
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORE_KEY) { db = load(); mergeContacts(); render(); }
+        if (e.key === psKey()) { ps.ready = false; psInit(); } // another tab synced the protocols
+      });
       if (!localStorage.getItem(STORE_KEY)) save();
+      psInit();
       mergeContacts();
       render();
-      importDriveProjects(false).then(() => importLedgers(false)).then(() => syncTaskSheet(false));
+      importDriveProjects(false).then(() => psStart()).then(() => importLedgers(false)).then(() => syncTaskSheet(false));
       setInterval(() => syncTaskSheet(false), 10 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         const st = settings().sheetSync;
