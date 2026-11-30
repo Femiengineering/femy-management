@@ -5814,6 +5814,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const TOUR_PARTICIPANTS = 'נציגי המזמין: \nניהול פרויקט: \nהקבלנים שנכחו בסיור: ';
   const protoTpl = (pr) => PROTO_TPL[pr && pr.template] || null;
   const protoLines = (s) => (s || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  // The general status of a supervision report: one text, kept whole as it was written. Reports saved before
+  // it was one field had it in three parts (done / next week / not done); those are joined back as one text.
+  const protoGenStatus = (p) => {
+    if (!p) return '';
+    if (p.generalStatus != null) return p.generalStatus;
+    return [['עבודות שבוצעו:', p.doneWork], ['הספקים לשבוע הקרוב:', p.nextWork], ['עבודות בהספק השבועי האחרון שלא בוצעו:', p.notDone]]
+      .filter((x) => (x[1] || '').trim()).map((x) => x[0] + '\n' + x[1].trim()).join('\n');
+  };
   const protoProjName = (pr) => { const p = byId(db.projects, pr.projectId); return p ? p.name : ''; };
   // Supervision reports and meeting summaries are numbered per project ("דוח פיקוח 09", "סיכום פגישה 05").
   const protoNo = (pr) => (pr && (pr.template === 'supervision' || pr.template === 'meeting') && pr.reportNo ? String(pr.reportNo) : '');
@@ -5835,7 +5843,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : ['פרוטוקול', pr.title];
     return (parts.filter(Boolean).join(' - ') + ' - ' + fmtDate(pr.date).replace(/\//g, '.')).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim() + '.' + ext;
   };
-  const protoSearchText = (p) => [p.title, p.participants, p.summary, p.decisions, p.actions, p.location, p.doneWork, p.nextWork, p.notDone,
+  const protoSearchText = (p) => [p.title, p.participants, p.summary, p.decisions, p.actions, p.location, protoGenStatus(p),
     protoProjName(p), (protoTpl(p) || {}).label, ...(p.items || []).map((i) => [i.topic, i.details, i.instructions, i.due, i.owner].join(' '))].join(' ').toLowerCase();
 
   // ---------- Photos in protocol topics ----------
@@ -6019,8 +6027,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // Supervision: "סטטוס כללי" is the first row of the table, the works not done in red.
       let status = null;
       if (pr.template === 'supervision') {
-        const st = [['עבודות שבוצעו:', pr.doneWork], ['הספקים לשבוע הקרוב:', pr.nextWork], ['עבודות בהספק השבועי האחרון שלא בוצעו:', pr.notDone, true]].filter((x) => (x[1] || '').trim());
-        if (st.length) status = [].concat(...st.map((x) => [{ t: x[0], b: true, r: !!x[2] }].concat(cellOf(x[1], false, x[2] ? { r: true } : null))));
+        // The whole text as it was written, in one cell, not split into parts.
+        const gs = protoGenStatus(pr);
+        if (gs.trim()) status = cellOf(gs);
       }
       // A topic with nothing else filled in is a section row across the table (a building, a street).
       const isSection = (it) => !t.cols.some((c) => c[0] !== 'topic' && (it[c[0]] || '').trim()) && !photoIds(it.photos).length;
@@ -6496,7 +6505,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoPrevSnap = (pv) => JSON.parse(JSON.stringify({
     id: pv.id || '', template: pv.template, projectId: pv.projectId || '', reportNo: pv.reportNo || '', date: pv.date || '', _drive: pv._drive || null, _tpl: pv._tpl || '',
     participants: pv.participants || '', location: pv.location || '', status: pv.status || '', copies: pv.copies || '',
-    doneWork: pv.doneWork || '', nextWork: pv.nextWork || '', notDone: pv.notDone || '',
+    generalStatus: protoGenStatus(pv),
     items: (pv.items || []).filter((i) => (i.topic || '').trim() || protoHasText(pv.template, i)),
   }));
   // The projects that have a report / summary of this template (here or in Drive), to take it as a template.
@@ -6682,9 +6691,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (!filled.length) { addPhotos(out.items[out.items.length - 1], phs); return; }
       const all = r.map((c) => c.text).join('\n');
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
-        const labels = [['doneWork', /עבודות שבוצעו\s*:?/], ['nextWork', /הספקים לשבוע הקרוב\s*:?/], ['notDone', /עבודות בהספק[^:\n]*:?/]];
-        const at = labels.map(([k, re]) => { const m = all.match(re); return m ? { k, i: m.index, e: m.index + m[0].length } : null; }).filter(Boolean).sort((a, b) => a.i - b.i);
-        at.forEach((x, n) => { out[x.k] = all.slice(x.e, n + 1 < at.length ? at[n + 1].i : undefined).replace(/^סטטוס כללי\s*/, '').trim(); });
+        // The general status is kept whole, as it was written: only the "סטטוס כללי" title cell is left out.
+        out.generalStatus = r.filter((c) => c.text && !/^סטטוס כללי\s*:?$/.test(c.text.trim())).map((c) => c.text).join('\n').replace(/^סטטוס כללי\s*:?\s*/, '').trim();
         return;
       }
       // One cell across the table: a section row (a building, a street).
@@ -6822,9 +6830,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field"><label>מיקום</label><input class="input" name="location" value="${esc(p.location)}" placeholder="משרד / זום / שטח הפרויקט"></div>
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
       <div class="field full"><label>העתקים</label><input class="input" name="copies" value="${esc(p.copies)}"></div>
-      <div class="field full" ${vis('supervision')}><label>סטטוס כללי: עבודות שבוצעו</label><textarea class="input" name="doneWork" style="min-height:56px">${esc(p.doneWork)}</textarea><div data-fask="doneWork"></div></div>
-      <div class="field" ${vis('supervision')}><label>הספקים לשבוע הקרוב</label><textarea class="input" name="nextWork" style="min-height:56px">${esc(p.nextWork)}</textarea><div data-fask="nextWork"></div></div>
-      <div class="field" ${vis('supervision')}><label>עבודות בהספק האחרון שלא בוצעו</label><textarea class="input" name="notDone" style="min-height:56px">${esc(p.notDone)}</textarea><div data-fask="notDone"></div></div>
+      <div class="field full" ${vis('supervision')}><label>סטטוס כללי</label><textarea class="input" name="generalStatus" style="min-height:120px" placeholder="הסטטוס הכללי כולו, כמו שהוא ייכתב בדוח: עבודות שבוצעו, הספקים לשבוע הקרוב, עבודות שלא בוצעו...">${esc(protoGenStatus(p))}</textarea><div data-fask="generalStatus"></div></div>
       <div class="field full"><div class="pi-head"><label data-lbl-items>${p.template === 'tour' ? 'סיכום החלטות, הבהרות והנחיות' : 'נושאים'}</label>
         <span class="spacer"></span><button type="button" class="btn sm" data-prev>העתקת נושאים מהפרוטוקול הקודם</button></div>
         <div id="protoAskBar"></div>
@@ -6919,7 +6925,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('[data-no-hint]', body).textContent = autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : '';
     };
     // The general status of a supervision report asks the same "copy from the previous report?".
-    const fieldDone = new Set(askDone0.filter((k) => /^f:/.test(k)).map((k) => k.slice(2)));
+    const fieldDone = new Set(askDone0.filter((k) => /^f:/.test(k)).map((k) => (/^f:(doneWork|nextWork|notDone)$/.test(k) ? 'generalStatus' : k.slice(2))));
     // The latest report in Drive (a Google Doc), when it is newer than the last one written here.
     let driveTry = 0;
     const tryDrivePrev = async () => {
@@ -6937,7 +6943,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       let dp = null;
       try { dp = await driveDocPrev(tpl, pid); } catch (e) { dp = null; }
       if (mine !== driveTry || !document.body.contains(body) || curTpl !== tpl || projSel.value !== pid) return;
-      if (!dp || !((dp.items || []).length || dp.nextWork || dp.doneWork) || (own && (own.date || '') > (dp.date || ''))) { drawProtoItems(curTpl, readProtoItems()); return; }
+      if (!dp || !((dp.items || []).length || (dp.generalStatus || '').trim()) || (own && (own.date || '') > (dp.date || ''))) { drawProtoItems(curTpl, readProtoItems()); return; }
       if (staleSnap && !protoPhotoIds(dp).length) { drawProtoItems(curTpl, readProtoItems()); return; }
       prev = dp;
       const tf = $('[data-tplfrom]', body); if (tf) tf.value = '';
@@ -6962,6 +6968,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       data.emailTo = cleanEmails(data.emailTo).split(',').filter(Boolean).join(', ');
       if (rec && !db.protocols.includes(rec)) rec = byId(db.protocols, rec.id) || null;
       if (!rec) { rec = Object.assign({ id: uid() }, data); db.protocols.push(rec); } else Object.assign(rec, data);
+      // The general status is one field now; the three old parts are not kept beside it.
+      if (data.generalStatus != null) ['doneWork', 'nextWork', 'notDone'].forEach((k) => { delete rec[k]; });
       if (inEdit && !protoSent(rec)) {
         rec.draft = true;
         if (prev && PROTO_TPL[prev.template]) {
@@ -7067,10 +7075,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const drawFieldAsks = () => {
       $$('[data-fask]', body).forEach((box) => {
         const k = box.dataset.fask; const f = $(`[name="${k}"]`, body);
-        const v = prev && prev.template === 'supervision' && !fieldDone.has(k) && !f.value.trim() ? (prev[k] || '').trim() : '';
+        const pv = k === 'generalStatus' ? protoGenStatus(prev) : prev && prev[k];
+        const v = prev && prev.template === 'supervision' && !fieldDone.has(k) && !f.value.trim() ? (pv || '').trim() : '';
         box.innerHTML = v ? protoAskHtml(v, 'supervision') : '';
         if (!v) return;
-        $('[data-copy]', box).addEventListener('click', () => { f.value = prev[k]; fieldDone.add(k); drawFieldAsks(); schedulePreview(); });
+        $('[data-copy]', box).addEventListener('click', () => { f.value = pv; fieldDone.add(k); drawFieldAsks(); schedulePreview(); });
         $('[data-skip]', box).addEventListener('click', () => { fieldDone.add(k); drawFieldAsks(); });
       });
     };
@@ -7079,7 +7088,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     drawFieldAsks();
     autoTplFrom();
     setTimeout(tryDrivePrev, 0);
-    ['doneWork', 'nextWork', 'notDone'].forEach((k) => $(`[name="${k}"]`, body).addEventListener('input', () => { if (!fieldDone.has(k)) { fieldDone.add(k); drawFieldAsks(); } }));
+    ['generalStatus'].forEach((k) => $(`[name="${k}"]`, body).addEventListener('input', () => { if (!fieldDone.has(k)) { fieldDone.add(k); drawFieldAsks(); } }));
     // Live preview, always open: on the left beside the form (on top of it on narrow screens).
     const pvFrame = $('[data-pvframe]', body); const pvBtn = $('[data-preview]', body);
     let pvTimer = null;
