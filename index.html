@@ -1984,6 +1984,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     ps.up.add(id);
     return new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = () => res(''); r.readAsDataURL(blob); });
   }
+  // Another user's form open on this protocol right now (sent in the last 2 minutes): { by, at, data }.
+  const liveOf = (pr) => (pr && pr.live && pr.live.by && pr.live.data && pr.live.by !== psWho() && Date.now() - (pr.live.at || 0) < 120000 ? pr.live : null);
   function psStatusHtml() {
     if (!PSHARE) return '';
     if (!G.silent()) return ' · 👥 <span class="overdue">כדי לראות את הפרוטוקולים שמשתמשים אחרים כתבו וערכו, ולשתף את שלך, חברו את חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>';
@@ -1993,7 +1995,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function psStart() {
     if (!PSHARE) return;
     psSync();
-    setInterval(() => { if (document.visibilityState === 'visible') psSync(); }, 20000);
+    // Every 15 seconds, and every 4 seconds while another user is typing in a protocol (to follow it as it is written).
+    let last = Date.now();
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const live = db.protocols.some((p) => liveOf(p));
+      if (Date.now() - last >= (live ? 4000 : 15000)) { last = Date.now(); psSync(); }
+    }, 2000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); });
     window.addEventListener('online', () => psSync());
     G.onChange(() => { if (G.silent()) psSync(); });
@@ -6557,8 +6565,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // One protocol as an expandable card, with its actions. Used on the protocols page and on a project page.
   const protoTaskRows = (pr) => protoTpl(pr) ? (pr.items || []).filter((i) => (i.owner || '').trim() && (i.details || i.instructions || '').trim()) : [];
-  function protoCardHtml(pr, opts) {
+  function protoCardHtml(pr0, opts) {
     const o = opts || {};
+    const lv = liveOf(pr0);
+    const pr = lv ? Object.assign({}, pr0, lv.data, { id: pr0.id, live: pr0.live }) : pr0;
     const p = byId(db.projects, pr.projectId);
     const t = protoTpl(pr);
     const d = new Date((pr.date || todayStr()) + 'T00:00:00');
@@ -6567,7 +6577,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<div class="card proto ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
-        <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
+        <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}</div></div>
         <span class="chev">◀</span>
       </div>
@@ -7473,6 +7483,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
       else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
       if (auto) rec.editing = { by: (me && me.name) || (localSession && localSession.name) || '', at: Date.now() }; else delete rec.editing;
+      delete rec.live;
       if (photoPending.size) photoKeep(protoPhotoIds(rec).concat(protoPhotoIds({ items: rec.draftRows }), protoPhotoIds(rec.prevSnap)));
       save();
       protoGdocSync(rec, !auto);
@@ -7627,6 +7638,25 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     body.addEventListener('input', markDirty);
     body.addEventListener('change', markDirty);
     modalBeforeClose = () => !dirty || confirm('יש שינויים שלא נשמרו. לסגור בלי לשמור?');
+    // What is being typed reaches the other users while it is typed (rec.live), before "שמירה": they see the
+    // document as it is now, marked "<name> מקליד עכשיו". It is not saved: closing without saving takes it away.
+    if (proto && liveOf(proto)) toast(liveOf(proto).by + ' עורך את המסמך הזה עכשיו. השינויים שלו יופיעו אצלך אחרי שישמור');
+    let liveT = null;
+    const liveRec = () => (rec && db.protocols.includes(rec) ? rec : rec ? byId(db.protocols, rec.id) : null);
+    const sendLive = () => {
+      liveT = null;
+      const r = liveRec(); if (!PSHARE || !r || !dirty || !$('#modalBg').classList.contains('show')) return;
+      const data = {}; new FormData($('#modalForm')).forEach((v, k) => { if (typeof v === 'string') data[k] = v; });
+      const base = Object.assign({}, p); delete base.live; delete base.editing;
+      const view = protoFormFinish(Object.assign(base, data));
+      ['gdocPick', 'gdocPaste', 'tplFrom', 'tplDoc', 'prevSnap', 'draftRows', 'askDone'].forEach((k) => { delete view[k]; });
+      r.live = { by: psWho(), at: Date.now(), data: view };
+      save(); psSchedule(600);
+    };
+    const queueLive = () => { if (PSHARE && rec) { clearTimeout(liveT); liveT = setTimeout(sendLive, 1200); } };
+    body.addEventListener('input', queueLive);
+    body.addEventListener('change', queueLive);
+    modalOnClose = () => { clearTimeout(liveT); const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); } };
     // Deleting the whole report / summary, always there while editing (also a new one that was just started).
     const delKind = () => ({ supervision: 'הדוח', meeting: 'הסיכום' }[curTpl] || 'הפרוטוקול');
     const delBtn = $('#modalDelete');
