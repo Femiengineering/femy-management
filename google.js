@@ -637,7 +637,7 @@
     const parent = await folder(tok);
     return (await api(tok, `${UP}?uploadType=multipart&fields=id,name,webViewLink`, { method: 'POST', body: form(Object.assign({ name, parents: [parent] }, conv)) })).json();
   }
-  // ---------- Photo documentation: <project folder>/תיעוד/<YYYY-MM-DD>/ ----------
+  // ---------- Photo documentation: <project folder>/ניהול ובקרה/תיעוד/<YYYY-MM-DD>/ ----------
   const DOC_NAME = 'תיעוד';
   const childFolders = {};
   // A folder by its name inside parentId; made when it is missing (unless create is false).
@@ -655,9 +655,46 @@
     });
     return (childFolders[key] = made.id);
   }
-  // The project's "תיעוד" folder (or '' when there is none yet and create is false).
-  const docRoot = (projectFolder, create) => childFolder(projectFolder, DOC_NAME, create);
-  // Uploads a photo into <project>/תיעוד/<date>/ (the folders are made when missing).
+  // The project's "ניהול ובקרה" folder (the name as typed in Drive may vary a little: "ניהול ובקרה", "ניהול
+  // בקרה", invisible direction marks). '' when there is none and create is false.
+  const MGMT_NAME = 'ניהול ובקרה';
+  const MGMT_RE = /ניהול\s*ו?בקרה/;
+  const plainName = (n) => (n || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim();
+  async function mgmtFolder(projectFolder, create) {
+    const key = projectFolder + '/#mgmt';
+    if (childFolders[key]) return childFolders[key];
+    const q = `'${qs(projectFolder)}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`;
+    const p = new URLSearchParams({ q, fields: 'files(id,name)', pageSize: '200', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+    const f = ((await json(DAPI + '?' + p)).files || []).filter((x) => MGMT_RE.test(plainName(x.name)))
+      .sort((a, b) => plainName(a.name).length - plainName(b.name).length)[0];
+    if (f) return (childFolders[key] = f.id);
+    if (create === false) return '';
+    return (childFolders[key] = await childFolder(projectFolder, MGMT_NAME, true));
+  }
+  // The project's "תיעוד" folder, inside "ניהול ובקרה": <project>/ניהול ובקרה/תיעוד (or '' when there is none yet
+  // and create is false). A "תיעוד" folder left at the top of the project folder (where it used to be) is moved
+  // into "ניהול ובקרה" with all its photos; when Drive does not allow the move, it keeps being used where it is.
+  const docRoots = {};
+  async function docRoot(projectFolder, create) {
+    if (docRoots[projectFolder]) return docRoots[projectFolder];
+    const mgmt = await mgmtFolder(projectFolder, create);
+    const inMgmt = mgmt ? await childFolder(mgmt, DOC_NAME, false) : '';
+    if (inMgmt) return (docRoots[projectFolder] = inMgmt);
+    const old = await childFolder(projectFolder, DOC_NAME, false);
+    if (old) {
+      if (!mgmt) return old;
+      try {
+        const u = new URLSearchParams({ addParents: mgmt, removeParents: projectFolder, fields: 'id', supportsAllDrives: 'true' });
+        await json(`${DAPI}/${encodeURIComponent(old)}?${u}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        delete childFolders[projectFolder + '/' + DOC_NAME];
+        childFolders[mgmt + '/' + DOC_NAME] = old;
+      } catch (e) { /* no permission to move: keep using it at the top */ }
+      return (docRoots[projectFolder] = old);
+    }
+    if (!mgmt || create === false) return '';
+    return (docRoots[projectFolder] = await childFolder(mgmt, DOC_NAME, true));
+  }
+  // Uploads a photo into <project>/ניהול ובקרה/תיעוד/<date>/ (the folders are made when missing).
   async function docUpload(projectFolder, date, name, blob) {
     const day = await childFolder(await docRoot(projectFolder, true), date, true);
     const form = new FormData();
