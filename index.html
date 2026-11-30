@@ -5832,12 +5832,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (pr.template === 'supervision') return t.label + (pr.reportNo ? ' - ' + pr.reportNo : '');
     return t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') + (pr.title ? ' - ' + pr.title : '');
   };
-  // "הנדון" at the top of the document: typed by hand (pr.subject), else made from the project, the name and the number.
-  function protoAutoSubject(pr) {
-    const proj = byId(db.projects, pr.projectId);
-    return [proj && proj.name, pr.template === 'supervision' ? (pr.title ? pr.title + ' - ' : '') + 'דוח פיקוח' + (pr.reportNo ? ' - ' + pr.reportNo : '')
-      : pr.template === 'meeting' && protoNo(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום מס\' ' + protoNo(pr) : pr.title].filter(Boolean).join('\n');
-  }
   const protoFileName = (pr, ext) => {
     const t = protoTpl(pr);
     const parts = t ? [protoProjName(pr), t.short + (protoNo(pr) ? ' ' + protoNo(pr) : ''), pr.template === 'supervision' ? '' : pr.title]
@@ -6014,16 +6008,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (protoLines(pr.actions).length) blocks.push({ kind: 'section', title: 'משימות להמשך', list: protoLines(pr.actions) });
       return { tpl: 'legacy', heading: protoHeading(pr), blocks };
     }
-    const subject = (pr.subject || '').trim() || protoAutoSubject(pr);
     const date = fmtDate(pr.date).replace(/\/\d{2}(\d{2})$/, '/$1'); // 15/11/26, as on the documents sent so far
     let meta;
     if (pr.template === 'tour') meta = [['שם הפרויקט', [proj && proj.name, pr.title].filter(Boolean).join(' - ')], ['תאריך', date], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
-    else if (pr.template === 'supervision') meta = [['תאריך', date], ['הנדון', subject], ['סטטוס פרויקט', pr.status], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
-    else meta = [['תאריך', date], ['הנדון', subject], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
-    // The header table, as on the documents sent so far: the date row grey, the subject row light blue.
+    else if (pr.template === 'supervision') meta = [['תאריך', date], ['סטטוס פרויקט', pr.status], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
+    else meta = [['תאריך', date], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
+    // The header table, as on the documents sent so far: the date row grey.
     blocks.push({ kind: 'kv', head: true, rows: meta.filter((m) => m[1]).map((m) => [m[0],
-      cellOf(m[1], m[0] === 'הנדון' || m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
-      m[0] === 'תאריך' ? 'date' : m[0] === 'הנדון' ? 'subj' : '']) });
+      cellOf(m[1], m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
+      m[0] === 'תאריך' ? 'date' : '']) });
     const items = (pr.items || []).filter((i) => t.cols.some((c) => (i[c[0]] || '').trim()) || photoIds(i.photos).length);
     if (pr.template === 'tour') {
       if (items.length) blocks.push({ kind: 'table', title: 'סיכום החלטות, הבהרות והנחיות', cols: [['מס"ד', 800, 'num'], ['תיאור', 7500, 'details']],
@@ -6849,8 +6842,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(p.projectId, 'כללי / ללא פרויקט')}</select></div>
       <div class="field" ${vis('supervision meeting')}><label data-lbl-no>${p.template === 'meeting' ? 'מספר סיכום' : 'מספר דוח'}</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="01"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : ''}</span></div>
       <div class="field"><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : p.template === 'supervision' ? 'נושא / שם הביקור (לא חובה)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : p.template === 'supervision' ? 'למשל: ביקור שלד קומה 3' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
-      <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
-        <span class="hint">ריק = נבנה אוטומטית משם הפרויקט, השם והמספר. אפשר לכתוב כאן כל נושא, ולשנות אותו בכל עת.</span></div>
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
       <div class="field"><label>מיקום</label><input class="input" name="location" value="${esc(p.location)}" placeholder="משרד / זום / שטח הפרויקט"></div>
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
@@ -7150,7 +7141,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const drawPreview = () => {
       if (pvFrame.style.display === 'none') return;
       const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
-      const sj = $('[data-subject]', body); if (sj) sj.placeholder = protoAutoSubject(Object.assign({}, p, data));
       const keep = pvFrame.contentWindow ? pvFrame.contentWindow.scrollY : 0;
       pvFrame.onload = () => { try { pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {} };
       pvFrame.srcdoc = protoPrintHtml(protoFormFinish(Object.assign({}, p, data)), true);
@@ -7165,13 +7155,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // On a phone the preview starts folded, so the form itself is on the screen; "הצגה" opens it.
     if (window.matchMedia && matchMedia('(max-width: 700px)').matches) { pvFrame.style.display = 'none'; pvBtn.textContent = 'הצגה'; }
     drawPreview();
-    const sjEdit = $('[data-subjedit]', body);
-    if (sjEdit) sjEdit.addEventListener('click', (e) => {
-      e.preventDefault(); const sj = $('[data-subject]', body);
-      const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
-      if (!sj.value.trim()) sj.value = protoAutoSubject(Object.assign({}, p, data));
-      sj.focus(); sj.dispatchEvent(new Event('input', { bubbles: true }));
-    });
     body.addEventListener('input', schedulePreview);
     body.addEventListener('change', schedulePreview);
     body.addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('[data-preview]')) schedulePreview(); });
