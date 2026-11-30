@@ -483,6 +483,11 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .pb-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); flex-basis: 100%; }
 .pb-meta a { color: inherit; text-decoration: none; } .pb-meta a:hover { color: var(--primary); text-decoration: underline; }
 .proj-bar .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Project page: the project's template file (the Google Doc its reports are edited in), right under the header */
+.ptpl { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; padding: 8px 14px; margin: -4px 0 12px; }
+.ptpl-l { font-weight: 600; font-size: 14px; white-space: nowrap; }
+.ptpl-sel { flex: 1 1 260px; min-width: 0; max-width: 520px; }
+.ptpl-h { flex-basis: 100%; margin: 0; }
 /* Project page: the Gantt chart. Positions are inset-inline-start, so time runs from right to left. */
 .phase-card { margin-bottom: 14px; }
 .gantt-title { font-size: 16px; margin: 0; }
@@ -4369,15 +4374,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${p.driveFolder ? `<a class="btn sm" ${lpAttr(p)}>📋 נתיב התיקייה</a><a class="btn sm" href="${projSecHref(p, 'folders')}">📁 כל התיקיות</a>` : ''}
           ${clientKey(p) ? `${clientFolderLink(clientKey(p), 'btn sm', '🗂️ תיקיית ' + esc(clientKey(p)))}<a class="btn sm" href="${clientHref(clientKey(p))}" title="סטטוסים ודוחות של כל הפרויקטים של הלקוח">📊 ${esc(clientGenName(clientKey(p)))}</a>` : ''}
           ${GOOGLE && mailQ ? '<a class="btn sm" href="#mail" data-pmail>✉️ מיילים</a>' : ''}
-          ${p.gdocId ? `<a class="btn sm" href="${esc(gdocUrl(p))}" target="_blank" rel="noopener" title="כל דוח וסיכום של הפרויקט מתעדכן בקובץ הזה">📝 Google Docs</a>` : ''}
-          <button class="btn sm" data-pgdoc title="${p.gdocManual ? 'שינוי הקישור לקובץ ה-Google Docs של הפרויקט' : 'הוספת קישור לקובץ Google Docs שבו יתעדכנו הדוחות והסיכומים'}">${p.gdocManual ? '✏️ קישור Docs' : '🔗 קישור ל-Docs'}</button>
           <button class="btn sm" data-pedit>עריכה</button>
         </div>
       </div>
+      ${projTplHtml(p)}
       ${phaseCardHtml(p, tasks)}
       ${projTilesHtml(p, counts)}`;
       $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', () => openProjectForm(p)));
-      $$('[data-pgdoc]', el).forEach((b) => b.addEventListener('click', () => openGdocLinkForm(p)));
+      bindProjTpl(p, el);
       const pm = $('[data-pmail]', el);
       if (pm) pm.addEventListener('click', () => { ui.gMailQ = mailQ; });
       const pr = $('[data-pprog]', el);
@@ -5350,6 +5354,122 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (currentView() === 'project') location.hash = 'projects'; else render();
     } : null, 'המשימות, החשבונות והפרוטוקולים של הפרויקט יישארו, בלי שיוך לפרויקט.');
     wireTeamEditor($('#modalBody'), p);
+  }
+  // ---------- The project's template file: the Google Doc its reports are edited in ----------
+  // At the top of every project page: a list of the Google Docs files in the project's Drive folder (and its
+  // subfolders), to choose the one file every supervision report and meeting summary of the project is written
+  // into. A choice here is the project's fixed document (like a pasted link): the site never writes elsewhere.
+  const DOC_MIME = 'application/vnd.google-apps.document';
+  const tplScan = {}; // project id -> { busy, at, list: [{ id, name, path, date }], err }
+  async function scanProjDocs(p) {
+    const root = p.driveFolder; if (!root) return [];
+    const out = []; let queue = [{ id: root, path: '' }]; let calls = 0;
+    // Breadth first, three levels of subfolders, at most 60 folders (a project folder holds a few dozen).
+    for (let depth = 0; depth < 4 && queue.length && calls < 60; depth++) {
+      const next = [];
+      const level = queue.slice(0, 60 - calls); calls += level.length;
+      for (let i = 0; i < level.length; i += 6) {
+        const res = await Promise.all(level.slice(i, i + 6).map((fo) => G.drive.browse(fo.id).then((r) => ({ fo, files: r.files })).catch((e) => { if (fo.id === root) throw e; return { fo, files: [] }; })));
+        res.forEach(({ fo, files }) => files.forEach((x) => {
+          if (x.folder) { if (depth < 3) next.push({ id: x.id, path: fo.path ? fo.path + ' / ' + x.name : x.name }); }
+          else if (x.mimeType === DOC_MIME && !/^זמני/.test(x.name)) out.push({ id: x.id, name: x.name, path: fo.path, date: x.modifiedTime || '' });
+        }));
+      }
+      queue = next;
+    }
+    return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }
+  // The files to choose from: what the folder scan found, and the project's documents the site already knows.
+  function projTplList(p) {
+    const seen = new Set(); const out = [];
+    const add = (x) => { if (x && x.id && !seen.has(x.id)) { seen.add(x.id); out.push(x); } };
+    ((tplScan[p.id] || {}).list || []).forEach(add);
+    projGdocs(p.id).forEach((g) => add({ id: g.id, name: g.name, path: '', date: g.date }));
+    return out;
+  }
+  const projTplCur = (p) => projGdoc(p, '');
+  function projTplName(p, id) {
+    const x = projTplList(p).find((g) => g.id === id);
+    return (x && x.name) || (id === p.gdocId && p.gdocName) || '';
+  }
+  function projTplOptions(p) {
+    const cur = projTplCur(p); const st = tplScan[p.id] || {};
+    const list = projTplList(p);
+    const opt = (g) => `<option value="${esc(g.id)}" ${g.id === cur ? 'selected' : ''}>${esc(g.name || 'קובץ Google Docs')}${g.path ? ' · 📁 ' + esc(g.path) : ''}${g.date ? ' · ' + esc(fmtDate(String(g.date).slice(0, 10))) : ''}</option>`;
+    let h = '';
+    if (!cur) h += '<option value="" selected>לא נבחר קובץ: בשמירה הראשונה ייווצר מסמך בתיקיית הפרויקט</option>';
+    else if (!list.some((g) => g.id === cur)) h += opt({ id: cur, name: projTplName(p, cur) || 'הקובץ המקושר' });
+    h += list.map(opt).join('');
+    if (st.busy) h += '<option value="" disabled>⟳ מחפש קבצים בתיקיית הפרויקט...</option>';
+    else if (st.err) h += `<option value="__scan">⚠ ${esc(st.err)} · ניסיון חוזר</option>`;
+    else if (!st.at && p.driveFolder && GOOGLE) h += '<option value="__scan">🔍 חיפוש כל קובצי ה-Docs בתיקיית הפרויקט...</option>';
+    h += '<option value="__paste">🔗 קובץ אחר: הדבקת קישור...</option>';
+    if (p.gdocManual) h += '<option value="__clear">✖ ביטול הבחירה (המערכת תבחר את המסמך)</option>';
+    return h;
+  }
+  function projTplHint(p) {
+    const cur = projTplCur(p);
+    if (!GOOGLE) return 'החיבור ל-Google לא הוגדר באתר.';
+    if (!cur) return 'בוחרים כאן את קובץ ה-Google Docs שעליו נערכים הדוחות של הפרויקט. כל דוח פיקוח וסיכום פגישה שנשמר באתר ייכתב אליו.';
+    return (p.gdocManual ? 'הקובץ שנבחר לפרויקט. ' : 'נבחר אוטומטית (המסמך האחרון בתיקיית הפרויקט). ') + 'כל דוח פיקוח וסיכום פגישה שנשמר באתר נכתב לקובץ הזה, בכל שמירה.';
+  }
+  function projTplHtml(p) {
+    if (!GOOGLE) return '';
+    const cur = projTplCur(p);
+    return `<div class="card ptpl" data-ptplbox>
+      <span class="ptpl-l">📝 קובץ טמפלייט לעריכה</span>
+      <select class="input ptpl-sel" data-ptpl title="קובץ ה-Google Docs שאליו נכתבים הדוחות והסיכומים של הפרויקט">${projTplOptions(p)}</select>
+      ${cur ? `<a class="btn sm" href="https://docs.google.com/document/d/${esc(encodeURIComponent(cur))}/edit" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">פתיחה ↗</a>` : ''}
+      <p class="hint ptpl-h" data-ptplhint>${esc(projTplHint(p))}</p>
+    </div>`;
+  }
+  function bindProjTpl(p, el) {
+    const box = $('[data-ptplbox]', el); if (!box) return;
+    const sel = $('[data-ptpl]', box);
+    const redraw = () => {
+      const b = currentView() === 'project' && ui.projectId === p.id && !ui.projSec ? $('[data-ptplbox]', content()) : null;
+      if (!b) return;
+      const s = $('[data-ptpl]', b); if (s && s !== document.activeElement) s.innerHTML = projTplOptions(p);
+      const h = $('[data-ptplhint]', b); if (h) h.textContent = projTplHint(p);
+    };
+    const scan = async (interactive) => {
+      const st = tplScan[p.id] = tplScan[p.id] || {};
+      if (st.busy || !p.driveFolder || !GOOGLE) return;
+      st.busy = true; st.err = ''; redraw();
+      try {
+        if (interactive) await G.token();
+        st.list = await scanProjDocs(p); st.at = Date.now();
+        if (!st.list.length) st.err = 'לא נמצאו קובצי Google Docs בתיקיית הפרויקט';
+      } catch (e) { st.at = Date.now(); st.err = 'החיפוש בתיקייה נכשל: ' + gErr(e); }
+      finally { st.busy = false; redraw(); }
+    };
+    // The folder is scanned in the background when Google is connected: once, and again after ten minutes.
+    const st0 = tplScan[p.id];
+    if (p.driveFolder && G.silent() && (!st0 || (!st0.busy && Date.now() - (st0.at || 0) > 600000))) scan(false);
+    // The name of a linked file outside the project's folders, for the list.
+    const cur = projTplCur(p);
+    if (cur && G.silent() && !projTplName(p, cur)) {
+      G.drive.meta(cur, 'id,name').then((m) => { if (m && m.name && p.gdocId === cur) { p.gdocName = m.name; save(); redraw(); } }).catch(() => {});
+    }
+    sel.addEventListener('change', async () => {
+      const v = sel.value;
+      if (v === '__scan') { sel.innerHTML = projTplOptions(p); scan(true); return; }
+      if (v === '__paste') { sel.innerHTML = projTplOptions(p); openGdocLinkForm(p); return; }
+      if (v === '__clear') { setProjectGdoc(p, ''); delete p.gdocName; save(); render(); toast('הבחירה בוטלה. המערכת תבחר את המסמך בתיקיית הפרויקט'); return; }
+      if (!v || (v === p.gdocId && p.gdocManual)) return;
+      const name = projTplName(p, v);
+      p.gdocId = v; p.gdocManual = true; if (name) p.gdocName = name; else delete p.gdocName;
+      save(); render();
+      toast('נבחר קובץ הטמפלייט של הפרויקט' + (name ? ': ' + name : '') + '. מעכשיו כל דוח וסיכום של הפרויקט נכתב אליו');
+      // A file the connected account can't edit: said now, not only at the next save.
+      if (G.silent()) {
+        try {
+          const m = await G.drive.meta(v, 'id,name,trashed,capabilities(canEdit)');
+          if (m.trashed) toast('שימו לב: הקובץ שנבחר נמצא באשפה של Drive');
+          else if (m.capabilities && m.capabilities.canEdit === false) toast('שימו לב: לחשבון ה-Google המחובר אין הרשאת עריכה לקובץ שנבחר, ולכן הדוחות לא ייכתבו אליו');
+        } catch (e) { /* checked again at the next save */ }
+      }
+    });
   }
   // The project's Google Docs link on its own: paste, change or remove it.
   function openGdocLinkForm(p) {
