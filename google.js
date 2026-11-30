@@ -751,6 +751,32 @@
   async function remove(id) { await api(await token(), `${DAPI}/${encodeURIComponent(id)}?supportsAllDrives=true`, { method: 'DELETE' }); }
   async function readFile(id) { return (await api(await token(), `${DAPI}/${id}?alt=media`)).text(); }
 
+  // ---------- Shared data: files every user of the site reads and writes ----------
+  // Kept in a folder inside the company's projects folder, so every user with access to that folder (with their
+  // own Google account) sees the same data. sub: a folder inside it (the protocols' photos).
+  const SHARED_NAME = (window.FEMY_GOOGLE && window.FEMY_GOOGLE.sharedFolderName) || 'נתוני מערכת הניהול';
+  async function sharedFolder(sub) {
+    const root = await childFolder(await projectsRoot(), SHARED_NAME, true);
+    return sub ? childFolder(root, sub, true) : root;
+  }
+  const SHARED_FIELDS = 'id,name,modifiedTime,version,trashed';
+  // The file by its name; when two users made it at the same moment, the oldest one is the one everybody uses.
+  async function sharedFind(name, sub) {
+    const q = `'${qs(await sharedFolder(sub))}' in parents and name='${qs(name)}' and trashed=false`;
+    const p = new URLSearchParams({ q, orderBy: 'createdTime', pageSize: '5', fields: `files(${SHARED_FIELDS})`, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+    return ((await json(DAPI + '?' + p)).files || [])[0] || null;
+  }
+  const sharedMeta = (id) => meta(id, SHARED_FIELDS);
+  async function sharedRead(id) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { cache: 'no-store' })).text(); }
+  // Replaces the file's content (fileId), or makes it in the shared folder.
+  async function sharedWrite(name, blob, fileId, sub) {
+    if (fileId) return json(`${UP}/${encodeURIComponent(fileId)}?uploadType=media&fields=${SHARED_FIELDS}&supportsAllDrives=true`, { method: 'PATCH', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name, parents: [await sharedFolder(sub)] })], { type: 'application/json' }));
+    form.append('file', blob);
+    return json(`${UP}?uploadType=multipart&fields=${SHARED_FIELDS}&supportsAllDrives=true`, { method: 'POST', body: form });
+  }
+
   // ---------- Google Docs: reading a document's structure and editing it in place (the client's status report) ----------
   // Needs "Google Docs API" enabled in the site's Google Cloud project (docs/GOOGLE-SETUP.md); the drive scope covers it.
   const DOCS = 'https://docs.googleapis.com/v1/documents/';
@@ -768,6 +794,7 @@
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },
-    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME },
+    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME ,
+      shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME } },
   };
 })();
