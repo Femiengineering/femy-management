@@ -9163,7 +9163,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   try { Object.assign(M, JSON.parse(localStorage.getItem('femy-mailbox') || '{}')); M.sel = new Set(); M.cache = {}; M.convs = {}; M.inline = null; } catch (e) { /* ignore */ }
   // Gmail's "ראשי" tab: the inbox without the other tabs' categories (mail Gmail did not sort stays here, as in Gmail).
   const MB_PRIMARY = 'in:inbox -category:promotions -category:social -category:updates -category:forums';
-  const mbTabs = () => M.tabs !== false;
+  // Without tabs by default: the whole inbox, as in Gmail when tabs are off. The Primary/Promotions tabs are turned on from the list's menu.
+  const mbTabs = () => M.tabs === true;
   const mbKeep = () => { try { localStorage.setItem('femy-mailbox', JSON.stringify({ more: M.more, catsOpen: M.catsOpen, collapsed: M.collapsed, side: M.side, tabs: M.tabs, imp: M.imp })); } catch (e) { /* ignore */ } };
   const ms = (name, cls) => `<span class="ms${cls ? ' ' + cls : ''}" aria-hidden="true">${name}</span>`;
   const mbEnc = (s) => encodeURIComponent(s).replace(/~/g, '%7E');
