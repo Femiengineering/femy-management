@@ -6206,8 +6206,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       let status = null;
       if (pr.template === 'supervision') {
         // The whole text as it was written, in one cell, not split into parts.
-        // Photos added to the general status come under its text, in the same cell.
-        const gs = protoGenStatus(pr), gph = photoLines({ photos: pr.genPhotos });
+        // Photos added to the general status come under its text, or beside it at its left (genPhotoPos), in the same cell.
+        const gs = protoGenStatus(pr), gph = photoLines({ photos: pr.genPhotos, photoPos: pr.genPhotoPos, photoScale: pr.genPhotoScale });
         if (gs.trim() || gph.length) status = cellOf(gs).concat(gph);
       }
       // A topic with nothing else filled in is a section row across the table (a building, a street).
@@ -6217,7 +6217,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           .filter((c) => c[0] !== 'due' || items.some((it) => (it.due || '').trim()))
           .map((c) => [c[1], c[2], c[0]]));
         const rows = [];
-        if (status) rows.push(cols.map((c) => (c[2] === 'topic' ? cellOf('סטטוס כללי') : c[2] === 'details' ? status : [])));
+        // The general status has no instructions or owner: its text is one cell across the rest of the row.
+        if (status) {
+          const di = cols.findIndex((c) => c[2] === 'details');
+          const sr = cols.slice(0, di + 1).map((c) => (c[2] === 'topic' ? cellOf('סטטוס כללי') : c[2] === 'details' ? status : []));
+          sr.spanLast = cols.length - di;
+          rows.push(sr);
+        }
         let n = 0;
         items.forEach((it) => {
           if (isSection(it)) { rows.push({ section: it.topic }); return; }
@@ -6301,7 +6307,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         return `<table class="pd-main"><colgroup>${bl.cols.map((c) => `<col style="width:${(c[1] * 100 / sum).toFixed(1)}%">`).join('')}</colgroup>
           <thead>${bl.title ? `<tr class="pd-cap"><th colspan="${span}">${esc(bl.title)}</th></tr>` : ''}<tr>${bl.cols.map((c) => `<th>${esc(c[0])}</th>`).join('')}</tr></thead>
           <tbody>${bl.rows.map((r) => (r.section ? `<tr class="pd-sec"><td colspan="${span}">${esc(r.section)}</td></tr>`
-            : `<tr>${r.map((c, i) => `<td class="c-${bl.cols[i][2]}">${cellHtml(c)}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
+            : `<tr>${r.map((c, i) => `<td class="c-${bl.cols[i][2]}"${r.spanLast > 1 && i === r.length - 1 ? ` colspan="${r.spanLast}"` : ''}>${cellHtml(c)}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
       }
       if (bl.kind === 'note') return `<p class="pd-note">${esc(bl.text)}</p>`;
       return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => `<p>${esc(x)}</p>`).join('')}`;
@@ -6694,7 +6700,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoPrevSnap = (pv) => JSON.parse(JSON.stringify({
     id: pv.id || '', template: pv.template, projectId: pv.projectId || '', reportNo: pv.reportNo || '', date: pv.date || '', _drive: pv._drive || null, _tpl: pv._tpl || '', _docTpl: pv._docTpl || '',
     participants: pv.participants || '', location: pv.location || '', status: pv.status || '', copies: pv.copies || '',
-    generalStatus: protoGenStatus(pv), genPhotos: pv.genPhotos || '',
+    generalStatus: protoGenStatus(pv), genPhotos: pv.genPhotos || '', genPhotoPos: pv.genPhotoPos || '', genPhotoScale: pv.genPhotoScale || '',
     items: (pv.items || []).filter((i) => (i.topic || '').trim() || protoHasText(pv.template, i)),
   }));
   // The projects that have a report / summary of this template (here or in Drive), to take it as a template.
@@ -6924,7 +6930,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const all = noRed(r.map((c) => c.text).join('\n'));
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
         // The general status is kept whole, as it was written: only the "סטטוס כללי" title cell is left out.
-        if (phs.length) out.genPhotos = phs.join(',');
+        if (phs.length) { out.genPhotos = phs.join(','); if (phs.left) out.genPhotoPos = 'left'; }
         out.generalStatus = r.filter((c) => c.text && !/^סטטוס כללי\s*:?$/.test(c.text.trim())).map((c) => c.text).join('\n').replace(/^סטטוס כללי\s*:?\s*/, '').trim();
         return;
       }
@@ -7083,7 +7089,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
       <div class="field full"><label>העתקים</label><input class="input" name="copies" value="${esc(p.copies)}"></div>
       <div class="field full" ${vis('supervision')}><label>סטטוס כללי</label><textarea class="input" name="generalStatus" style="min-height:120px" placeholder="הסטטוס הכללי כולו, כמו שהוא ייכתב בדוח: עבודות שבוצעו, הספקים לשבוע הקרוב, עבודות שלא בוצעו...">${esc(protoGenStatus(p))}</textarea><div data-fask="generalStatus"></div>
-        <input type="hidden" name="genPhotos" value="${esc(p.genPhotos || '')}"><div class="pi-photos" data-genph></div></div>
+        <input type="hidden" name="genPhotos" value="${esc(p.genPhotos || '')}"><input type="hidden" name="genPhotoPos" value="${esc(p.genPhotoPos || '')}"><input type="hidden" name="genPhotoScale" value="${esc(p.genPhotoScale || '')}"><div class="pi-photos" data-genph></div></div>
       <div class="field full"><div class="pi-head"><label data-lbl-items>${p.template === 'tour' ? 'סיכום החלטות, הבהרות והנחיות' : 'נושאים'}</label>
         <span class="spacer"></span><button type="button" class="btn sm" data-prev>העתקת נושאים מהפרוטוקול הקודם</button></div>
         <div id="protoAskBar"></div>
@@ -7408,14 +7414,22 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // Photos in the general status of a supervision report: from the camera or the gallery, shown under its text.
     const drawGenPhotos = () => {
       const box = $('[data-genph]', body); const inp = $('[name="genPhotos"]', body); if (!box || !inp) return;
+      const pos = $('[name="genPhotoPos"]', body), scl = $('[name="genPhotoScale"]', body);
       const ids = photoIds(inp.value);
+      if (!ids.length) { pos.value = ''; scl.value = ''; }
+      const left = pos.value === 'left', sz = photoScaleOf({ photoScale: scl.value });
       box.innerHTML = ids.map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')
+        + (ids.length ? `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${left ? '' : ' primary'}" data-genpos="">⬇ מתחת למלל</button><button type="button" class="btn sm${left ? ' primary' : ''}" data-genpos="left">⬅ משמאל למלל</button></span>
+          <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-gensz="-10" title="הקטנה">−</button><b>${sz}%</b><button type="button" class="btn sm" data-gensz="10" title="הגדלה">+</button></span>` : '')
         + `<label class="btn sm pi-phadd" title="צילום במצלמה, לתוך הסטטוס הכללי">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phin></label>`
         + `<label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב, לתוך הסטטוס הכללי">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phin></label>`
         + `<button type="button" class="btn sm" data-gendoc title="בחירה מתמונות התיעוד של הפרויקט ב-Drive, לתוך הסטטוס הכללי">🗂 מתמונות הפרויקט</button>`;
       fillPhotos(box);
       const setIds = (list) => { inp.value = list.join(','); drawGenPhotos(); inp.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
       $$('[data-phdel]', box).forEach((b) => b.addEventListener('click', () => setIds(photoIds(inp.value).filter((x) => x !== b.dataset.phdel))));
+      const setOpt = (f, v) => { f.value = v; drawGenPhotos(); f.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
+      $$('[data-genpos]', box).forEach((b) => b.addEventListener('click', () => setOpt(pos, b.dataset.genpos)));
+      $$('[data-gensz]', box).forEach((b) => b.addEventListener('click', () => { const v = Math.max(20, Math.min(150, sz + Number(b.dataset.gensz))); setOpt(scl, v === 100 ? '' : String(v)); }));
       $$('[data-phin]', box).forEach((fi) => fi.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
         toast(files.length > 1 ? 'מעבד ' + files.length + ' תמונות...' : 'מעבד תמונה...');
@@ -7438,7 +7452,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         $('[data-copy]', box).addEventListener('click', () => {
           f.value = pv; fieldDone.add(k);
           // The general status comes with its photos.
-          if (k === 'generalStatus' && photoIds(prev.genPhotos).length) { const g = $('[name="genPhotos"]', body); g.value = photoIds(g.value).concat(photoIds(prev.genPhotos)).join(','); drawGenPhotos(); }
+          if (k === 'generalStatus' && photoIds(prev.genPhotos).length) { const g = $('[name="genPhotos"]', body); g.value = photoIds(g.value).concat(photoIds(prev.genPhotos)).join(',');
+            ['genPhotoPos', 'genPhotoScale'].forEach((x) => { const f2 = $(`[name="${x}"]`, body); if (f2 && !f2.value && prev[x]) f2.value = prev[x]; }); drawGenPhotos(); }
           drawFieldAsks(); schedulePreview();
         });
         $('[data-skip]', box).addEventListener('click', () => { fieldDone.add(k); drawFieldAsks(); });
@@ -7895,6 +7910,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             rows.push(wRow(r.map((c, i) => {
               const k = bl.cols[i][2];
               const mid = !tour && (k === 'num' || k === 'topic' || k === 'owner' || k === 'due');
+              if (r.spanLast > 1 && i === r.length - 1) return wCell(widths.slice(i).reduce((a, b) => a + b, 0), c, { span: r.spanLast });
               return wCell(widths[i], c, { fill: k === 'num' && doc.tpl === 'supervision' ? 'CCCCCC' : '', center: mid, vcenter: mid });
             }).join('')));
           });
