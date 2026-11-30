@@ -775,9 +775,16 @@ label.ptk-photo { margin: 0; }
 .prtile { display: flex; flex-direction: column; align-items: stretch; padding: 8px 10px; min-width: 0; cursor: pointer; margin: 0; transition: box-shadow .12s, border-color .12s; }
 .prtile:hover { border-color: var(--primary); box-shadow: 0 2px 8px rgba(16, 24, 40, .1); }
 .prtile-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 5px; }
-.prtile-head b { flex: 1; min-width: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prtile-head b { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
 .prtile-head .n { flex: none; font-size: 11px; font-weight: 600; color: var(--primary); background: var(--primary-soft); border-radius: 9px; padding: 0 6px; }
-.prtile-client { font-size: 11.5px; color: var(--muted); margin: -4px 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prtile-client { font-size: 11.5px; color: var(--muted); margin: -4px 0 5px; overflow-wrap: anywhere; }
+/* Status color: a document being written (amber) vs. finished ones (green). */
+.prtile.st-edit, .proto.st-edit { border-inline-start: 4px solid #f0a020; }
+.prtile.st-edit { background: var(--amber-soft); }
+.prtile.st-done, .proto.st-done, .dproto.st-done { border-inline-start: 4px solid var(--green); }
+.prtile-st { font-size: 11px; font-weight: 600; color: var(--amber); margin: -2px 0 4px; }
+.proto-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+.proto-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; vertical-align: -1px; }
 .prtile-last { display: flex; gap: 6px; align-items: baseline; min-width: 0; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--border); font-size: 12px; color: inherit; text-decoration: none; }
 .prtile-last:hover .t { text-decoration: underline; color: var(--primary); }
 .prtile-last .d { flex: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -6592,7 +6599,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const d = new Date((pr.date || todayStr()) + 'T00:00:00');
     const canTasks = t ? protoTaskRows(pr).length : protoLines(pr.actions).length;
     const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
-    return `<div class="card proto ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
+    return `<div class="card proto ${lv || (pr.draft && !protoSent(pr)) ? 'st-edit' : 'st-done'} ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
@@ -6774,7 +6781,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const d = new Date((it.date || todayStr()) + 'T00:00:00');
     const main = it.files[0];
     const sub = [p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
-    return `<div class="card dproto">
+    return `<div class="card dproto st-done">
       <a class="proto-head" href="${esc(dpUrl(main))}" target="_blank" rel="noopener" title="פתיחת המסמך ב-Google Drive">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
@@ -6787,6 +6794,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
   const PROTO_KINDS = { meeting: 'סיכומי פגישות', report: 'דוחות ביצוע ופיקוח' };
   
+  // A Drive document's date in the protocols list: the date in its name, else when it was last changed
+  // (a running document like "דוחות וסיכומי ביצוע" is created once and updated for months).
+  const dpListDate = (it) => (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(it.title || '') ? it.date || '' : [it.date || '', it.modified || ''].sort().pop());
+  const protoEditing = (e) => !!(e.site && (liveOf(e.site) || (e.site.draft && !protoSent(e.site))));
   function renderProtocols(el) {
     syncDriveProtos(false);
     const kind = ui.protoKind === 'report' ? 'report' : 'meeting';
@@ -6794,7 +6805,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const src = ui.protoTpl; // '' all, 'drive', a template key, '_other' (site protocols from before the templates)
     const matchProject = (pid, p) => !ui.protoProject || (ui.protoProject === '_none' ? !p : (p && p.id === ui.protoProject));
     const site = db.protocols.filter((pr) => protoKind(pr) === kind).map((pr) => ({ site: pr, p: byId(db.projects, pr.projectId), date: pr.date || '', text: protoSearchText(pr) }));
-    const drive = dprot.items.filter((it) => it.kind === kind).map((it) => { const p = dpProject(it); return { drive: it, p, date: it.date || '', text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
+    const drive = dprot.items.filter((it) => it.kind === kind).map((it) => { const p = dpProject(it); return { drive: it, p, date: dpListDate(it), text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
     const all = site.concat(drive);
     const list = all.filter((e) => (!q || e.text.includes(q)) && matchProject('', e.p)
       && (!src || (src === 'drive' ? e.drive : src === '_other' ? e.site && !protoTpl(e.site) : e.site && e.site.template === src)))
@@ -6835,11 +6846,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             ? `<a class="prtile-last" href="${esc(dpUrl(e.drive.files[0]))}" target="_blank" rel="noopener" title="${esc(title)} · פתיחה ב-Google Drive">${inner}</a>`
             : `<a class="prtile-last" href="#" data-tileproto="${esc(e.site.id)}" title="${esc(title)}">${inner}</a>`;
         };
-        const tile = (g) => `<div class="card prtile" data-tile="${esc(g.k)}" title="כל ה${noun} של ${esc(g.label)}">
+        const tile = (g) => { const ed = g.items.filter(protoEditing).length; return `<div class="card prtile ${ed ? 'st-edit' : 'st-done'}" data-tile="${esc(g.k)}" title="כל ה${noun} של ${esc(g.label)}">
           <div class="prtile-head"><b>${esc(g.label)}</b><span class="n">${g.items.length}</span></div>
           ${g.client && mode !== 'client' ? `<div class="prtile-client">${esc(g.client)}</div>` : ''}
+          ${ed ? `<div class="prtile-st">✏️ ${ed > 1 ? ed + ' בעריכה' : 'בעריכה'}</div>` : ''}
           ${latest(g.items[0])}
-        </div>`;
+        </div>`; };
         let sections;
         if (mode === 'date') {
           const sm = new Map();
@@ -6873,6 +6885,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <select class="input" id="pt"><option value="">כל המקורות</option><option value="drive" ${src === 'drive' ? 'selected' : ''}>מה-Drive (${drive.length})</option>${tpls.map((k) => `<option value="${k}" ${src === k ? 'selected' : ''}>${esc(PROTO_TPL[k].label)} שנכתב באתר (${site.filter((e) => e.site.template === k).length})</option>`).join('')}${kind === 'meeting' ? `<option value="_other" ${src === '_other' ? 'selected' : ''}>סיכומים קודמים באתר</option>` : ''}</select>
       </div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
+      <div class="proto-legend"><span><i style="background:#f0a020"></i>בעריכה</span><span><i style="background:var(--green)"></i>הושלם</span></div>
       <div id="protoList">${body || `<div class="card empty">${q || ui.protoProject || src ? 'לא נמצאו מסמכים' : 'אין עדיין ' + PROTO_KINDS[kind] + '.'}</div>`}</div>`;
     $$('[data-kind]', el).forEach((b) => b.addEventListener('click', () => { ui.protoKind = b.dataset.kind; ui.protoTpl = ''; ui.protoOpenGroup = ''; renderProtocols(el); }));
     $$('.toolbar .seg button', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.g; ui.protoOpenGroup = ''; renderProtocols(el); }));
