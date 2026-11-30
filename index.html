@@ -6561,6 +6561,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     throw new Error('no_google');
   }
   // A Word document (as exported from Google Docs) -> { date, reportNo, status, participants, ..., items }.
+  const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   async function parseProtoDocx(buf, tpl) {
     const JSZip = await loadJSZip();
     const zip = await JSZip.loadAsync(buf);
@@ -6577,7 +6578,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const list = pEl.getElementsByTagName('w:numPr').length;
       return out && list && !/^[-•]/.test(out) ? '- ' + out : out;
     };
-    const cellText = (tc) => kids(tc, 'w:p').map(paraText).join('\n').replace(/\n{2,}/g, '\n').trim();
+    // A cell's text, also inside a table nested in it (a photo "to the left of the text" sits in such a table).
+    const cellText = (tc) => Array.from(tc.childNodes).map((n) => (n.nodeName === 'w:p' ? paraText(n)
+      : n.nodeName === 'w:tbl' ? Array.from(n.getElementsByTagName('w:tc')).map(cellText).filter(Boolean).join('\n') : ''))
+      .join('\n').replace(/\n{2,}/g, '\n').trim();
     const span = (tc) => { const g = tc.getElementsByTagName('w:gridSpan')[0]; return g ? parseInt(g.getAttribute('w:val'), 10) || 1 : 1; };
     const rowsOf = (tbl) => kids(tbl, 'w:tr').map((tr) => { let pos = 0; return kids(tr, 'w:tc').map((tc) => { const c = { pos, span: span(tc), text: cellText(tc) }; pos += c.span; return c; }); });
     const tables = Array.from(xml.getElementsByTagName('w:tbl')).filter((t) => !t.parentNode || t.parentNode.nodeName !== 'w:tc');
@@ -6607,14 +6611,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const trs = kids(tables[ti], 'w:tr');
     for (let i = 0; i < trs.length; i++) {
       const ids = [];
-      for (const b of Array.from(trs[i].getElementsByTagName('a:blip'))) {
-        const t = rels[b.getAttribute('r:embed')]; if (!t) continue;
+      // By namespace, not by prefix: a document exported from Google Docs may name the prefixes differently.
+      const blips = Array.from(trs[i].getElementsByTagNameNS('*', 'blip')).concat(Array.from(trs[i].getElementsByTagNameNS('*', 'imagedata')));
+      for (const b of blips) {
+        const t = rels[b.getAttributeNS(REL_NS, 'embed') || b.getAttributeNS(REL_NS, 'id') || b.getAttribute('r:embed') || b.getAttribute('r:id')]; if (!t) continue;
         const f = zip.file(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, '')); if (!f) continue;
         try { const blob = await f.async('blob'); ids.push(await makePhoto(new File([blob], t.split('/').pop(), { type: /\.png$/i.test(t) ? 'image/png' : 'image/jpeg' }), true)); } catch (e) { /* not an image the browser can read */ }
       }
       rowPhotos.push(ids);
+      ids.left = Array.from(trs[i].getElementsByTagName('w:tbl')).some((t) => t.getElementsByTagNameNS('*', 'blip').length);
     }
-    const addPhotos = (it, ids) => { if (it && ids.length) it.photos = photoIds(it.photos).concat(ids).join(','); };
+    const addPhotos = (it, ids) => { if (it && ids.length) { it.photos = photoIds(it.photos).concat(ids).join(','); if (ids.left) it.photoPos = 'left'; } };
     const hi = rows.findIndex((r) => r.some((c) => /^נושא/.test(c.text)));
     const keyOf = (h) => (/^נושא/.test(h) ? 'topic' : /פירוט|סיכום|החלטות|תיאור/.test(h) ? 'details' : /הנחיות/.test(h) ? 'instructions'
       : /לוח זמנים|לו"ז|מועד/.test(h) ? 'due' : /באחריות|אחראי|מטפל/.test(h) ? 'owner' : '');
@@ -6870,10 +6877,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The latest report in Drive (a Google Doc), when it is newer than the last one written here.
     let driveTry = 0;
     const tryDrivePrev = async () => {
-      if (proto && (!inEdit || proto.prevSnap)) return;
+      // A draft keeps the previous report it was started from. One read from Drive before its photos were read
+      // (no photos in it) is read again, so its photos can be copied too.
+      const staleSnap = proto && proto.prevSnap && proto.prevSnap._drive && !protoPhotoIds(proto.prevSnap).length;
+      if (proto && (!inEdit || (proto.prevSnap && !staleSnap))) return;
       const tpl = curTpl, pid = projSel.value, mine = ++driveTry;
       const d = driveLatestDoc(tpl, pid, proto && proto.date);
-      const own = prev && !prev._tpl ? prev : null; // a template from another project gives way to the project's own
+      // A template from another project gives way to the project's own; so does a previous report read from Drive.
+      const own = prev && !prev._tpl && !prev._drive ? prev : null;
       if (!d || (own && (own.date || '') >= (d.at || '').slice(0, 10))) return;
       const bar = $('#protoAskBar', body);
       if (bar && !bar.innerHTML) bar.innerHTML = `<div class="pi-askbar">☁️ קורא את המסמך האחרון מה-Drive: ${esc(d.item.title || '')}...</div>`;
@@ -6881,9 +6892,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       try { dp = await driveDocPrev(tpl, pid); } catch (e) { dp = null; }
       if (mine !== driveTry || !document.body.contains(body) || curTpl !== tpl || projSel.value !== pid) return;
       if (!dp || !((dp.items || []).length || dp.nextWork || dp.doneWork) || (own && (own.date || '') > (dp.date || ''))) { drawProtoItems(curTpl, readProtoItems()); return; }
+      if (staleSnap && !protoPhotoIds(dp).length) { drawProtoItems(curTpl, readProtoItems()); return; }
       prev = dp;
       const tf = $('[data-tplfrom]', body); if (tf) tf.value = '';
-      drawProtoItems(curTpl, protoAskSetup(curTpl, prev, readProtoItems().filter((i) => !i._fromPrev), askDone0));
+      let cur = readProtoItems().filter((i) => !i._fromPrev);
+      // Topics already copied from it before its photos were read get their photos now (same topic, same text).
+      if (staleSnap) {
+        const pk = protoTopicKeys(dp.items || []), pm = new Map(pk.map((k, n) => [k, dp.items[n]])), ck = protoTopicKeys(cur);
+        cur = cur.map((it, n) => { const pv = pm.get(ck[n]); const t = (it.details || '').trim();
+          return pv && pv.photos && !photoIds(it.photos).length && t && t === (pv.details || '').trim() ? Object.assign({}, it, { photos: pv.photos }) : it; });
+      }
+      drawProtoItems(curTpl, protoAskSetup(curTpl, prev, cur, askDone0));
       if (!proto) ['participants', 'location', 'status', 'copies'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && prev[k] && (!f.value.trim() || (k === 'copies' && ['משתתפים', 'המזמין, הקבלן וניהול הפרויקט'].includes(f.value.trim())))) f.value = prev[k]; });
       drawFieldAsks(); schedulePreview(); drawTeamPick();
     };
@@ -7118,7 +7137,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       protoAsk = null;
       drawProtoItems(curTpl, (src.items || []).map((i) => Object.assign({}, i)));
       ['participants', 'location', 'copies', 'status'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && !f.value.trim() && src[k]) f.value = src[k]; });
-      toast('הנושאים הועתקו מהפרוטוקול הקודם');
+      const nph = protoPhotoIds(src).length;
+      toast('הנושאים הועתקו מהפרוטוקול הקודם' + (nph ? (nph === 1 ? ', עם תמונה אחת' : ', עם ' + nph + ' תמונות') : ''));
     });
   }
   // The "copy from the previous report?" strip: the previous text, copy / skip.
