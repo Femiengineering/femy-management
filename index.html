@@ -1542,6 +1542,47 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .mb-dock { inset-inline-end: 0; }
   .mb-snack { inset-inline: 8px; bottom: 8px; }
 }
+/* Phones: forms open full screen, with the title and the save buttons always in reach, finger-sized fields and buttons,
+   and nothing wider than the screen (a wide row used to push the form sideways). */
+@media (max-width: 700px) {
+  .modal-bg { padding: 0; overflow-x: hidden; }
+  .modal-bg.show { display: block; }
+  .modal, .modal.wide, .modal.wide.with-pv { max-width: none; width: 100%; min-height: 100%; border-radius: 0; box-shadow: none; display: flex; flex-direction: column; }
+  .modal-head { position: sticky; top: 0; z-index: 5; background: var(--surface); padding: 10px 14px; }
+  .modal-head .icon-btn { width: 44px; height: 44px; font-size: 20px; }
+  .modal-body { flex: 1; padding: 14px; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .modal-body .field { grid-column: 1 / -1; }
+  .modal-foot { position: sticky; bottom: 0; z-index: 5; background: var(--surface); flex-wrap: wrap; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 12px rgba(15, 23, 42, .08); }
+  .modal-foot > .btn { flex: 1 1 0; min-height: 46px; font-size: 16px; }
+  .modal-foot .spacer { display: none; }
+  .modal-foot .btn { justify-content: center; text-align: center; }
+  .modal-foot #modalGdoc { flex: 1 1 55%; min-width: 0; }
+  .modal-foot #modalGdoc .btn { flex: 1; min-width: 0; min-height: 40px; font-size: 14px; padding: 6px 8px; white-space: normal; line-height: 1.25; }
+  .modal-foot #modalGdoc .hint { display: none; }
+  .modal-foot #modalDelete { flex: 0 1 auto; min-height: 40px; font-size: 14px; padding: 6px 10px; }
+  .modal-foot > .btn[type="submit"], .modal-foot > .btn[data-close] { flex: 1 1 40%; }
+  .modal .field label { font-size: 14px; }
+  .modal .input, .modal select.input, .modal textarea.input { font-size: 16px; padding: 11px 12px; min-height: 46px; width: 100%; box-sizing: border-box; }
+  .modal .field textarea, .modal .pi-f textarea { min-height: 92px; }
+  .modal .btn { min-height: 42px; }
+  .modal .btn.sm { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+  .pi-head { flex-wrap: wrap; }
+  .pi-head [data-prev] { flex-basis: 100%; min-height: 46px; font-size: 15px; }
+  .pi-row { padding: 10px; }
+  .pi-top { flex-wrap: wrap; }
+  .pi-top .input { flex: 1 1 calc(100% - 40px); }
+  .pi-top .btn.sm { flex: 0 0 52px; min-height: 38px; }
+  .pi-top [data-up] { margin-inline-start: auto; }
+  .pi-fields.pi-meeting, .pi-fields.pi-supervision { grid-template-columns: minmax(0, 1fr); }
+  .pi-f { font-size: 13.5px; }
+  .pi-ask-btns { width: 100%; }
+  .pi-ask-btns .btn { flex: 1; }
+  .pi-ph img { width: 96px; height: 72px; }
+  .pi-ph button { width: 26px; height: 26px; line-height: 26px; font-size: 13px; }
+  .pv-pane iframe { height: 52vh; }
+  .pv-bar > .hint:not(.pv-gdoc) { display: none; }
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); box-sizing: border-box; text-align: center; }
+}
 </style>
 </head>
 <body>
@@ -6963,6 +7004,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       pvBtn.textContent = show ? 'הסתרה' : 'הצגה';
       if (show) drawPreview();
     });
+    // On a phone the preview starts folded, so the form itself is on the screen; "הצגה" opens it.
+    if (window.matchMedia && matchMedia('(max-width: 700px)').matches) { pvFrame.style.display = 'none'; pvBtn.textContent = 'הצגה'; }
     drawPreview();
     const sjEdit = $('[data-subjedit]', body);
     if (sjEdit) sjEdit.addEventListener('click', (e) => {
@@ -7022,14 +7065,30 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('[data-prev]', body).addEventListener('click', () => setTimeout(drawTeamPick));
     drawTeamPick();
     $('[data-additem]', body).addEventListener('click', () => { const cur = readProtoItems(); cur.push({}); drawProtoItems(curTpl, cur); const last = $$('.pi-row', body).pop(); if (last) $('[data-k="topic"]', last).focus(); });
-    $('[data-prev]', body).addEventListener('click', () => {
+    const outerPrev = () => (prev && (prev.items || []).length ? prev : null);
+    let prevBusy = false;
+    $('[data-prev]', body).addEventListener('click', async () => {
       if (protoAsk && protoAskPending().length) { protoAskAll(true); return; }
-      const prev = protoPrev(curTpl, projSel.value, proto && proto.id);
-      if (!prev) { toast(projSel.value ? 'אין פרוטוקול קודם מאותו סוג בפרויקט הזה' : 'בחרו קודם פרויקט'); return; }
-      if (!confirm('להחליף את הנושאים בנושאים מהפרוטוקול מ-' + fmtDate(prev.date) + '?')) return;
+      if (!projSel.value) { toast('בחרו קודם פרויקט'); return; }
+      if (prevBusy) return;
+      // The previous report as the form already knows it (written here, or read from the Google Doc in Drive),
+      // else the last one written here, else the latest document of this kind in the project's Drive folder.
+      const tpl = curTpl, pid = projSel.value;
+      let src = outerPrev() || protoPrev(tpl, pid, proto && proto.id);
+      if (!src && driveLatestDoc(tpl, pid)) {
+        prevBusy = true; toast('☁️ קורא את הפרוטוקול הקודם מה-Drive...');
+        let failed = false;
+        try { src = await driveDocPrev(tpl, pid); } catch (e) { src = null; failed = true; }
+        prevBusy = false;
+        if (!document.body.contains(body) || curTpl !== tpl || projSel.value !== pid) return;
+        if (src && !(src.items || []).length) src = null;
+        if (failed) { toast('לא הצלחתי לקרוא את הפרוטוקול הקודם מה-Drive. נסו שוב בעוד רגע'); return; }
+      }
+      if (!src) { toast('אין פרוטוקול קודם מאותו סוג בפרויקט הזה'); return; }
+      if (!confirm('להחליף את הנושאים בנושאים מהפרוטוקול מ-' + fmtDate(src.date) + '?')) return;
       protoAsk = null;
-      drawProtoItems(curTpl, (prev.items || []).map((i) => Object.assign({}, i)));
-      ['participants', 'location', 'copies', 'status'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && !f.value.trim() && prev[k]) f.value = prev[k]; });
+      drawProtoItems(curTpl, (src.items || []).map((i) => Object.assign({}, i)));
+      ['participants', 'location', 'copies', 'status'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && !f.value.trim() && src[k]) f.value = src[k]; });
       toast('הנושאים הועתקו מהפרוטוקול הקודם');
     });
   }
