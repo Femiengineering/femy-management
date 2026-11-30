@@ -790,9 +790,16 @@ label.ptk-photo { margin: 0; }
 .prtile { display: flex; flex-direction: column; align-items: stretch; padding: 8px 10px; min-width: 0; cursor: pointer; margin: 0; transition: box-shadow .12s, border-color .12s; }
 .prtile:hover { border-color: var(--primary); box-shadow: 0 2px 8px rgba(16, 24, 40, .1); }
 .prtile-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 5px; }
-.prtile-head b { flex: 1; min-width: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prtile-head b { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
 .prtile-head .n { flex: none; font-size: 11px; font-weight: 600; color: var(--primary); background: var(--primary-soft); border-radius: 9px; padding: 0 6px; }
-.prtile-client { font-size: 11.5px; color: var(--muted); margin: -4px 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prtile-client { font-size: 11.5px; color: var(--muted); margin: -4px 0 5px; overflow-wrap: anywhere; }
+/* Status color: a document being written (amber) vs. finished ones (green). */
+.prtile.st-edit, .proto.st-edit { border-inline-start: 4px solid #f0a020; }
+.prtile.st-edit { background: var(--amber-soft); }
+.prtile.st-done, .proto.st-done, .dproto.st-done { border-inline-start: 4px solid var(--green); }
+.prtile-st { font-size: 11px; font-weight: 600; color: var(--amber); margin: -2px 0 4px; }
+.proto-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+.proto-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; vertical-align: -1px; }
 .prtile-last { display: flex; gap: 6px; align-items: baseline; min-width: 0; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--border); font-size: 12px; color: inherit; text-decoration: none; }
 .prtile-last:hover .t { text-decoration: underline; color: var(--primary); }
 .prtile-last .d { flex: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -833,6 +840,7 @@ label.ptk-photo { margin: 0; }
 .pi-top { display: flex; gap: 6px; align-items: center; }
 .pi-top .input { flex: 1; font-weight: 600; }
 .pi-red b { color: #e00000; font-size: 15px; font-family: Georgia, serif; }
+.pi-black b { color: #000; font-size: 15px; font-family: Georgia, serif; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
 .pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; }
 .pi-subof { flex: 1; min-width: 0; color: var(--muted); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -843,6 +851,11 @@ label.ptk-photo { margin: 0; }
 .pi-f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .pi-f textarea { min-height: 54px; resize: vertical; }
 .pi-row.asking { border-color: #93c5fd; }
+.pi-ins { position: relative; height: 18px; margin: 2px 0 -6px; display: flex; align-items: center; justify-content: center; }
+.pi-ins::before { content: ''; position: absolute; inset-inline: 0; top: 50%; border-top: 1px dashed var(--border); opacity: 0; transition: opacity .15s; }
+.pi-ins-b { position: relative; border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; font: inherit; font-size: 12px; line-height: 1; padding: 3px 10px; cursor: pointer; opacity: .75; transition: opacity .15s, color .15s, border-color .15s; }
+.pi-ins:hover::before, .pi-ins:focus-within::before { opacity: 1; }
+.pi-ins:hover .pi-ins-b, .pi-ins-b:focus-visible { opacity: 1; color: var(--primary); border-color: var(--primary); }
 .pf-mail { border-top: 1px dashed var(--border); padding-top: 10px; }
 .pf-mail-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .pf-mail-row .input { flex: 1 1 260px; }
@@ -1840,7 +1853,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const PSHARE = !CLOUD && GOOGLE;
   const PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
   const PS_META = { updatedAt: 1, updatedBy: 1 };
-  const ps = { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
+  const ps = { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
   const psKey = () => STORE_KEY + '-pshare';
   // A protocol's content as one string (keys sorted, without updatedAt / updatedBy), to see what changed.
   function psSig(o) {
@@ -1851,7 +1864,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return st(c);
   }
   function psStore() {
-    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at, synced: ps.synced })); } catch (e) { /* ignore */ }
   }
   // The state of the last sync, kept in this browser. On the first run, the protocols already here count as seen:
   // they have no updatedAt, so a copy in the shared file always wins over them, and the ones missing there are added.
@@ -1861,7 +1874,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     try { s = JSON.parse(localStorage.getItem(psKey()) || 'null'); } catch (e) { /* ignore */ }
     if (s && s.snap) {
       ps.snap = new Map(Object.entries(s.snap)); ps.del = s.del || {}; ps.up = new Set(s.up || []);
-      ps.fileId = s.fileId || ''; ps.mod = s.mod || ''; ps.ahead = !!s.ahead; ps.at = s.at || 0;
+      ps.fileId = s.fileId || ''; ps.mod = s.mod || ''; ps.ahead = !!s.ahead; ps.at = s.at || 0; ps.synced = !!s.synced;
     } else {
       ps.snap = new Map(db.protocols.map((p) => [p.id, psSig(p)])); ps.ahead = db.protocols.length > 0;
     }
@@ -1921,8 +1934,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ids.forEach((id) => {
         const r = R[id], l = L.get(id);
         const rt = (r && r.updatedAt) || '', lt = (l && l.updatedAt) || '';
-        const win = r && l ? (lt > rt ? l : r) : (r || l);
-        const wt = win === l ? lt : rt;
+        // Neither copy was changed since sharing began (no updatedAt) but they differ: on this browser's first sync,
+        // its own copy wins, since before sharing a protocol could only be edited in the browser that wrote it
+        // (the other copy is the one imported from drive-projects.json, as it was).
+        const firstTie = !ps.synced && r && l && !lt && !rt && psSig(r) !== psSig(l);
+        if (firstTie) { l.updatedAt = new Date().toISOString(); l.updatedBy = l.updatedBy || psWho(); localChanged = true; }
+        const win = r && l ? (firstTie || (l.updatedAt || '') > rt ? l : r) : (r || l);
+        const wt = win === l ? (l.updatedAt || '') : rt;
         if (D[id] && D[id] >= wt) { if (l) { removed.add(id); localChanged = true; } if (r) push = true; return; }
         out[id] = win;
         if (win === l) { if (!r || rt !== lt || psSig(r) !== psSig(l)) push = true; return; }
@@ -1946,7 +1964,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         await psPhotosUp(Object.values(out));
       }
       ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
-      ps.ahead = false; ps.at = Date.now(); ps.err = ''; ps.denied = false;
+      ps.ahead = false; ps.synced = true; ps.at = Date.now(); ps.err = ''; ps.denied = false;
     } catch (e) {
       ps.err = e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
       ps.denied = !!(e && e.status === 403);
@@ -1994,6 +2012,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     ps.up.add(id);
     return new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = () => res(''); r.readAsDataURL(blob); });
   }
+  // Another user's form open on this protocol right now (sent in the last 2 minutes): { by, at, data }.
+  const liveOf = (pr) => (pr && pr.live && pr.live.by && pr.live.data && pr.live.by !== psWho() && Date.now() - (pr.live.at || 0) < 120000 ? pr.live : null);
   function psStatusHtml() {
     if (!PSHARE) return '';
     if (!G.silent()) return ' · 👥 <span class="overdue">כדי לראות את הפרוטוקולים שמשתמשים אחרים כתבו וערכו, ולשתף את שלך, חברו את חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>';
@@ -2002,8 +2022,19 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function psStart() {
     if (!PSHARE) return;
+    // Live typing left behind by this user (no form is open yet at startup) is taken away, so it is not shown in
+    // place of the saved document. Such leftovers came from a form that kept listening after it was closed.
+    let stale = false;
+    db.protocols.forEach((p) => { if (p.live && (!p.live.by || p.live.by === psWho())) { delete p.live; stale = true; } });
+    if (stale) save();
     psSync();
-    setInterval(() => { if (document.visibilityState === 'visible') psSync(); }, 20000);
+    // Every 15 seconds, and every 4 seconds while another user is typing in a protocol (to follow it as it is written).
+    let last = Date.now();
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const live = db.protocols.some((p) => liveOf(p));
+      if (Date.now() - last >= (live ? 4000 : 15000)) { last = Date.now(); psSync(); }
+    }, 2000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); });
     window.addEventListener('online', () => psSync());
     G.onChange(() => { if (G.silent()) psSync(); });
@@ -2560,7 +2591,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     location.hash = 'folder/' + encodeURIComponent(m[1]);
   }, true);
   document.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-mail]'); if (!a) return;
+    // Only a task's mail link (it carries the task's id). The report's "שליחה במייל" button (data-mail with no
+    // value) has its own handler: before, this caught its clicks too and the button did nothing.
+    const a = e.target.closest('[data-mail]'); if (!a || !a.dataset.mail) return;
     e.preventDefault(); e.stopPropagation();
     const t = byId(db.tasks, a.dataset.mail); if (t) openTaskMail(t);
   }, true);
@@ -6319,6 +6352,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (pr.template === 'supervision') return t.label + (pr.reportNo ? ' - ' + pr.reportNo : '');
     return t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') + (pr.title ? ' - ' + pr.title : '');
   };
+  // "הנדון" at the top of the document: typed by hand (pr.subject), else made from the project, the name and the number.
+  function protoAutoSubject(pr) {
+    const proj = byId(db.projects, pr.projectId);
+    return [proj && proj.name, pr.template === 'supervision' ? (pr.title ? pr.title + ' - ' : '') + 'דוח פיקוח' + (pr.reportNo ? ' - ' + pr.reportNo : '')
+      : pr.template === 'meeting' && protoNo(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום מס\' ' + protoNo(pr) : pr.title].filter(Boolean).join('\n');
+  }
   const protoFileName = (pr, ext) => {
     const t = protoTpl(pr);
     const parts = t ? [protoProjName(pr), t.short + (protoNo(pr) ? ' ' + protoNo(pr) : ''), pr.template === 'supervision' ? '' : pr.title]
@@ -6519,15 +6558,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (protoLines(pr.actions).length) blocks.push({ kind: 'section', title: 'משימות להמשך', list: protoLines(pr.actions) });
       return { tpl: 'legacy', heading: protoHeading(pr), blocks };
     }
+    const subject = (pr.subject || '').trim() || protoAutoSubject(pr);
     const date = fmtDate(pr.date).replace(/\/\d{2}(\d{2})$/, '/$1'); // 15/11/26, as on the documents sent so far
     let meta;
     if (pr.template === 'tour') meta = [['שם הפרויקט', [proj && proj.name, pr.title].filter(Boolean).join(' - ')], ['תאריך', date], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
-    else if (pr.template === 'supervision') meta = [['תאריך', date], ['סטטוס פרויקט', pr.status], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
-    else meta = [['תאריך', date], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
-    // The header table, as on the documents sent so far: the date row grey.
+    else if (pr.template === 'supervision') meta = [['תאריך', date], ['הנדון', subject], ['סטטוס פרויקט', pr.status], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
+    else meta = [['תאריך', date], ['הנדון', subject], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
+    // The header table, as on the documents sent so far: the date row grey, the subject row light blue.
     blocks.push({ kind: 'kv', head: true, rows: meta.filter((m) => m[1]).map((m) => [m[0],
-      cellOf(m[1], m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
-      m[0] === 'תאריך' ? 'date' : '']) });
+      cellOf(m[1], m[0] === 'הנדון' || m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
+      m[0] === 'תאריך' ? 'date' : m[0] === 'הנדון' ? 'subj' : '']) });
     const items = (pr.items || []).filter((i) => t.cols.some((c) => (i[c[0]] || '').trim()) || photoIds(i.photos).length);
     if (pr.template === 'tour') {
       if (items.length) blocks.push({ kind: 'table', title: 'סיכום החלטות, הבהרות והנחיות', cols: [['מס"ד', 800, 'num'], ['תיאור', 7500, 'details']],
@@ -6674,17 +6714,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // One protocol as an expandable card, with its actions. Used on the protocols page and on a project page.
   const protoTaskRows = (pr) => protoTpl(pr) ? (pr.items || []).filter((i) => (i.owner || '').trim() && (i.details || i.instructions || '').trim()) : [];
-  function protoCardHtml(pr, opts) {
+  function protoCardHtml(pr0, opts) {
     const o = opts || {};
+    const lv = liveOf(pr0);
+    const pr = lv ? Object.assign({}, pr0, lv.data, { id: pr0.id, live: pr0.live }) : pr0;
     const p = byId(db.projects, pr.projectId);
     const t = protoTpl(pr);
     const d = new Date((pr.date || todayStr()) + 'T00:00:00');
     const canTasks = t ? protoTaskRows(pr).length : protoLines(pr.actions).length;
     const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
-    return `<div class="card proto ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
+    return `<div class="card proto ${lv || (pr.draft && !protoSent(pr)) ? 'st-edit' : 'st-done'} ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
-        <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
+        <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}</div></div>
         <span class="chev">◀</span>
       </div>
@@ -6863,7 +6905,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const d = new Date((it.date || todayStr()) + 'T00:00:00');
     const main = it.files[0];
     const sub = [p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
-    return `<div class="card dproto">
+    return `<div class="card dproto st-done">
       <a class="proto-head" href="${esc(dpUrl(main))}" target="_blank" rel="noopener" title="פתיחת המסמך ב-Google Drive">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
@@ -6876,6 +6918,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
   const PROTO_KINDS = { meeting: 'סיכומי פגישות', report: 'דוחות ביצוע ופיקוח' };
   
+  // A Drive document's date in the protocols list: the date in its name, else when it was last changed
+  // (a running document like "דוחות וסיכומי ביצוע" is created once and updated for months).
+  const dpListDate = (it) => (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(it.title || '') ? it.date || '' : [it.date || '', it.modified || ''].sort().pop());
+  const protoEditing = (e) => !!(e.site && (liveOf(e.site) || (e.site.draft && !protoSent(e.site))));
   function renderProtocols(el) {
     syncDriveProtos(false);
     const kind = ui.protoKind === 'report' ? 'report' : 'meeting';
@@ -6883,7 +6929,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const src = ui.protoTpl; // '' all, 'drive', a template key, '_other' (site protocols from before the templates)
     const matchProject = (pid, p) => !ui.protoProject || (ui.protoProject === '_none' ? !p : (p && p.id === ui.protoProject));
     const site = db.protocols.filter((pr) => protoKind(pr) === kind).map((pr) => ({ site: pr, p: byId(db.projects, pr.projectId), date: pr.date || '', text: protoSearchText(pr) }));
-    const drive = dprot.items.filter((it) => it.kind === kind).map((it) => { const p = dpProject(it); return { drive: it, p, date: it.date || '', text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
+    const drive = dprot.items.filter((it) => it.kind === kind).map((it) => { const p = dpProject(it); return { drive: it, p, date: dpListDate(it), text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
     const all = site.concat(drive);
     const list = all.filter((e) => (!q || e.text.includes(q)) && matchProject('', e.p)
       && (!src || (src === 'drive' ? e.drive : src === '_other' ? e.site && !protoTpl(e.site) : e.site && e.site.template === src)))
@@ -6924,11 +6970,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             ? `<a class="prtile-last" href="${esc(dpUrl(e.drive.files[0]))}" target="_blank" rel="noopener" title="${esc(title)} · פתיחה ב-Google Drive">${inner}</a>`
             : `<a class="prtile-last" href="#" data-tileproto="${esc(e.site.id)}" title="${esc(title)}">${inner}</a>`;
         };
-        const tile = (g) => `<div class="card prtile" data-tile="${esc(g.k)}" title="כל ה${noun} של ${esc(g.label)}">
+        const tile = (g) => { const ed = g.items.filter(protoEditing).length; return `<div class="card prtile ${ed ? 'st-edit' : 'st-done'}" data-tile="${esc(g.k)}" title="כל ה${noun} של ${esc(g.label)}">
           <div class="prtile-head"><b>${esc(g.label)}</b><span class="n">${g.items.length}</span></div>
           ${g.client && mode !== 'client' ? `<div class="prtile-client">${esc(g.client)}</div>` : ''}
+          ${ed ? `<div class="prtile-st">✏️ ${ed > 1 ? ed + ' בעריכה' : 'בעריכה'}</div>` : ''}
           ${latest(g.items[0])}
-        </div>`;
+        </div>`; };
         let sections;
         if (mode === 'date') {
           const sm = new Map();
@@ -6962,6 +7009,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <select class="input" id="pt"><option value="">כל המקורות</option><option value="drive" ${src === 'drive' ? 'selected' : ''}>מה-Drive (${drive.length})</option>${tpls.map((k) => `<option value="${k}" ${src === k ? 'selected' : ''}>${esc(PROTO_TPL[k].label)} שנכתב באתר (${site.filter((e) => e.site.template === k).length})</option>`).join('')}${kind === 'meeting' ? `<option value="_other" ${src === '_other' ? 'selected' : ''}>סיכומים קודמים באתר</option>` : ''}</select>
       </div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
+      <div class="proto-legend"><span><i style="background:#f0a020"></i>בעריכה</span><span><i style="background:var(--green)"></i>הושלם</span></div>
       <div id="protoList">${body || `<div class="card empty">${q || ui.protoProject || src ? 'לא נמצאו מסמכים' : 'אין עדיין ' + PROTO_KINDS[kind] + '.'}</div>`}</div>`;
     $$('[data-kind]', el).forEach((b) => b.addEventListener('click', () => { ui.protoKind = b.dataset.kind; ui.protoTpl = ''; ui.protoOpenGroup = ''; renderProtocols(el); }));
     $$('.toolbar .seg button', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.g; ui.protoOpenGroup = ''; renderProtocols(el); }));
@@ -7427,6 +7475,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <span class="hint">בוחרים קובץ Google Docs מתיקיית הפרויקט כתבנית: הנושאים והטקסטים שבו מוצעים להעתקה. קובץ מועדף נטען לבד בכל דוח חדש בפרויקט.</span></div>` : ''}
       <div class="field" ${vis('supervision meeting')}><label data-lbl-no>${p.template === 'meeting' ? 'מספר סיכום' : 'מספר דוח'}</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="01"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : ''}</span></div>
       <div class="field"><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : p.template === 'supervision' ? 'נושא / שם הביקור (לא חובה)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : p.template === 'supervision' ? 'למשל: ביקור שלד קומה 3' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
+      <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
+        <span class="hint">ריק = נבנה אוטומטית משם הפרויקט, השם והמספר. אפשר לכתוב כאן כל נושא, ולשנות אותו בכל עת.</span></div>
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
       <div class="field"><label>מיקום</label><input class="input" name="location" value="${esc(p.location)}" placeholder="משרד / זום / שטח הפרויקט"></div>
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
@@ -7438,7 +7488,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div id="protoAskBar"></div>
         <div id="protoItems"></div>
         <button type="button" class="btn sm" data-additem style="margin-top:8px">+ נושא</button>
-        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} לטקסט באדום: מסמנים אותו ולוחצים על <b style="color:#e00000">A</b> (בטופס הוא מופיע בין {{ }}, ובמסמך באדום).</span></div>
+        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} לטקסט באדום: מסמנים אותו ולוחצים על <b style="color:#e00000">A</b>, ולהחזרה לשחור על <b>A</b> השחור (בטופס הוא מופיע בין {{ }}, ובמסמך באדום).</span></div>
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
@@ -7590,6 +7640,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
       else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
       if (auto) rec.editing = { by: (me && me.name) || (localSession && localSession.name) || '', at: Date.now() }; else delete rec.editing;
+      delete rec.live;
       if (photoPending.size) photoKeep(protoPhotoIds(rec).concat(protoPhotoIds({ items: rec.draftRows }), protoPhotoIds(rec.prevSnap)));
       save();
       protoGdocSync(rec, !auto);
@@ -7744,6 +7795,26 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     body.addEventListener('input', markDirty);
     body.addEventListener('change', markDirty);
     modalBeforeClose = () => !dirty || confirm('יש שינויים שלא נשמרו. לסגור בלי לשמור?');
+    // What is being typed reaches the other users while it is typed (rec.live), before "שמירה": they see the
+    // document as it is now, marked "<name> מקליד עכשיו". It is not saved: closing without saving takes it away.
+    if (proto && liveOf(proto)) toast(liveOf(proto).by + ' עורך את המסמך הזה עכשיו. השינויים שלו יופיעו אצלך אחרי שישמור');
+    let liveT = null;
+    const liveGen = modalGen;
+    const liveRec = () => (rec && db.protocols.includes(rec) ? rec : rec ? byId(db.protocols, rec.id) : null);
+    const sendLive = () => {
+      liveT = null;
+      const r = liveRec(); if (!PSHARE || !r || !dirty || liveGen !== modalGen || !$('#modalBg').classList.contains('show')) return;
+      const data = {}; new FormData($('#modalForm')).forEach((v, k) => { if (typeof v === 'string') data[k] = v; });
+      const base = Object.assign({}, p); delete base.live; delete base.editing;
+      const view = protoFormFinish(Object.assign(base, data));
+      ['gdocPick', 'gdocPaste', 'tplFrom', 'tplDoc', 'prevSnap', 'draftRows', 'askDone'].forEach((k) => { delete view[k]; });
+      r.live = { by: psWho(), at: Date.now(), data: view };
+      save(); psSchedule(600);
+    };
+    const queueLive = () => { if (PSHARE && rec && liveGen === modalGen) { clearTimeout(liveT); liveT = setTimeout(sendLive, 1200); } };
+    body.addEventListener('input', queueLive);
+    body.addEventListener('change', queueLive);
+    modalOnClose = () => { clearTimeout(liveT); const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); } };
     // Deleting the whole report / summary, always there while editing (also a new one that was just started).
     const delKind = () => ({ supervision: 'הדוח', meeting: 'הסיכום' }[curTpl] || 'הפרוטוקול');
     const delBtn = $('#modalDelete');
@@ -7816,6 +7887,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const drawPreview = () => {
       if (pvFrame.style.display === 'none') return;
       const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
+      const sj = $('[data-subject]', body); if (sj) sj.placeholder = protoAutoSubject(Object.assign({}, p, data));
       const keep = pvFrame.contentWindow ? pvFrame.contentWindow.scrollY : 0;
       pvFrame.onload = () => { try { pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {} };
       pvFrame.srcdoc = protoPrintHtml(protoFormFinish(Object.assign({}, p, data)), true);
@@ -7830,6 +7902,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // On a phone the preview starts folded, so the form itself is on the screen; "הצגה" opens it.
     if (window.matchMedia && matchMedia('(max-width: 700px)').matches) { pvFrame.style.display = 'none'; pvBtn.textContent = 'הצגה'; }
     drawPreview();
+    const sjEdit = $('[data-subjedit]', body);
+    if (sjEdit) sjEdit.addEventListener('click', (e) => {
+      e.preventDefault(); const sj = $('[data-subject]', body);
+      const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
+      if (!sj.value.trim()) sj.value = protoAutoSubject(Object.assign({}, p, data));
+      sj.focus(); sj.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     body.addEventListener('input', schedulePreview);
     body.addEventListener('change', schedulePreview);
     body.addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('[data-preview]')) schedulePreview(); });
@@ -7961,6 +8040,39 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     f.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
+  // The black button: the marked text is made black (its {{ }} taken off), also when it is only part of a red
+  // text, which is then split around it. The red that is left is kept line by line, as redToggle writes it.
+  function blackSet(f) {
+    const v = f.value; const a = f.selectionStart, b = f.selectionEnd;
+    if (a == null || a === b) return false;
+    const chars = []; const pos = []; let red = false;
+    for (let i = 0; i <= v.length; ) {
+      pos[i] = chars.length;
+      if (i === v.length) break;
+      if (!red && v.startsWith('{{', i)) { red = true; pos[i + 1] = chars.length; i += 2; continue; }
+      if (red && v.startsWith('}}', i)) { red = false; pos[i + 1] = chars.length; i += 2; continue; }
+      chars.push({ c: v[i], red }); i++;
+    }
+    const pa = pos[a], pb = pos[b];
+    if (!chars.slice(pa, pb).some((x) => x.red)) return false;
+    for (let i = pa; i < pb; i++) chars[i].red = false;
+    let out = ''; let on = false; let na = 0, nb = 0;
+    chars.forEach((x, i) => {
+      const r = x.red && x.c !== '\n';
+      if (on && !r) { out += '}}'; on = false; }
+      if (i === pa) na = out.length;
+      if (i === pb) nb = out.length;
+      if (!on && r) { out += '{{'; on = true; }
+      out += x.c;
+    });
+    if (on) out += '}}';
+    if (pb >= chars.length) nb = out.length;
+    if (pa >= chars.length) na = out.length;
+    f.value = out;
+    f.focus(); f.setSelectionRange(na, nb);
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
   // Picks photos from the project's latest photos in Drive ("תיעוד", the project's gallery), shown in host;
   // onIds gets the chosen ones as report photos. A second click closes it. where: "לסעיף" / "לסטטוס הכללי".
   async function protoDocPick(host, where, onIds) {
@@ -8014,12 +8126,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const isSub = (n) => n > 0 && items[n].split;
     let num = 0;
     const nums = items.map((it, n) => (isSub(n) ? num : ++num));
-    box.innerHTML = items.map((it, n) => `<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}">
+    // Between two topics: "+ סעיף חדש" inserts a new topic right there, not only at the end.
+    const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}">+ סעיף חדש</button></div>` : '');
+    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}">
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
-        <button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></div>
+        <button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></div>
       <div class="pi-fields pi-${tpl}">${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
@@ -8072,6 +8186,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       });
+      // Black: the marked text back to black, in the same field as the red button.
+      const blackBtn = $('[data-black]', row);
+      blackBtn.addEventListener('mousedown', (e) => e.preventDefault());
+      blackBtn.addEventListener('click', () => {
+        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        if (!f || !blackSet(f)) toast('סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
+      });
       $('[data-up]', row).addEventListener('click', () => move(-1));
       $('[data-down]', row).addEventListener('click', () => move(1));
       // Deletes the whole topic (text, photos). A topic offered from the previous report does not come back.
@@ -8123,6 +8244,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         $('.pi-ask [data-skip]', row).addEventListener('click', () => protoAskAnswer([[n, keys[n], ask]], false));
       }
     });
+    $$('[data-ins]', box).forEach((b) => b.addEventListener('click', () => {
+      const at = Number(b.dataset.ins);
+      const cur = readProtoItems();
+      cur.splice(at, 0, {});
+      drawProtoItems(tpl, cur);
+      const nr = $$('.pi-row', box)[at]; const f = nr && $('[data-k="topic"]', nr);
+      if (f) { f.focus(); nr.scrollIntoView({ block: 'nearest' }); }
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
   }
   function readProtoItems() {
     return $$('#protoItems .pi-row').map((row) => {
@@ -8692,24 +8822,36 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const again = gdocBusy[id] === 'again'; delete gdocBusy[id];
     if (again) protoGdocPush(id);
   }
-  // ---------- A report by mail, in the project's usual thread ----------
-  // The thread: the one the last report / summary of the project went in (kept on the project), else the newest
-  // mail the user sent about the project (by its name, then by the report's recipients).
-  async function protoFindThread(pr, pj) {
-    const kind = protoKind(pr);
-    const known = pj && pj.mailThreads && (pj.mailThreads[kind] || pj.mailThreads.any);
-    if (known) return known;
-    const word = kind === 'report' ? 'דוח' : 'סיכום';
+  // ---------- A report by mail, in the project's fixed thread ----------
+  // Each project has one fixed mail thread for its reports (kept on the project as a link to the Gmail thread).
+  // The first time a report of the project is sent, the user picks it: a new thread, or an existing one from
+  // the mails the user sent about the project. Every later report goes as a reply in it.
+  const protoKnownThread = (pr, pj) => (pj && pj.mailThreads && (pj.mailThreads[protoKind(pr)] || pj.mailThreads.any)) || '';
+  // Threads the user sent about the project (by its name, then by the report's recipients), newest first.
+  async function protoThreadCandidates(pr, pj, extra) {
+    const word = protoKind(pr) === 'report' ? 'דוח' : 'סיכום';
     const name = ((pj && pj.name) || '').replace(/["()]/g, ' ').trim();
     const first = cleanEmails(pr.emailTo).split(',')[0];
     const qs = [];
-    if (name) qs.push(`subject:"${name}" ${word}`, `subject:"${name}"`, `"${name}" ${word}`);
-    if (first) qs.push(`to:${first} ${word}`);
-    for (const q of qs) { try { const id = await G.gmail.findSent(q); if (id) return id; } catch (e) {} }
-    return '';
+    if (extra) qs.push(extra);
+    else {
+      if (name) qs.push(`subject:"${name}" ${word}`, `subject:"${name}"`, `"${name}" ${word}`);
+      if (first) qs.push(`to:${first} ${word}`);
+    }
+    const out = [];
+    for (const q of qs) {
+      if (out.length >= 6) break;
+      try {
+        const r = await G.gmail.threads({ q: 'in:sent ' + q, n: 6 });
+        r.threads.forEach((t) => { if (out.length < 8 && !out.some((x) => x.id === t.id)) out.push(t); });
+      } catch (e) {}
+    }
+    return out;
   }
-  // The usual text, as in the last mail of the thread, with this report's date and number; a standard text otherwise.
-  function protoMailBody(pr, prevText) {
+  // The text of the mail. In the project's thread: the usual text, as in the last mail the user sent there, with
+  // this report's date and number (else a standard "an update" text). In a new thread: a standard text that
+  // opens the project's thread.
+  function protoMailBody(pr, prevText, inThread) {
     const [y, mo, d] = (pr.date || todayStr()).split('-');
     const no = protoNo(pr);
     let t = String(prevText || '').replace(/\r/g, '');
@@ -8724,7 +8866,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     const pj = byId(db.projects, pr.projectId);
     const what = pr.template === 'supervision' ? 'דוח פיקוח' + (no ? ' מס\' ' + no : '') : pr.template === 'meeting' ? 'סיכום פגישה' + (no ? ' מס\' ' + no : '') + (pr.title ? ' - ' + pr.title : '') : 'פרוטוקול ' + (pr.title || '');
-    return `שלום רב,\n\nמצורף ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.\n\nבברכה,\n${(me && me.name) || ''}\nפמי הנדסה בע"מ`;
+    const sign = `\n\nבברכה,\n${(me && me.name) || ''}\nפמי הנדסה בע"מ`;
+    if (inThread) return `שלום רב,\n\nבהמשך לשרשור זה, מצורף עדכון: ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.` + sign;
+    return `שלום רב,\n\nמצורף ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.\nהדוחות הבאים של הפרויקט יישלחו בהמשך לשרשור זה.` + sign;
   }
   // The attachment is always a PDF: from the report's Google Doc, else made through a temporary Google Doc
   // (the Word file on the letterhead, converted by Drive and deleted right after).
@@ -8752,25 +8896,47 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // Not connected (or the connection lapsed): connect from a click, then go on.
     if (!G.silent()) { mailProblem('כדי לשלוח את המסמך בשרשור של הפרויקט עם PDF צריך לחבר את חשבון ה-Google.', () => openProtoMail(pr)); return; }
     toast('מחפש את שרשור המייל של הפרויקט...');
+    const known = protoKnownThread(pr, pj);
     let th = null;
-    try { const id = await protoFindThread(pr, pj); if (id) th = await G.gmail.thread(id); } catch (e) { th = null; }
-    // Reply to all on the previous report: its recipients (and its sender, when it was not me); without a thread,
-    // the report's recipients.
+    if (known) { try { th = await G.gmail.thread(known); } catch (e) { th = null; } }
+    // fixed: the project already has its thread. Otherwise (the first time, or the thread was deleted) the user
+    // picks it here, and it is kept on the project once the mail is ready.
+    let fixed = !!th;
+    let changing = false;
+    let cands = [];
+    if (!fixed) {
+      cands = await protoThreadCandidates(pr, pj);
+      if (cands[0]) { try { th = await G.gmail.thread(cands[0].id); } catch (e) { th = null; } }
+    }
     const mine = ((me && me.email) || G.status().email || '').toLowerCase();
     const uniq = (s, drop) => Array.from(new Set(cleanEmails(s).split(',').filter((x) => x && x.toLowerCase() !== mine && !(drop || []).includes(x.toLowerCase())))).join(',');
-    const to = th ? uniq([th.mine ? '' : th.from, th.to].join(',')) || uniq(pr.emailTo) : uniq(pr.emailTo) || uniq(settings().emailTo);
-    const cc = uniq([th ? th.cc : '', settings().emailCc].filter(Boolean).join(','), to.toLowerCase().split(','));
-    const subject = th && th.subject ? (/^(re|השב|תשובה)\s*:/i.test(th.subject) ? th.subject : 'Re: ' + th.subject)
-      : [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - ');
+    // Reply to all on the previous report: its recipients (and its sender, when it was not me); without a thread,
+    // the report's recipients.
+    const fieldsFor = (t) => {
+      const to = t ? uniq([t.mine ? '' : t.from, t.to].join(',')) || uniq(pr.emailTo) : uniq(pr.emailTo) || uniq(settings().emailTo);
+      const cc = uniq([t ? t.cc : '', settings().emailCc].filter(Boolean).join(','), to.toLowerCase().split(','));
+      const subject = t && t.subject ? (/^(re|השב|תשובה)\s*:/i.test(t.subject) ? t.subject : 'Re: ' + t.subject)
+        : [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - ');
+      return { to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, body: protoMailBody(pr, t && t.text, !!t) };
+    };
+    const thDate = (d) => (d ? new Date(d).toLocaleDateString('he-IL') : '');
+    const thLink = (t) => `<a href="${esc(G.gmail.link({ threadId: t.id }))}" target="_blank" rel="noopener">פתיחת השרשור</a>`;
+    const pickerHtml = () => `📧 ${changing ? "בחרו את <b>שרשור הדוחות הקבוע של הפרויקט</b>" : "<b>שרשור הדוחות הקבוע של הפרויקט</b> עוד לא הוגדר. בחרו אותו עכשיו"}: הקישור יישמר בפרויקט, וכל הדוחות הבאים יישלחו כתשובה בשרשור הזה.
+      <div class="pf-mail-row" style="margin-top:6px"><select class="input" data-thpick>
+        <option value="">🆕 שרשור חדש (מייל חדש שפותח את שרשור הפרויקט)</option>
+        ${cands.map((t) => `<option value="${esc(t.id)}"${th && th.id === t.id ? ' selected' : ''}>${esc(t.subject || '(ללא נושא)')}${t.date ? ' · ' + esc(thDate(t.date)) : ''} · ${t.count} הודעות</option>`).join('')}
+      </select></div>
+      <div class="pf-mail-row" style="margin-top:6px"><input class="input" data-thq placeholder="חיפוש שרשור אחר לפי נושא או נמען"><button type="button" class="btn" data-thsearch>חיפוש</button></div>
+      <div data-thinfo style="margin-top:4px"></div>`;
+    const fixedHtml = () => `📧 תשובה לכולם בשרשור הדוחות הקבוע של הפרויקט: <b>${esc(th.subject || '')}</b>${th.date ? ' מ-' + esc(thDate(th.date)) : ''} (${th.count} הודעות). ${thLink(th)} · <a href="#" data-thchange>החלפת השרשור</a>`;
+    const f0 = fieldsFor(th);
     openModal('שליחה במייל', `
-      <div class="field full hint" style="background:var(--primary-soft);padding:8px 10px;border-radius:8px">${th
-        ? `📧 תשובה לכולם על המסמך הקודם בשרשור של הפרויקט: <b>${esc(th.subject || '')}</b>${th.date ? ' מ-' + esc(new Date(th.date).toLocaleDateString('he-IL')) : ''} (${th.count} הודעות). <a href="${esc(G.gmail.link({ threadId: th.id }))}" target="_blank" rel="noopener">פתיחת השרשור</a>`
-        : '📧 לא נמצא שרשור קודם לפרויקט: ייפתח מייל חדש, והמסמכים הבאים יישלחו כתשובה עליו.'}
-        ${G.status().gmailCompose === false ? '<br>כדי להכין את התשובה בתוך Gmail צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a>' : ''}</div>
-      <div class="field full"><label>אל</label><input class="input" name="to" dir="ltr" value="${esc(to.split(',').join(', '))}" required></div>
-      <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(cc.split(',').filter(Boolean).join(', '))}"></div>
-      <div class="field full"><label>נושא</label><input class="input" name="subject" value="${esc(subject)}"></div>
-      <div class="field full"><label>תוכן ${th && th.text ? '(הטקסט הקבוע מהמייל הקודם, עם התאריך והמספר של המסמך הזה)' : ''}</label><textarea class="input" name="body" rows="9">${esc(protoMailBody(pr, th && th.text))}</textarea></div>
+      <div class="field full hint" style="background:var(--primary-soft);padding:8px 10px;border-radius:8px"><div data-thbox>${fixed ? fixedHtml() : pickerHtml()}</div>
+        ${G.status().gmailCompose === false ? '<div>כדי להכין את התשובה בתוך Gmail צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a></div>' : ''}</div>
+      <div class="field full"><label>אל</label><input class="input" name="to" dir="ltr" value="${esc(f0.to)}" required></div>
+      <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(f0.cc)}"></div>
+      <div class="field full"><label>נושא</label><input class="input" name="subject" value="${esc(f0.subject)}"></div>
+      <div class="field full"><label data-bodylbl></label><textarea class="input" name="body" rows="9">${esc(f0.body)}</textarea></div>
       <div class="field full hint">📎 יצורף: ${esc(protoFileName(pr, 'pdf'))}</div>
       <div class="field full"><button type="button" class="btn" data-direct>📤 שליחה ישירה מכאן, בלי לעבור ל-Gmail</button></div>`,
     async (data) => {
@@ -8780,7 +8946,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const inGmail = !direct;
       const w = inGmail ? window.open('', '_blank') : null;
       try {
-        toast(inGmail ? 'מכין את התשובה בשרשור ב-Gmail...' : 'שולח...');
+        toast(inGmail ? (th ? 'מכין את התשובה בשרשור ב-Gmail...' : 'מכין את המייל ב-Gmail...') : 'שולח...');
         const att = await protoMailAttachment(pr);
         const mail = { to: toList, cc: cleanEmails(data.cc), subject: data.subject, text: data.body, attachment: att,
           threadId: th && th.id, inReplyTo: th && th.messageId, references: th && th.references };
@@ -8797,25 +8963,73 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           const url = tid ? G.gmail.link({ threadId: tid }) : 'https://mail.google.com/mail/u/#drafts';
           if (w) w.location.href = url; else location.href = url;
         }
-        if (pj && tid) { pj.mailThreads = Object.assign({}, pj.mailThreads, { [protoKind(pr)]: tid, any: (pj.mailThreads && pj.mailThreads.any) || tid }); }
+        // The project's fixed thread: set the first time (or when the user changed it), kept after that.
+        const first = !!(pj && tid && !fixed);
+        if (pj && tid) {
+          const mt = Object.assign({}, pj.mailThreads);
+          if (first) { mt[protoKind(pr)] = tid; if (!mt.any || mt.any === known) mt.any = tid; }
+          else if (!mt[protoKind(pr)]) mt[protoKind(pr)] = tid;
+          pj.mailThreads = mt;
+        }
         // The PDF that went out joins the project's list of reports sent (ניהול ובקרה / דוחות PDF).
         if (pj && pj.driveFolder && att && att.blob) G.drive.pdfUpload(pj.driveFolder, att.name, att.blob).then((f) => recordProjPdf(pj, f, pr.gdocId || '')).catch(() => {});
         const cur = byId(db.protocols, pr.id) || pr;
         cur.emailTo = toList.split(',').join(', ');
         protoMarkSent(cur); save(); render();
-        toast(fellBack ? 'המייל נשלח בשרשור של הפרויקט (אין עדיין הרשאה להכין טיוטה ב-Gmail)' : inGmail ? 'התשובה מוכנה בשרשור ב-Gmail, עם ה-PDF. בדקו ושלחו משם' : th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח');
+        const kept = first ? '. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט' : '';
+        toast((fellBack ? 'המייל נשלח בשרשור של הפרויקט (אין עדיין הרשאה להכין טיוטה ב-Gmail)' : inGmail ? (th ? 'התשובה מוכנה בשרשור ב-Gmail, עם ה-PDF. בדקו ושלחו משם' : 'המייל מוכן ב-Gmail, עם ה-PDF. בדקו ושלחו משם') : th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח') + kept);
       } catch (e) {
         if (w) w.close();
         const reconnect = e && (e.status === 401 || e.code === 'reconnect');
-        mailProblem((inGmail ? 'הכנת התשובה ב-Gmail נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
+        mailProblem((inGmail ? 'הכנת המייל ב-Gmail נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
       }
     });
     let direct = false;
+    const body = $('#modalBody'), box = $('[data-thbox]', body), submit = $('#modalForm button[type=submit]');
+    // The text, recipients and subject follow the chosen thread (a reply in it, or a new mail that opens it).
+    const refresh = () => {
+      const f = fieldsFor(th);
+      ['to', 'cc', 'subject', 'body'].forEach((k) => { $(`[name="${k}"]`, body).value = f[k]; });
+      $('[data-bodylbl]', body).textContent = th && th.text ? 'תוכן (הטקסט הקבוע מהמייל הקודם בשרשור, עם התאריך והמספר של המסמך הזה)' : th ? 'תוכן (עדכון בשרשור הקיים)' : 'תוכן (מייל ראשון בשרשור הפרויקט)';
+      submit.textContent = th ? '✉️ פתיחה בשרשור ב-Gmail' : '✉️ פתיחה כמייל חדש ב-Gmail';
+      const info = $('[data-thinfo]', body);
+      if (info) info.innerHTML = th ? `נבחר: <b>${esc(th.subject || '')}</b> (${th.count} הודעות). ${thLink(th)}` : 'ייפתח מייל חדש, והוא יהיה שרשור הדוחות של הפרויקט.';
+    };
+    const choose = async (id) => {
+      if (!id) { th = null; refresh(); return; }
+      toast('טוען את השרשור...');
+      try { th = await G.gmail.thread(id); } catch (e) { th = null; toast('טעינת השרשור נכשלה: ' + gErr(e)); }
+      refresh();
+    };
+    const wirePicker = () => {
+      const sel = $('[data-thpick]', box), q = $('[data-thq]', box);
+      sel.addEventListener('change', () => choose(sel.value));
+      const search = async () => {
+        const s = q.value.trim(); if (!s) return;
+        toast('מחפש...');
+        const found = await protoThreadCandidates(pr, pj, s);
+        if (!found.length) { toast('לא נמצא שרשור ששלחת שמתאים לחיפוש'); return; }
+        found.forEach((t) => { if (!cands.some((x) => x.id === t.id)) cands.push(t); });
+        box.innerHTML = pickerHtml(); wirePicker();
+        $('[data-thpick]', box).value = found[0].id; choose(found[0].id);
+      };
+      $('[data-thsearch]', box).addEventListener('click', search);
+      q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+    };
+    if (fixed) {
+      $('[data-thchange]', box).addEventListener('click', async (e) => {
+        e.preventDefault();
+        fixed = false; changing = true;
+        if (!cands.length) cands = await protoThreadCandidates(pr, pj);
+        if (th && !cands.some((x) => x.id === th.id)) cands.unshift({ id: th.id, subject: th.subject, date: th.date, count: th.count });
+        box.innerHTML = pickerHtml(); wirePicker(); refresh();
+      });
+    } else wirePicker();
+    refresh();
     $('#modalForm').classList.add('wide');
-    $('[data-direct]', $('#modalBody')).addEventListener('click', () => {
+    $('[data-direct]', body).addEventListener('click', () => {
       direct = true; const f = $('#modalForm'); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
     });
-    $('#modalForm button[type=submit]').textContent = '✉️ פתיחה בשרשור ב-Gmail';
   }
   async function sendProtocolGmail(pr, to, cc, subject, text) {
     if (!to) { toast('אין נמענים. הגדירו נמענים בעמוד ההגדרות'); location.hash = 'settings'; return; }
@@ -11163,7 +11377,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function openModal(title, bodyHtml, onSubmit, onDelete, deleteNote) {
     $('#modalTitle').textContent = title;
     $('#modalForm').classList.remove('wide', 'with-pv');
-    $('#modalBody').innerHTML = bodyHtml;
+    // A fresh element for every form: listeners a previous form added to the body (typing, live sharing, preview)
+    // must not keep running in the next one. Before this, a report opened earlier kept receiving what was typed
+    // in the next form, and showed another project's document in its place.
+    const oldBody = $('#modalBody'), freshBody = oldBody.cloneNode(false);
+    oldBody.replaceWith(freshBody);
+    freshBody.innerHTML = bodyHtml;
     modalSubmit = onSubmit; modalDelete = onDelete; modalOnClose = null; modalBeforeClose = null; modalGen++;
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
@@ -11222,6 +11441,39 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+  // ---------- A new version of the site ----------
+  // A page left open keeps running the code it was loaded with, so a fix (like sharing the protocols) reached a
+  // user only after they reloaded. Every 5 minutes and whenever the page comes back to the screen, the site checks
+  // whether index.html changed on the server. If it did, the page reloads by itself while it is in the background,
+  // or right away when no form is open; otherwise a bar offers to reload.
+  function watchVersion() {
+    if (location.protocol === 'file:') return;
+    let base = null, fresh = false;
+    const busy = () => $('#modalBg').classList.contains('show') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const reload = () => { if (!busy()) location.reload(); };
+    function bar() {
+      if ($('#newVersionBar')) return;
+      const b = document.createElement('div'); b.id = 'newVersionBar';
+      b.style.cssText = 'position:fixed;bottom:16px;inset-inline-start:16px;z-index:9999;background:var(--blue,#2563eb);color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.2);display:flex;gap:10px;align-items:center;font-size:14px';
+      b.innerHTML = '<span>יש גרסה חדשה של האתר</span><button class="btn sm" type="button">רענון</button>';
+      b.querySelector('button').addEventListener('click', () => location.reload());
+      document.body.appendChild(b);
+    }
+    async function check() {
+      if (fresh) { if (document.visibilityState === 'hidden') reload(); return; }
+      let txt;
+      try { const r = await fetch('index.html', { cache: 'no-store' }); if (!r.ok) return; txt = await r.text(); } catch (e) { return; }
+      if (base === null) { base = txt; return; }
+      if (txt === base) return;
+      fresh = true;
+      if (document.visibilityState === 'hidden' || !busy()) reload();
+      if (!busy()) return;
+      bar();
+    }
+    check();
+    setInterval(check, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (fresh && document.visibilityState === 'visible') reload(); else check(); });
   }
   function closeSidebar() { $('#sidebar').classList.remove('open'); $('#overlay').classList.remove('show'); }
 
@@ -11301,6 +11553,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
+    watchVersion();
   });
 })();
 </script>
