@@ -1057,6 +1057,19 @@ label.ptk-photo { margin: 0; }
   .kpi .value { font-size: 21px; }
   .kpi .sub { font-size: 12px; }
   .topbar .btn .lbl { display: none; }
+  /* טלפון: הכותרת העליונה תמיד ברוחב המסך, בלי גלילה הצידה */
+  .main { overflow-x: clip; }
+  .topbar { padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); gap: 8px; }
+  .topbar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .btn { flex-shrink: 0; min-height: 40px; min-width: 40px; justify-content: center; padding: 6px 10px; }
+  .menu-btn { flex-shrink: 0; min-width: 40px; min-height: 40px; padding: 4px; }
+  .top-logo { height: 44px; }
+  .content { padding: 14px 12px 40px; }
+  #taskViews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  #taskViews button { padding: 8px 4px; }
+  .btn { min-height: 38px; }
+  .btn.sm { min-height: 32px; }
+  input.input, select.input, textarea.input { font-size: 16px; } /* בלי זום אוטומטי באייפון בזמן הקלדה */
 }
 
 @media print {
@@ -1701,6 +1714,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .pv-bar > .hint:not(.pv-gdoc) { display: none; }
   .toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); box-sizing: border-box; text-align: center; }
 }
+/* טלפון: שוליים בטוחים (חריץ ופס הבית באייפון), כפתור העוזר קטן יותר, ומסננים ברוחב מלא */
+@media (max-width: 800px) {
+  .sidebar { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); overflow-y: auto; }
+  .ai-fab { width: 48px; height: 48px; font-size: 21px; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .content { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .toolbar > select.input { flex: 1 1 140px; }
+}
 </style>
 </head>
 <body>
@@ -1735,7 +1755,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <h1 id="pageTitle">דף הבית</h1>
         <button class="btn" id="installTop" style="display:none">📲 <span class="lbl">התקנת אפליקציה</span></button>
         <button class="btn primary" id="addBtn">+ <span class="lbl">משימה חדשה</span></button>
-        <button class="btn" id="logoutTop" style="display:none" title="יציאה מהמערכת">🚪 <span class="lbl" id="logoutName"></span> יציאה</button>
+        <button class="btn" id="logoutTop" style="display:none" title="יציאה מהמערכת" aria-label="יציאה מהמערכת">🚪 <span class="lbl"><span id="logoutName"></span> יציאה</span></button>
       </header>
       <main class="content" id="content"></main>
     </div>
