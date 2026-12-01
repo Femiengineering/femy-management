@@ -7827,6 +7827,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!tplPicked) p.template = protoLastTpl(p.projectId) || p.template;
     // Until it is sent, a report keeps offering the previous one's topics, also when it is opened again after a save.
     const inEdit = !proto || protoInEdit(proto);
+    // A report still being written moves to today's date when it is opened again on a later day (and so does a
+    // date in its subject typed by hand). A report that was sent or finished keeps its date.
+    if (proto && inEdit && !protoSent(proto) && p.date && p.date < todayStr()) {
+      const was = p.date; p.date = todayStr();
+      if (p.subject) p.subject = nextSubject({ s: p.subject, date: was, no: '' }, p.date, '');
+      setTimeout(() => toast('התאריך עודכן להיום (' + fmtDate(p.date) + ')'), 300);
+    }
     const prevFor = (tpl, pid) => (proto ? (inEdit ? protoPrev(tpl, pid, proto.id, proto.date) : null)
       : (p.prevId && byId(db.protocols, p.prevId) && byId(db.protocols, p.prevId).template === tpl && byId(db.protocols, p.prevId).projectId === pid
         ? byId(db.protocols, p.prevId) : protoPrev(tpl, pid)));
