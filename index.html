@@ -1166,6 +1166,8 @@ label.ptk-photo { margin: 0; }
 .mr-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .mr-file small { color: var(--muted); }
 .mr-file:hover { border-color: var(--primary); }
+.pd-names { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 12px; }
+.pd-names label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .mr-fileto { margin-inline-start: -6px; padding: 6px 8px; }
 .mr-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 12px 12px; border-top: 1px dashed var(--border); }
 .g-file { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
@@ -3111,7 +3113,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     bg.id = 'pathDlg'; bg.className = 'modal-bg show pd-bg';
     bg.innerHTML = `<div class="modal pd"><div class="modal-head"><h3>📂 ${esc(o.title || 'נתיב')}</h3><button type="button" class="icon-btn" data-pdclose aria-label="סגירה">✕</button></div>
       <div class="pd-steps"><button type="button" data-pdstep="folder">1. תיקייה</button>${o.noDoc ? '' : '<button type="button" data-pdstep="doc">2. קובץ Docs</button>'}</div>
-      <div class="pd-body" data-pdbody></div>
+      <div class="pd-body" data-pdbody></div>${o.extraHtml || ''}
       <div class="modal-foot"><button type="button" class="btn primary" data-pdsave>${esc(o.saveLabel || 'שמירה')}</button><button type="button" class="btn" data-pdclose>ביטול</button><span class="spacer"></span><span class="hint" data-pdsum></span></div></div>`;
     document.body.appendChild(bg);
     const body = $('[data-pdbody]', bg);
@@ -3123,7 +3125,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       // pickHere: the folder being looked at is the one chosen (filing a file: "תייק כאן" files it where you are).
       if (o.pickHere && st.step === 'folder' && st.at) st.folder = st.at;
       if (!st.folder) { toast('צריך לבחור תיקייה'); return; }
-      close(); o.onSave({ folder: st.folder, docId: o.noDoc ? '' : st.docId, docName: st.docName });
+      close(); o.onSave({ folder: st.folder, docId: o.noDoc ? '' : st.docId, docName: st.docName, el: bg });
     });
     const sum = async () => { const el = $('[data-pdsum]', bg); if (!el) return; const fn = st.folder ? await pdFolderName(st.folder) : ''; el.textContent = [fn ? '📁 ' + fn : '', !o.noDoc && st.docId ? '📝 ' + (st.docName || 'קובץ Docs') : ''].filter(Boolean).join('  ·  '); };
     const need = () => (GOOGLE ? '' : '<div class="hint">החיבור ל-Google לא הוגדר באתר.</div>');
@@ -5603,9 +5605,24 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const what = files.length === 1 ? files[0].name : files.length + ' קבצים';
     openPathDialog({ title: (extract ? 'חילוץ ותיוק ב-Drive: ' : 'תיוק ב-Drive: ') + what, noDoc: true, pickHere: true, start,
       saveLabel: extract ? '📦 חלץ ותייק כאן' : '📥 תייק כאן',
-      onSave: ({ folder }) => { try { localStorage.setItem(FILE_TO_KEY, folder); } catch (e) {} fileMailAttachmentsTo(m, files, folder, extract); } });
+      // The name each file is saved under can be changed here (the extension is kept when it is left out).
+      extraHtml: `<div class="pd-names">${files.map((f, i) => extract && isZipFile(f)
+        ? `<label><span>📦 ${esc(f.name)}: הקבצים שבתוכו יישמרו בשמות שלהם</span><input class="input" data-fzdir="${i}" placeholder="שם תיקייה חדשה לקבצים (לא חובה: בלי שם, ישירות בתיקייה שנבחרה)"></label>`
+        : `<label><span>${files.length > 1 ? 'שם הקובץ ' + (i + 1) : 'שם הקובץ'}</span><input class="input" data-fname="${i}" value="${esc(f.name)}"></label>`).join('')}</div>`,
+      onSave: ({ folder, el }) => {
+        try { localStorage.setItem(FILE_TO_KEY, folder); } catch (e) {}
+        const names = files.map((f, i) => {
+          const inp = $(`[data-fname="${i}"]`, el); let n = inp ? inp.value.replace(/[\\/:*?"<>|]+/g, ' ').trim() : '';
+          if (!n) return f.name;
+          const ext = (f.name.match(/\.[a-z0-9]{1,6}$/i) || [''])[0];
+          if (ext && !/\.[a-z0-9]{1,6}$/i.test(n)) n += ext;
+          return n;
+        });
+        const dirs = files.map((f, i) => { const d = $(`[data-fzdir="${i}"]`, el); return d ? d.value.replace(/[\\/:*?"<>|]+/g, ' ').trim() : ''; });
+        fileMailAttachmentsTo(m, files, folder, extract, names, dirs);
+      } });
   }
-  async function fileMailAttachmentsTo(m, files, folder, extract) {
+  async function fileMailAttachmentsTo(m, files, folder, extract, names, dirs) {
     try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
     catch (x) { toast('החיבור ל-Google נכשל: ' + gErr(x)); return; }
     const fname = (await pdFolderName(folder)) || 'התיקייה שנבחרה';
@@ -5616,22 +5633,23 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (!r.inFolder) outside++;
       done++; toast(`מתייק ב-"${fname}"... (${done})`);
     };
-    for (const f of files) {
+    for (const [fi, f] of files.entries()) {
       try {
         toast(`מתייק את "${f.name}"...`);
         const blob = await G.gmail.attachment(m.id, f);
-        if (!(extract && isZipFile(f))) { await put(f.name, blob, folder); continue; }
+        if (!(extract && isZipFile(f))) { await put((names && names[fi]) || f.name, blob, folder); continue; }
         const JSZip = await loadJSZip();
         let zip;
         try { zip = await JSZip.loadAsync(await blob.arrayBuffer(), { decodeFileName: zipEntryName }); }
         catch (x) { failed.push(f.name + ' (לא ניתן לפתוח את ה-ZIP' + (/encrypt/i.test(String(x && x.message)) ? ', הוא מוגן בסיסמה' : '') + ')'); continue; }
         const entries = Object.values(zip.files).filter((z) => !z.dir && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i.test(z.name));
         if (!entries.length) { failed.push(f.name + ' (ריק)'); continue; }
-        const dirs = {};
+        const made = {};
+        const top = dirs && dirs[fi] ? await G.drive.subfolder(folder, dirs[fi]) : folder;
         for (const z of entries) {
           const parts = z.name.replace(/\\/g, '/').split('/').filter(Boolean);
-          let parent = folder, key = '';
-          for (const d of parts.slice(0, -1)) { key += '/' + d; parent = dirs[key] || (dirs[key] = await G.drive.subfolder(parent, d)); }
+          let parent = top, key = '';
+          for (const d of parts.slice(0, -1)) { key += '/' + d; parent = made[key] || (made[key] = await G.drive.subfolder(parent, d)); }
           try { await put(parts[parts.length - 1], await z.async('blob'), parent); } catch (x) { failed.push(parts.join('/')); }
         }
       } catch (x) { failed.push(f.name + ' (' + gErr(x) + ')'); }
