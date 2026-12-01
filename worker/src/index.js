@@ -37,6 +37,16 @@
 //   TASKS_SHEET_ID              the "משימות פמי" sheet
 //   GOOGLE_SERVICE_ACCOUNT_KEY  optional secret: a service account JSON key, used only when no
 //                               connected account can read the folder
+//
+// Zoom (the company's Zoom account, one for everyone; docs/ZOOM-SETUP.md): a Server-to-Server OAuth app.
+// The site asks the worker to open a Zoom meeting; the worker checks that the caller is signed in to the
+// site's Google app (a Google access token issued to GOOGLE_CLIENT_ID), then creates the meeting in the
+// company's account. The Zoom keys never reach the browser.
+//   ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET  secrets, from the Zoom app (wrangler secret put)
+//   ZOOM_USER                   optional: the Zoom user (email) that hosts the meetings. Default: the app's owner ("me")
+//   GET  /zoom/status            { configured }
+//   POST /zoom/meeting           { token, topic, start: 'YYYY-MM-DDTHH:MM', timezone, duration, agenda } -> { id, join_url, password }
+//   POST /zoom/upcoming          { token } -> { meetings: [{ id, topic, start_time, duration, timezone, join_url }] }
 
 import DP from '../../drive-protocols.js';
 
@@ -85,6 +95,7 @@ export default {
         if (st !== 200) return reply(st, out);
         return new Response(out, { headers: Object.assign({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }, cors) });
       }
+      if (req.method === 'GET' && path === '/zoom/status') return reply(200, { configured: zoomConfigured(env) });
       if (req.method === 'GET' && path === '/data/status') return reply(200, JSON.parse((await env.TOKENS.get('sync:status')) || '{}'));
       if (req.method === 'POST' && path === '/data/refresh') return reply(...(await refresh(env)));
     } catch (e) {
@@ -100,6 +111,8 @@ export default {
       if (path === '/token') return reply(...(await token(env, body)));
       if (path === '/revoke') return reply(...(await revoke(env, body)));
       if (path === '/forget') return reply(...(await forget(env, body)));
+      if (path === '/zoom/meeting') return reply(...(await zoomMeeting(env, body)));
+      if (path === '/zoom/upcoming') return reply(...(await zoomUpcoming(env, body)));
       return reply(404, { error: 'not_found' });
     } catch (e) {
       console.error('femy-google ' + path + ': ' + (e && e.stack || e));
@@ -186,6 +199,89 @@ async function load(env, device) {
     if (!u) { await env.TOKENS.delete(dkey); return null; }
     return { email, rt: JSON.parse(await open(env, u)).rt, dkey, ukey };
   } catch (e) { return null; }
+}
+
+// ---------- Zoom: the company account (Server-to-Server OAuth) ----------
+const ZOOM_TOKEN = 'https://zoom.us/oauth/token';
+const ZOOM_API = 'https://api.zoom.us/v2';
+const zoomConfigured = (env) => !!(env.ZOOM_ACCOUNT_ID && env.ZOOM_CLIENT_ID && env.ZOOM_CLIENT_SECRET);
+
+// Only people signed in to the site's Google app may use the company's Zoom: the caller sends its Google
+// access token, and Google tells us which app it was issued to.
+async function siteUser(env, tok) {
+  if (!tok || typeof tok !== 'string' || tok.length > 4096) return '';
+  const r = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(tok));
+  if (!r.ok) return '';
+  const t = await r.json();
+  if (t.azp !== env.GOOGLE_CLIENT_ID && t.aud !== env.GOOGLE_CLIENT_ID) return '';
+  return String(t.email || 'user');
+}
+
+// An access token for the company's Zoom account, kept (encrypted) in KV until a few minutes before it ends.
+async function zoomToken(env) {
+  const kept = await env.TOKENS.get('zoom:token');
+  if (kept) {
+    try { const k = JSON.parse(await open(env, kept)); if (k.exp > Date.now() + 120000) return k.t; } catch (e) { /* get a new one */ }
+  }
+  const r = await fetch(ZOOM_TOKEN + '?grant_type=account_credentials&account_id=' + encodeURIComponent(env.ZOOM_ACCOUNT_ID), {
+    method: 'POST',
+    headers: { Authorization: 'Basic ' + btoa(env.ZOOM_CLIENT_ID + ':' + env.ZOOM_CLIENT_SECRET) },
+  });
+  const t = await r.json().catch(() => ({}));
+  if (!r.ok || !t.access_token) throw Object.assign(new Error('zoom token: ' + (t.reason || t.error || r.status)), { zoom: t.reason || t.error || 'zoom_auth_failed' });
+  const exp = Date.now() + (Number(t.expires_in) || 3600) * 1000;
+  await env.TOKENS.put('zoom:token', await seal(env, JSON.stringify({ t: t.access_token, exp })), { expirationTtl: Math.max(60, (Number(t.expires_in) || 3600) - 60) });
+  return t.access_token;
+}
+
+async function zoomCall(env, path, opts) {
+  const tok = await zoomToken(env);
+  const r = await fetch(ZOOM_API + path, Object.assign({}, opts, { headers: Object.assign({ Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}) }));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 401) await env.TOKENS.delete('zoom:token');
+    return [r.status === 401 || r.status === 403 ? 502 : r.status, { error: 'zoom_' + (j.code || r.status), message: j.message || '' }];
+  }
+  return [200, j];
+}
+const zoomHost = (env) => encodeURIComponent(env.ZOOM_USER || 'me');
+
+async function zoomGuard(env, body) {
+  if (!zoomConfigured(env)) return [503, { error: 'zoom_not_configured' }];
+  if (!(await siteUser(env, body && body.token))) return [401, { error: 'not_connected' }];
+  return null;
+}
+
+// A scheduled meeting in the company's account. start is local time in `timezone`.
+async function zoomMeeting(env, body) {
+  const no = await zoomGuard(env, body); if (no) return no;
+  const start = String(body.start || '');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(start)) return [400, { error: 'bad_start' }];
+  const duration = Math.min(Math.max(Math.round(Number(body.duration) || 60), 5), 24 * 60);
+  const req = {
+    topic: String(body.topic || 'פגישה').slice(0, 200),
+    type: 2,
+    start_time: start.length === 16 ? start + ':00' : start,
+    timezone: String(body.timezone || 'Asia/Jerusalem').slice(0, 64),
+    duration,
+    agenda: String(body.agenda || '').slice(0, 2000),
+    settings: { join_before_host: true, jbh_time: 0, mute_upon_entry: false },
+  };
+  try {
+    const [st, m] = await zoomCall(env, `/users/${zoomHost(env)}/meetings`, { method: 'POST', body: JSON.stringify(req) });
+    if (st !== 200) return [st, m];
+    return [200, { id: m.id, join_url: m.join_url, password: m.password || '', topic: m.topic, start_time: m.start_time, duration: m.duration }];
+  } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
+}
+
+// The account's upcoming meetings (also the ones opened straight in Zoom), for the meetings list on the site.
+async function zoomUpcoming(env, body) {
+  const no = await zoomGuard(env, body); if (no) return no;
+  try {
+    const [st, j] = await zoomCall(env, `/users/${zoomHost(env)}/meetings?type=upcoming&page_size=100`, { method: 'GET' });
+    if (st !== 200) return [st, j];
+    return [200, { meetings: (j.meetings || []).map((m) => ({ id: m.id, topic: m.topic, start_time: m.start_time, duration: m.duration, timezone: m.timezone, join_url: m.join_url })) }];
+  } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
 }
 
 // ---------- Background Drive sync (the connected account's stored token) ----------
