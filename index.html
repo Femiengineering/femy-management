@@ -9523,7 +9523,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="ev-acts">
         <button type="button" class="btn sm" data-evproto>📝 סיכום פגישה</button>
         <button type="button" class="btn sm" data-evtask>✅ משימה מהפגישה</button>
-        ${e.htmlLink ? `<a class="btn sm" href="${esc(e.htmlLink)}" target="_blank" rel="noopener" title="עריכה או מחיקה של האירוע נעשות ביומן של Google">✏️ עריכה ב-Google Calendar ↗</a>` : ''}
+        ${canEditEvent(e) ? '<button type="button" class="btn sm primary" data-evedit>✏️ עריכה</button><button type="button" class="btn sm" data-evcancel style="color:var(--red)">🗑️ ביטול הפגישה</button>' : e.htmlLink ? `<a class="btn sm" href="${esc(e.htmlLink)}" target="_blank" rel="noopener" title="רק מי שקבע את הפגישה יכול לערוך אותה. אפשר להשיב ולראות אותה ביומן של Google">פתיחה ב-Google Calendar ↗</a>` : ''}
       </div></div>`, null);
     $('#modalForm button[type=submit]').style.display = 'none';
     const body = $('#modalBody');
@@ -9532,6 +9532,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       closeModal();
       openProtocolForm(null, { template: 'meeting', date: toISO(st), title: e.summary || '', projectId: proj ? proj.id : '', location: e.location || '', participants: people.map((a) => a.displayName || a.email).join('\n') });
     });
+    const ee = $('[data-evedit]', body); if (ee) ee.addEventListener('click', () => { closeModal(); openEventForm(eventToForm(e)); });
+    const ex = $('[data-evcancel]', body); if (ex) ex.addEventListener('click', () => { closeModal(); cancelEvent(e); });
     $('[data-evtask]', body).addEventListener('click', () => { closeModal(); openTaskForm(null, { title: e.summary || '', due: toISO(st), projectId: proj ? proj.id : '' }); });
   }
   document.addEventListener('click', (ev) => {
@@ -9557,7 +9559,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const people = (Array.isArray(e.attendees) ? e.attendees : cleanEmails(e.attendees).split(',').filter(Boolean))
       .map((x) => (typeof x === 'string' ? { email: x.toLowerCase(), name: '' } : x));
     const KINDS = [['zoom', '🎥 פגישת זום'], ['meeting', '🤝 פגישה פרונטלית'], ['event', '📌 אירוע']];
-    openModal('פגישה/אירוע חדש', `
+    openModal(e.eventId ? 'עריכת פגישה' : 'פגישה/אירוע חדש', `
       <div class="field full"><div class="seg mt-kind">${KINDS.map(([k, l]) => `<button type="button" data-kind="${k}">${l}</button>`).join('')}</div>
         <input type="hidden" name="kind" value="${esc(e.kind)}"><div class="hint" data-kindhint style="margin-top:6px"></div></div>
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(e.title)}"></div>
@@ -9571,7 +9573,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <input type="hidden" name="attendees">
         <div class="hint" data-chint style="margin-top:4px"></div></div>
       <div class="field full"><label>תיאור</label><textarea class="input" name="description">${esc(e.description)}</textarea></div>`,
-    (data) => saveMeeting(data, people, e.zoom));
+    (data) => saveMeeting(data, people, e.zoom, e));
     const body = $('#modalBody');
     const submitBtn = $('#modalForm button[type=submit]');
     const kindIn = $('[name=kind]', body), startIn = $('[name=start]', body);
@@ -9585,7 +9587,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('[data-startlbl]', body).textContent = k === 'event' ? 'שעת התחלה (ריק = כל היום)' : 'שעת התחלה *';
       const kh = $('[data-kindhint]', body);
       kh.textContent = k === 'zoom' ? (e.zoom ? 'קישור הזום כבר נוצר: ' + e.zoom.join_url : 'קישור לזום ייווצר אוטומטית בחשבון הזום של החברה, ויישלח לכל המשתתפים בזימון') : '';
-      submitBtn.textContent = people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
+      submitBtn.textContent = e.eventId ? 'שמירת השינויים' : people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
     };
     $$('[data-kind]', body).forEach((b) => b.addEventListener('click', () => setKind(b.dataset.kind)));
     setKind(e.kind === 'zoom' ? 'event' : e.kind); // until Zoom answers whether it is set up
@@ -9649,7 +9651,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $$('.mt-chip', box).forEach((c) => c.remove());
       people.forEach((p, i) => q.insertAdjacentHTML('beforebegin', `<span class="mt-chip" title="${esc(p.email)}">${esc(p.name || p.email)}${p.name ? ` <small>${esc(p.email)}</small>` : ''}<button type="button" data-rm="${i}" title="הסרה">×</button></span>`));
       hidden.value = people.map((p) => p.email).join(',');
-      submitBtn.textContent = people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
+      submitBtn.textContent = e.eventId ? 'שמירת השינויים' : people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
     };
     const add = (p) => {
       const email = String(p.email || '').trim().toLowerCase();
@@ -9727,32 +9729,99 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
   }
 
-  async function saveMeeting(data, people, zoomDone) {
+  // "Send an update to the participants?" — like Google Calendar. Resolves 'all', 'none', or null (went back).
+  function askNotify(title, question, sendLabel, keepLabel) {
+    return new Promise((res) => {
+      let done = false;
+      openModal(title, `<div class="field full"><p style="margin:0;font-size:15px">${esc(question)}</p></div>
+        <div class="field full"><button type="button" class="btn" data-nonotify>${esc(keepLabel)}</button></div>`, () => { done = true; res('all'); });
+      $('#modalForm button[type=submit]').textContent = sendLabel;
+      modalOnClose = () => { if (!done) res(null); };
+      $('[data-nonotify]').addEventListener('click', () => { done = true; closeModal(true); res('none'); });
+    });
+  }
+  const hhmmOf = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  // A calendar event as the meeting form's fields, for editing it.
+  function eventToForm(e) {
+    const allDay = !!e.start.date;
+    const st = new Date(allDay ? e.start.date + 'T00:00:00' : e.start.dateTime);
+    const en = e.end && e.end.dateTime ? new Date(e.end.dateTime) : null;
+    const link = meetLink(e);
+    const isZoom = /zoom\.(us|com)/i.test(link);
+    const raw = evText(e.description);
+    const zid = (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.zoomId) || (/\/j\/(\d{9,12})/.exec(link) || [])[1] || '';
+    return {
+      eventId: e.id, orig: e,
+      kind: isZoom ? 'zoom' : allDay ? 'event' : 'meeting',
+      title: e.summary || '', date: toISO(st), start: allDay ? '' : hhmmOf(st), end: en ? hhmmOf(en) : '',
+      location: isZoom ? '' : (e.location || ''),
+      description: isZoom ? raw.split(/\n*הצטרפות לפגישת זום:/)[0].trim() : raw,
+      attendees: (e.attendees || []).filter((a) => !a.self && !a.resource && a.email).map((a) => ({ email: String(a.email).toLowerCase(), name: a.displayName || '' })),
+      zoom: isZoom ? { id: zid, join_url: link, password: (/סיסמה: *(\S+)/.exec(raw) || [])[1] || '' } : null,
+    };
+  }
+  const canEditEvent = (e) => !!(e && !e.fromZoom && e.id && (!e.organizer || e.organizer.self));
+  async function cancelEvent(e) {
+    const others = (e.attendees || []).filter((a) => !a.self && !a.resource);
+    let notify = 'none';
+    if (others.length) {
+      notify = await askNotify('ביטול הפגישה', `לבטל את "${e.summary || 'הפגישה'}" ולשלוח הודעת ביטול ${others.length === 1 ? 'למשתתף' : 'ל-' + others.length + ' המשתתפים'}?`, 'ביטול ושליחת הודעה', 'ביטול בלי לשלוח הודעה');
+      if (!notify) { openEventView(e); return; }
+    } else if (!confirm('לבטל את "' + (e.summary || 'האירוע') + '"? הוא יימחק מהיומן')) return;
+    try {
+      await G.calendar.remove(e.id, notify);
+      const f = eventToForm(e);
+      if (f.zoom && f.zoom.id) G.zoom.remove(f.zoom.id).catch(() => {});
+      toast(notify === 'all' ? 'הפגישה בוטלה והודעה נשלחה למשתתפים' : 'הפגישה בוטלה');
+      if (currentView() === 'google' || currentView() === 'dashboard') render();
+    } catch (x) { toast('הביטול נכשל: ' + gErr(x)); }
+  }
+
+  async function saveMeeting(data, people, zoomDone, orig) {
+    orig = orig || {};
+    const editing = !!orig.eventId;
     const kind = data.kind || 'event';
-    const attendees = String(data.attendees || '').split(',').filter(isEmail);
-    const again = (z) => openEventForm(Object.assign({}, data, { attendees: people, zoom: z || zoomDone || null }));
+    const emails = String(data.attendees || '').split(',').filter(isEmail);
+    const again = (z) => openEventForm(Object.assign({}, data, { attendees: people, zoom: z || zoomDone || null, eventId: orig.eventId, orig: orig.orig }));
     if (kind !== 'event' && !data.start) { toast('צריך שעת התחלה'); again(); return; }
     const mins = (hhmm) => { const [h, m] = String(hhmm || '').split(':').map(Number); return h * 60 + (m || 0); };
     let end = data.end;
     if (data.start && (!end || mins(end) <= mins(data.start))) { const t = Math.min(mins(data.start) + 60, 23 * 60 + 59); end = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }
+    // An edit keeps each participant's answer, the organizer and the rooms.
+    const before = (orig.orig && orig.orig.attendees) || [];
+    const byMail = new Map(before.map((a) => [String(a.email || '').toLowerCase(), a]));
+    const attendees = editing ? emails.map((m) => byMail.get(m) || { email: m }).concat(before.filter((a) => (a.self || a.resource) && !emails.includes(String(a.email || '').toLowerCase()))) : emails;
     const ev = { title: data.title, date: data.date, start: data.start, end, location: data.location, description: data.description, attendees };
     let z = zoomDone || null;
+    const hadZoom = !!(editing && zoomDone && zoomDone.id);
     try {
+      let notify;
+      if (editing) {
+        const others = new Set(emails.concat(before.filter((a) => !a.self && !a.resource).map((a) => String(a.email || '').toLowerCase())));
+        notify = 'none';
+        if (others.size) {
+          notify = await askNotify('שמירת השינויים', `לשלוח עדכון על השינויים ${others.size === 1 ? 'למשתתף' : 'ל-' + others.size + ' המשתתפים'}?`, 'שמירה ושליחת עדכון', 'שמירה בלי לשלוח');
+          if (!notify) { again(); return; }
+        }
+      }
       if (kind === 'zoom') {
         if (!z) {
           toast('פותח פגישה בזום...');
           z = await G.zoom.create({ topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' });
         }
-        ev.location = z.join_url; ev.zoomId = z.id;
-        const zid = String(z.id).replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1 $2 $3');
-        ev.description = [data.description, 'הצטרפות לפגישת זום:\n' + z.join_url, 'מזהה פגישה: ' + zid + (z.password ? '\nסיסמה: ' + z.password : '')].filter(Boolean).join('\n\n');
+        ev.location = z.join_url; if (z.id) ev.zoomId = z.id;
+        const zid = String(z.id || '').replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1 $2 $3');
+        ev.description = [data.description, 'הצטרפות לפגישת זום:\n' + z.join_url, zid ? 'מזהה פגישה: ' + zid + (z.password ? '\nסיסמה: ' + z.password : '') : ''].filter(Boolean).join('\n\n');
       }
-      toast(attendees.length ? 'קובע ושולח זימון...' : 'שומר ביומן...');
-      await G.calendar.create(ev);
-      toast(attendees.length ? `${kind === 'event' ? 'האירוע נקבע' : 'הפגישה נקבעה'} והזימון${kind === 'zoom' ? ' עם קישור הזום' : ''} נשלח ל-${attendees.length} משתתפים` : kind === 'zoom' ? 'פגישת הזום נקבעה ונוספה ליומן' : 'נוסף ליומן');
+      toast(editing ? 'שומר את השינויים...' : emails.length ? 'קובע ושולח זימון...' : 'שומר ביומן...');
+      await G.calendar.create(ev, orig.eventId, notify);
+      // The Zoom meeting follows the new time and title (an older server cannot: the link stays valid anyway).
+      if (hadZoom && kind === 'zoom') G.zoom.update({ id: z.id, topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' }).catch(() => {});
+      toast(editing ? (notify === 'all' ? 'השינויים נשמרו ועדכון נשלח למשתתפים' : 'השינויים נשמרו')
+        : emails.length ? `${kind === 'event' ? 'האירוע נקבע' : 'הפגישה נקבעה'} והזימון${kind === 'zoom' ? ' עם קישור הזום' : ''} נשלח ל-${emails.length} משתתפים` : kind === 'zoom' ? 'פגישת הזום נקבעה ונוספה ליומן' : 'נוסף ליומן');
       if (currentView() === 'google' || currentView() === 'dashboard') render();
     } catch (x) {
-      toast((z ? 'פגישת הזום נוצרה, אבל ההוספה ליומן נכשלה: ' + gErr(x) : 'הקביעה נכשלה: ' + zoomErr(x)) + '. הטופס נפתח שוב');
+      toast((z && !zoomDone ? 'פגישת הזום נוצרה, אבל השמירה ביומן נכשלה: ' + gErr(x) : 'השמירה נכשלה: ' + zoomErr(x)) + '. הטופס נפתח שוב');
       again(z);
     }
   }

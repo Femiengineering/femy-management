@@ -46,6 +46,8 @@
 //   ZOOM_USER                   optional: the Zoom user (email) that hosts the meetings. Default: the app's owner ("me")
 //   GET  /zoom/status            { configured }
 //   POST /zoom/meeting           { token, topic, start: 'YYYY-MM-DDTHH:MM', timezone, duration, agenda } -> { id, join_url, password }
+//   POST /zoom/update            { token, id, topic, start, timezone, duration, agenda } (a meeting edited on the site)
+//   POST /zoom/delete            { token, id } (a meeting cancelled on the site)
 //   POST /zoom/upcoming          { token } -> { meetings: [{ id, topic, start_time, duration, timezone, join_url }] }
 
 import DP from '../../drive-protocols.js';
@@ -113,6 +115,8 @@ export default {
       if (path === '/forget') return reply(...(await forget(env, body)));
       if (path === '/zoom/meeting') return reply(...(await zoomMeeting(env, body)));
       if (path === '/zoom/upcoming') return reply(...(await zoomUpcoming(env, body)));
+      if (path === '/zoom/update') return reply(...(await zoomUpdate(env, body)));
+      if (path === '/zoom/delete') return reply(...(await zoomDelete(env, body)));
       return reply(404, { error: 'not_found' });
     } catch (e) {
       console.error('femy-google ' + path + ': ' + (e && e.stack || e));
@@ -272,6 +276,40 @@ async function zoomMeeting(env, body) {
     if (st !== 200) return [st, m];
     return [200, { id: m.id, join_url: m.join_url, password: m.password || '', topic: m.topic, start_time: m.start_time, duration: m.duration }];
   } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
+}
+
+const zoomId = (id) => (/^\d{9,12}$/.test(String(id || '')) ? String(id) : '');
+async function zoomUpdate(env, body) {
+  const no = await zoomGuard(env, body); if (no) return no;
+  const id = zoomId(body.id); if (!id) return [400, { error: 'bad_id' }];
+  const req = {};
+  if (body.topic) req.topic = String(body.topic).slice(0, 200);
+  if (body.agenda !== undefined) req.agenda = String(body.agenda || '').slice(0, 2000);
+  if (body.start) {
+    const start = String(body.start);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(start)) return [400, { error: 'bad_start' }];
+    req.start_time = start.length === 16 ? start + ':00' : start;
+    req.timezone = String(body.timezone || 'Asia/Jerusalem').slice(0, 64);
+  }
+  if (body.duration) req.duration = Math.min(Math.max(Math.round(Number(body.duration) || 60), 5), 24 * 60);
+  try {
+    const r = await zoomFetch(env, `/meetings/${id}`, { method: 'PATCH', body: JSON.stringify(req) });
+    return r;
+  } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
+}
+async function zoomDelete(env, body) {
+  const no = await zoomGuard(env, body); if (no) return no;
+  const id = zoomId(body.id); if (!id) return [400, { error: 'bad_id' }];
+  try { return await zoomFetch(env, `/meetings/${id}`, { method: 'DELETE' }); } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
+}
+// PATCH and DELETE answer 204 with no body.
+async function zoomFetch(env, path, opts) {
+  const tok = await zoomToken(env);
+  const r = await fetch(ZOOM_API + path, Object.assign({}, opts, { headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' } }));
+  if (r.ok) return [200, { ok: true }];
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) await env.TOKENS.delete('zoom:token');
+  return [r.status === 401 || r.status === 403 ? 502 : r.status, { error: 'zoom_' + (j.code || r.status), message: j.message || '' }];
 }
 
 // The account's upcoming meetings (also the ones opened straight in Zoom), for the meetings list on the site.

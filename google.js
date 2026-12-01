@@ -251,7 +251,9 @@
       body.start = { date: ev.date };
       body.end = { date: d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) };
     }
-    if (ev.attendees && ev.attendees.length) body.attendees = ev.attendees.map((email) => ({ email }));
+    // attendees: emails, or the event's own attendee objects (an edit keeps who already answered)
+    if (ev.attendees && ev.attendees.length) body.attendees = ev.attendees.map((a) => (typeof a === 'string' ? { email: a } : a));
+    else if (ev.attendees) body.attendees = [];
     if (ev.zoomId) body.extendedProperties = { private: { zoomId: String(ev.zoomId) } };
     return body;
   }
@@ -260,16 +262,22 @@
     const t = Math.min(h * 60 + mi + m, 23 * 60 + 59);
     return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
   }
-  async function createEvent(ev, eventId) {
+  // notify: 'all' / 'none' — whether Google mails the participants (default: all when there are any).
+  async function createEvent(ev, eventId, notify) {
     const tok = await token();
     const body = JSON.stringify(eventBody(ev));
     const h = { 'Content-Type': 'application/json' };
-    const invite = ev.attendees && ev.attendees.length ? '?sendUpdates=all' : '';
+    const invite = notify ? '?sendUpdates=' + notify : ev.attendees && ev.attendees.length ? '?sendUpdates=all' : '';
     if (eventId) {
       try { return await (await api(tok, CAL + '/' + encodeURIComponent(eventId) + invite, { method: 'PATCH', headers: h, body })).json(); }
       catch (e) { if (e.status !== 404 && e.status !== 410) throw e; }
     }
     return (await api(tok, CAL + invite, { method: 'POST', headers: h, body })).json();
+  }
+
+  // Cancels (deletes) an event; notify 'all' mails the participants a cancellation.
+  async function removeEvent(eventId, notify) {
+    await api(await token(), CAL + '/' + encodeURIComponent(eventId) + '?sendUpdates=' + (notify || 'none'), { method: 'DELETE' });
   }
 
   // ---------- Google contacts (People API): participants for a new meeting ----------
@@ -312,6 +320,13 @@
   // m: { topic, start: 'YYYY-MM-DDTHH:MM' (local), duration (minutes), agenda } -> { id, join_url, password }
   async function zoomCreate(m) {
     return post('/zoom/meeting', Object.assign({ timezone: tz() }, m, { token: await token() }));
+  }
+  // Moves / renames a meeting in the company's account, or deletes it. Older servers lack these: callers ignore errors.
+  async function zoomUpdate(m) {
+    return post('/zoom/update', Object.assign({ timezone: tz() }, m, { token: await token() }));
+  }
+  async function zoomRemove(id) {
+    return post('/zoom/delete', { id, token: await token() });
   }
   async function zoomUpcoming() {
     return (await post('/zoom/upcoming', { token: await token() })).meetings || [];
@@ -838,9 +853,9 @@
 
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
-    calendar: { events, create: createEvent },
+    calendar: { events, create: createEvent, remove: removeEvent },
     contacts: { search: contactSearch },
-    zoom: { status: zoomStatus, create: zoomCreate, upcoming: zoomUpcoming },
+    zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },
