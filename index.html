@@ -2238,7 +2238,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'project', protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'projects', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -7171,7 +7171,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const t = protoTpl(pr);
     const d = new Date((pr.date || todayStr()) + 'T00:00:00');
     const canTasks = t ? protoTaskRows(pr).length : protoLines(pr.actions).length;
-    const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
+    const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
     return `<div class="card proto ${lv || (pr.draft && !protoSent(pr)) ? 'st-edit' : 'st-done'} ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
@@ -7358,14 +7358,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function driveProtoHtml(it, opts) {
     const o = opts || {};
     const p = dpProject(it);
-    const d = new Date((it.date || todayStr()) + 'T00:00:00');
+    // o.date: the date it is listed by (a living document with no date in its name: its last update).
+    const upd = o.date && it.date && o.date > it.date;
+    const d = new Date(((upd ? o.date : it.date) || todayStr()) + 'T00:00:00');
     const main = it.files[0];
-    const sub = [p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
+    const sub = [o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
     return `<div class="card dproto st-done">
       <a class="proto-head" href="${esc(dpUrl(main))}" target="_blank" rel="noopener" title="פתיחת המסמך ב-Google Drive">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
-          <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
+          <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener">${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
@@ -7509,6 +7511,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const cname = ui.protoClient && (clients.includes(ui.protoClient) || ui.protoClient === '_none') ? ui.protoClient : '';
     const openP = ui.protoOpenGroup && byId(db.projects, ui.protoOpenGroup);
     const openS = !openP && String(ui.protoOpenGroup || '').indexOf('slot:') === 0 ? ui.protoOpenGroup.slice(5) : '';
+    const byDate = ui.protoGroup === 'date';
+    // By date: the documents newest first, a section per month (more of them on "עוד").
+    const dateList = (list, opts) => {
+      const shown = list.slice(0, ui.protoDateN || 80);
+      const sm = new Map();
+      shown.forEach((e) => { const k = (e.date || '').slice(0, 7); if (!sm.has(k)) sm.set(k, []); sm.get(k).push(e); });
+      return (Array.from(sm.entries()).map(([k, es]) => `<div class="group-head"><h2>${esc(k ? new Date(k + '-01T00:00:00').toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }) : 'ללא תאריך')}</h2><span class="count">${es.length} מסמכים</span></div>`
+        + es.map((e) => cardHtml(e, Object.assign({ date: e.date }, opts))).join('')).join('')
+        + (list.length > shown.length ? `<div style="text-align:center;margin:14px 0"><button class="btn" data-datemore>עוד מסמכים (${list.length - shown.length})</button></div>` : ''))
+        || '<div class="card empty">אין עדיין מסמכים</div>';
+    };
+    // A client's documents: of its projects and its general ones (status reports, meeting summaries).
+    const clientEntries = (name) => {
+      if (name === '_none') return all.filter((e) => e.p && !clientKey(e.p));
+      const gen = new Set(slotHist(name).concat(slotHist(SLOT_MEET + name)));
+      return all.filter((e) => (e.p ? clientKey(e.p) === name : !!e.drive && gen.has(e.drive)));
+    };
     let body = '';
     if (q) {
       // A search: every matching document, by project.
@@ -7537,6 +7556,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <button class="btn sm primary" data-pcedit="${esc(openP.id)}">${projDraft(openP, kind) ? '✏️ המשך עריכה' : '+ ' + KIND_LABEL[kind] + ' חדש'}</button>
           <button class="btn sm" data-pcmore="${esc(openP.id)}">⋯</button></div>
         ${items.map((e) => cardHtml(e, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
+    } else if (cname && byDate) {
+      // One client by date: all of its documents (general and of its projects), newest first.
+      body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
+        <div class="pc-client">${cname === '_none' ? '' : `<span class="cl-logo">${clientLogoHtml(cname, clientLogo(cname), '', 'cl-av')}</span>`}<h2>${esc(cname === '_none' ? 'ללא לקוח' : cname)}</h2>
+          ${cname === '_none' ? '' : clientFolderLink(cname, 'btn sm', '📁 תיקיית הלקוח')}</div>
+        ${dateList(clientEntries(cname))}`;
+    } else if (byDate) {
+      // All the documents of all the clients by date.
+      body = dateList(all, { showClient: true });
     } else if (cname) {
       // One client: its general documents, then its projects (those with documents first, finished projects last).
       const projects = (cname === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === cname));
@@ -7572,9 +7600,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         + (clients.length || noClient.length ? '' : '<div class="card empty">אין עדיין פרויקטים</div>');
     }
     el.innerHTML = `
-      <div class="toolbar"><input class="input search" id="pq" placeholder="חיפוש בכל הסיכומים והדוחות..." value="${esc(ui.protoQ)}"></div>
+      <div class="toolbar">
+        <div class="seg" title="חלוקת הסיכומים והדוחות"><span class="seg-lbl">מיון:</span>${[['client', '👥 לפי לקוח'], ['date', '📅 לפי תאריך']].map(([k, l]) => `<button data-pg="${k}" class="${(byDate ? 'date' : 'client') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <input class="input search" id="pq" placeholder="חיפוש בכל הסיכומים והדוחות..." value="${esc(ui.protoQ)}"></div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
       <div id="protoList">${body}</div>`;
+    $$('[data-pg]', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.pg; ui.protoOpenGroup = ''; ui.protoDateN = 80; renderProtocols(el); }));
+    const dm = $('[data-datemore]', el); if (dm) dm.addEventListener('click', () => { ui.protoDateN = (ui.protoDateN || 80) + 80; renderProtocols(el); });
     $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); window.scrollTo(0, 0); }));
     const cb = $('[data-clback]', el); if (cb) cb.addEventListener('click', () => { ui.protoClient = ''; renderProtocols(el); });
     const back = $('[data-tilesback]', el);
