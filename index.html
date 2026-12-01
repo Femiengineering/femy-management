@@ -1691,7 +1691,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <nav class="nav">
         <a href="#dashboard" data-view="dashboard"><span class="ico">🏠</span>דף הבית</a>
         <a href="#projects" data-view="projects"><span class="ico">🏗️</span>פרויקטים</a>
-        <a href="#protocols" data-view="protocols"><span class="ico">📝</span>פרוטוקולים</a>
+        <a href="#protocols" data-view="protocols"><span class="ico">📝</span>סיכומים ודוחות</a>
         <a href="#mail" data-view="mail"><span class="ico">✉️</span>מיילים<span class="badge" id="badgeMail" style="display:none"></span></a>
         <a href="#google" data-view="google"><span class="ico">📅</span>פגישות</a>
         <a href="#drive" data-view="drive"><span class="ico">📁</span>קבצים</a>
@@ -2188,7 +2188,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     project: { title: 'פרויקט', render: renderProjectPage },
     client: { title: 'לקוח', render: renderClientPage },
     accounts: { title: 'חשבונות', render: renderAccounts },
-    protocols: { title: 'פרוטוקולים', render: renderProtocols },
+    protocols: { title: 'סיכומים ודוחות', render: renderProtocols },
     contacts: { title: 'אנשי קשר', render: renderContacts },
     google: { title: 'פגישות', render: (el) => { ui.gTab = 'calendar'; renderGoogle(el); } },
     drive: { title: 'קבצים', render: (el) => { ui.gTab = 'drive'; renderGoogle(el); } },
@@ -2221,7 +2221,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $('#badgeTasks').style.display = openTasks ? '' : 'none';
     refreshMailBadge();
     const addBtn = $('#addBtn');
-    const addMap = { tasks: 'משימה חדשה', projects: 'פרויקט חדש', project: 'משימה חדשה', accounts: 'חשבון חדש', protocols: 'פרוטוקול חדש', contacts: 'איש קשר חדש', dashboard: 'משימה חדשה' };
+    const addMap = { tasks: 'משימה חדשה', projects: 'פרויקט חדש', project: 'משימה חדשה', accounts: 'חשבון חדש', protocols: 'סיכום / דוח חדש', contacts: 'איש קשר חדש', dashboard: 'משימה חדשה' };
     if (addMap[v]) { addBtn.style.display = ''; $('.lbl', addBtn).textContent = addMap[v]; }
     else addBtn.style.display = 'none';
     document.body.classList.toggle('mail-mode', v === 'mail');
@@ -2252,7 +2252,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="card kpi"><div class="label">פרויקטים בביצוע</div><div class="value">${count('active')}</div><div class="sub">${count('planning')} בתכנון · ${count('paused')} מושהים · ${db.projects.length} בסך הכול</div></div>
         <div class="card kpi"><div class="label">משימות פתוחות</div><div class="value">${open.length}</div><div class="sub">${db.tasks.filter((t) => t.status === 'doing').length} בתהליך</div></div>
         <div class="card kpi ${overdue.length ? 'warn' : ''}"><div class="label">משימות באיחור</div><div class="value">${overdue.length}</div><div class="sub">עבר תאריך היעד</div></div>
-        <div class="card kpi"><div class="label">פרוטוקולים ב-30 יום</div><div class="value">${recentProtoN}</div><div class="sub">${db.protocols.length} בסך הכול</div></div>
+        <div class="card kpi"><div class="label">סיכומים ודוחות ב-30 יום</div><div class="value">${recentProtoN}</div><div class="sub">${db.protocols.length} בסך הכול</div></div>
         ${db.invoices.length ? `<div class="card kpi ${overdueInv.length ? 'warn' : ''}"><div class="label">חשבונות באיחור</div><div class="value">${overdueInv.length}</div><div class="sub"><a href="#accounts">לחשבונות</a></div></div>` : ''}
       </div>
 
@@ -2289,7 +2289,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           }).join('')}</ul>` : '<div class="empty">אין משימות פתוחות</div>'}
         </div>
         <div class="card card-pad">
-          <div class="card-head"><h2>פרוטוקולים אחרונים</h2><a href="#protocols">לכל הפרוטוקולים</a></div>
+          <div class="card-head"><h2>סיכומים ודוחות אחרונים</h2><a href="#protocols">לכל הסיכומים והדוחות</a></div>
           ${recentProto.length ? `<ul class="list">${recentProto.map((pr) => {
             const p = byId(db.projects, pr.projectId);
             return `<li data-proto="${pr.id}" style="cursor:pointer"><div class="grow"><div class="title">${esc(pr.title)}</div>
@@ -4184,7 +4184,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         ${open.length ? `<div class="tcubes">${open.map((t) => taskCube(t)).join('')}</div>` : '<div class="hint">אין משימות פתוחות בפרויקטים של הלקוח</div>'}
       </div>
       <div class="card card-pad" style="margin-bottom:18px">
-        <div class="card-head"><h2>דוחות וסיכומים מכל הפרויקטים (${d.protos.length})</h2><a href="#protocols">לעמוד הפרוטוקולים</a></div>
+        <div class="card-head"><h2>דוחות וסיכומים מכל הפרויקטים (${d.protos.length})</h2><a href="#protocols">לסיכומים ודוחות</a></div>
         <div id="clProtos">${d.protos.map((pr) => protoCardHtml(pr)).join('') || '<div class="hint">עדיין אין דוחות או סיכומים שנכתבו באתר לפרויקטים של הלקוח</div>'}</div>
       </div>
       ${d.dpDocs.length ? `<div class="card card-pad" style="margin-bottom:18px">
@@ -5019,7 +5019,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <div id="projProtos">${st.protos.map((pr) => protoCardHtml(pr, { hideProject: true })).join('') || '<div class="hint">עדיין אין דוחות או סיכומים שנכתבו באתר לפרויקט הזה</div>'}</div>
         </div>
         ${dpDocs.length ? `<div class="card card-pad" style="margin-bottom:18px">
-          <div class="card-head"><h2>סיכומי פגישות ודוחות מה-Drive (${dpDocs.length})</h2><a href="#protocols" data-dpall>לעמוד הפרוטוקולים</a></div>
+          <div class="card-head"><h2>סיכומי פגישות ודוחות מה-Drive (${dpDocs.length})</h2><a href="#protocols" data-dpall>לסיכומים ודוחות</a></div>
           <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
           <div class="dp-status hint" style="margin:10px 0 0">${driveProtoStatusHtml()}</div>
         </div>` : ''}`;
@@ -7354,7 +7354,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // One client: its general documents, then its projects (those with documents first, finished projects last).
       const projects = (cname === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === cname));
       const lastOf = (p) => ((all.find((e) => e.p === p) || {}).date || '');
-      const ordered = projects.slice().sort((a, b) => (a.status === 'done') - (b.status === 'done') || lastOf(b).localeCompare(lastOf(a)) || (a.name || '').localeCompare(b.name || '', 'he'));
+      const ordered = projects.slice().sort((a, b) => lastOf(b).localeCompare(lastOf(a)) || (a.name || '').localeCompare(b.name || '', 'he'));
       const lg = cname === '_none' ? '' : clientLogo(cname);
       body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
         <div class="pc-client">${cname === '_none' ? '' : `<span class="cl-logo">${clientLogoHtml(cname, lg, '', 'cl-av')}</span>`}<h2>${esc(cname === '_none' ? 'ללא לקוח' : cname)}</h2>
@@ -7371,13 +7371,21 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const lg = name === '_none' ? '' : clientLogo(name);
         return `<div class="card prtile pc-cl ${ed ? 'st-edit' : ''}" data-cl="${esc(name)}" title="הדוחות והסיכומים של ${esc(name === '_none' ? 'פרויקטים ללא לקוח' : name)}">
           <div class="pc-cl-top">${name === '_none' ? '<span class="cl-logo">🗂️</span>' : `<span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>`}<b>${esc(name === '_none' ? 'ללא לקוח' : name)}</b></div>
-          <div class="pc-kind">${ps.length} פרויקטים${es.length ? ' · עדכון אחרון ' + esc(shortDate(es[0].date)) : ''}${ed ? ' · <span class="pc-ed">✏️ ' + ed + ' בעריכה</span>' : ''}</div></div>`;
+          <div class="pc-kind">${ps.length} פרויקטים${(name === '_none' ? (es[0] || {}).date : clientLast(name)) ? ' · עדכון אחרון ' + esc(shortDate(name === '_none' ? es[0].date : clientLast(name))) : ''}${ed ? ' · <span class="pc-ed">✏️ ' + ed + ' בעריכה</span>' : ''}</div></div>`;
       };
-      body = `<div class="prtiles pc-grid pc-clients">${clients.map(tile).join('')}${noClient.length ? tile('_none') : ''}</div>`
+      // The clients by date: the one with the latest document (of its projects or its own general ones) first.
+      const clientLast = (name) => {
+        const ps = db.projects.filter((p) => clientKey(p) === name);
+        const own = (all.find((e) => e.p && ps.includes(e.p)) || {}).date || '';
+        const gen = [slotHist(name)[0], slotHist(SLOT_MEET + name)[0]].map((it) => (it && it.date) || '');
+        return [own].concat(gen).sort().pop() || '';
+      };
+      const byDate = clients.map((c) => [c, clientLast(c)]).sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0], 'he')).map((x) => x[0]);
+      body = `<div class="prtiles pc-grid pc-clients">${byDate.map(tile).join('')}${noClient.length ? tile('_none') : ''}</div>`
         + (clients.length || noClient.length ? '' : '<div class="card empty">אין עדיין פרויקטים</div>');
     }
     el.innerHTML = `
-      <div class="toolbar"><input class="input search" id="pq" placeholder="חיפוש בכל הדוחות והסיכומים..." value="${esc(ui.protoQ)}"></div>
+      <div class="toolbar"><input class="input search" id="pq" placeholder="חיפוש בכל הסיכומים והדוחות..." value="${esc(ui.protoQ)}"></div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
       <div id="protoList">${body}</div>`;
     $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); window.scrollTo(0, 0); }));
