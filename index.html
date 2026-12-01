@@ -483,6 +483,15 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .ev-people li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
 .ev-rs { font-weight: 700; width: 14px; text-align: center; }
 .ev-desc { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: #f6f7f9; border-radius: 8px; padding: 10px 12px; max-height: 320px; overflow-y: auto; }
+.ev-rsvp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.ev-rsvp .rq { font-size: 13px; color: var(--muted); }
+.ev-rsvp .rq.wait { color: var(--amber); font-weight: 700; }
+.ev-rsvp button { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 3px 12px; font: inherit; font-size: 13px; cursor: pointer; color: inherit; }
+.ev-rsvp button:hover { border-color: var(--primary); }
+.ev-rsvp button.on[data-rsvp=accepted] { background: var(--green); border-color: var(--green); color: #fff; }
+.ev-rsvp button.on[data-rsvp=declined] { background: var(--red); border-color: var(--red); color: #fff; }
+.ev-rsvp button.on[data-rsvp=tentative] { background: var(--amber); border-color: var(--amber); color: #fff; }
+.ev-rsvp button:disabled { opacity: .6; cursor: wait; }
 .ev-acts { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
 .g-ev[data-evid] { cursor: pointer; border-radius: 8px; }
 /* Meetings tab: every meeting its own card, the hours big and bold */
@@ -10007,9 +10016,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const link = meetLink(e);
       const place = e.location && !(link && e.location.includes(link)) && !/^https?:\/\//i.test(e.location.trim()) ? e.location : '';
       return head + `<div class="g-ev" data-evid="${esc(e.id)}"><div class="time">${allDay ? 'כל היום' : timeOf(st) + (e.end && e.end.dateTime ? '–' + timeOf(new Date(e.end.dateTime)) : '')}</div>
-        <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}
+        <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}${evMe(e) && e.organizer ? ` <span class="hint">· הזמנה מ${esc(e.organizer.displayName || e.organizer.email || '')}</span>` : ''}
         ${place ? `<div class="hint g-place">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}" target="_blank" rel="noopener">${esc(place)}</a> · <a href="https://waze.com/ul?navigate=yes&q=${encodeURIComponent(place)}" target="_blank" rel="noopener">ניווט ב-Waze</a></div>` : ''}
-        ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}</div></div>`;
+        ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}${rsvpHtml(e)}</div></div>`;
     }).join('');
   }
   // The video link of a meeting: Google Meet / a conference the calendar knows, or a Zoom / Meet / Teams link
@@ -10053,6 +10062,32 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   };
   const linkify = (t) => esc(t).replace(/https?:\/\/[^\s<>()"']+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
   const EV_RSVP = { accepted: ['✓', 'אישר/ה', 'var(--green)'], declined: ['✕', 'דחה/תה', 'var(--red)'], tentative: ['?', 'אולי', 'var(--amber)'], needsAction: ['…', 'טרם השיב/ה', 'var(--muted)'] };
+  // An invitation from someone else: the user answers it here (yes / no / maybe), without opening Google Calendar.
+  const evMe = (e) => (e && !e.fromZoom && e.id && (e.attendees || []).find((a) => a.self && !a.organizer && !a.resource)) || null;
+  function rsvpHtml(e) {
+    const me = evMe(e); if (!me) return '';
+    const st = me.responseStatus || 'needsAction';
+    const b = (k, label) => `<button type="button" data-rsvp="${k}" data-rsvpid="${esc(e.id)}" class="${st === k ? 'on' : ''}" aria-pressed="${st === k}">${label}</button>`;
+    return `<div class="ev-rsvp" data-rsvpfor="${esc(e.id)}"><span class="rq${st === 'needsAction' ? ' wait' : ''}">${st === 'needsAction' ? 'ממתין לתשובתך:' : 'להגיע?'}</span>${b('accepted', '✅ מאשר')}${b('declined', '❌ דוחה')}${b('tentative', '🤔 אולי')}</div>`;
+  }
+  const RSVP_DONE = { accepted: 'אישרת הגעה לפגישה', declined: 'דחית את הזימון', tentative: 'סימנת "אולי"' };
+  document.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-rsvp]'); if (!b) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const id = b.dataset.rsvpid, status = b.dataset.rsvp, e = evSeen.get(id);
+    if (!e || b.classList.contains('on')) return;
+    const box = b.closest('.ev-rsvp');
+    $$('button', box).forEach((x) => { x.disabled = true; });
+    try {
+      const upd = await G.calendar.respond(id, status);
+      e.attendees = upd.attendees || (e.attendees || []).map((a) => (a.self ? Object.assign({}, a, { responseStatus: status }) : a));
+      $$('.ev-rsvp').forEach((x) => { if (x.dataset.rsvpfor === id) x.outerHTML = rsvpHtml(e); });
+      toast(RSVP_DONE[status] + ' · המארגן/ת יקבל/תקבל עדכון');
+    } catch (x) {
+      $$('button', box).forEach((y) => { y.disabled = false; });
+      toast('השליחה נכשלה: ' + (x && x.code === 'not_invited' ? 'את/ה לא מופיע/ה ברשימת המוזמנים' : gErr(x)));
+    }
+  }, true);
   function openEventView(e) {
     if (!e) return;
     const allDay = !!e.start.date;
@@ -10076,13 +10111,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${e.location ? row('📍', `${esc(e.location)} <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}" target="_blank" rel="noopener" class="hint">(מפה)</a>`) : ''}
       ${video ? row('🎥', `<a class="btn sm primary" href="${esc(video)}" target="_blank" rel="noopener">הצטרפות ל${meetKind(video)}</a> <button type="button" class="btn sm" data-copylink="${esc(video)}">📋 העתקת קישור</button> <span class="hint" dir="ltr">${esc(video.replace(/^https?:\/\//, ''))}</span>`) : ''}
       ${proj ? row('🏗️', `<a href="${projectHref(proj)}" data-evclose>${esc(proj.name)}</a>`) : ''}
+      ${evMe(e) ? row('📨', `<b>הזמנה מ${esc(org || '')}</b>${rsvpHtml(e)}`) : ''}
       ${people.length ? row('👥', `<b>${people.length} משתתפים</b>${going ? ` <span class="hint">(${going} אישרו)</span>` : ''}<ul class="ev-people">${people.map(person).join('')}</ul>`) : org ? row('👤', 'מארגן/ת: ' + esc(org)) : ''}
       ${desc ? row('📝', `<div class="ev-desc">${linkify(desc)}</div>`) : row('📝', '<span class="hint">אין תיאור לפגישה</span>')}
       ${(e.attachments || []).length ? row('📎', e.attachments.map((a) => `<a href="${esc(a.fileUrl)}" target="_blank" rel="noopener">${esc(a.title || 'קובץ מצורף')}</a>`).join('<br>')) : ''}
       <div class="ev-acts">
         <button type="button" class="btn sm" data-evproto>📝 סיכום פגישה</button>
         <button type="button" class="btn sm" data-evtask>✅ משימה מהפגישה</button>
-        ${canEditEvent(e) ? '<button type="button" class="btn sm primary" data-evedit>✏️ עריכה</button><button type="button" class="btn sm" data-evcancel style="color:var(--red)">🗑️ ביטול הפגישה</button>' : e.htmlLink ? `<a class="btn sm" href="${esc(e.htmlLink)}" target="_blank" rel="noopener" title="רק מי שקבע את הפגישה יכול לערוך אותה. אפשר להשיב ולראות אותה ביומן של Google">פתיחה ב-Google Calendar ↗</a>` : ''}
+        ${canEditEvent(e) ? '<button type="button" class="btn sm primary" data-evedit>✏️ עריכה</button><button type="button" class="btn sm" data-evcancel style="color:var(--red)">🗑️ ביטול הפגישה</button>' : e.htmlLink ? `<a class="btn sm" href="${esc(e.htmlLink)}" target="_blank" rel="noopener" title="רק מי שקבע את הפגישה יכול לערוך אותה">פתיחה ב-Google Calendar ↗</a>` : ''}
       </div></div>`, null);
     $('#modalForm button[type=submit]').style.display = 'none';
     const body = $('#modalBody');

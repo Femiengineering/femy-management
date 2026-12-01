@@ -280,6 +280,19 @@
     await api(await token(), CAL + '/' + encodeURIComponent(eventId) + '?sendUpdates=' + (notify || 'none'), { method: 'DELETE' });
   }
 
+  // Answers an invitation (accepted / declined / tentative) as in Google Calendar: the user's own attendee entry
+  // gets the new answer, and Google tells the organizer. Returns the updated event.
+  async function respondEvent(eventId, status, calendarId) {
+    const tok = await token();
+    const url = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendarId || 'primary') + '/events/' + encodeURIComponent(eventId);
+    const e = await (await api(tok, url)).json();
+    const list = e.attendees || [];
+    const me = list.find((a) => a.self);
+    if (!me) throw Object.assign(new Error('not_invited'), { code: 'not_invited' });
+    const attendees = list.map((a) => (a.self ? Object.assign({}, a, { responseStatus: status }) : a));
+    return (await api(tok, url + '?sendUpdates=all', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attendees }) })).json();
+  }
+
   // ---------- Google contacts (People API): participants for a new meeting ----------
   // Searches the user's contacts and "other contacts" (people they have mailed). Google asks for one empty
   // search first to warm its cache, so the first real search does that before.
@@ -854,7 +867,7 @@
 
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
-    calendar: { events, create: createEvent, remove: removeEvent },
+    calendar: { events, create: createEvent, remove: removeEvent, respond: respondEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
