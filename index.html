@@ -3817,7 +3817,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (o.interactive) await G.token();
       let live = CDoc.fromDoc(await G.docs.get(id));
       const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.err = ''; st.conflict = false; save(); };
-      if (!rep.blocks || o.reload) { loadAnew(); if (o.interactive) toast('התוכן נטען מהקובץ'); return; }
+      if (!rep.blocks || o.reload) {
+        loadAnew();
+        const r0 = cur(); if (r0 && applyNewDates(r0)) { save(); st.again = true; }
+        if (o.interactive) toast('התוכן נטען מהקובץ');
+        return;
+      }
       let snap = clone(rep.blocks); const work = clone(snap);
       if (!CDoc.sameStruct(work, live)) {
         // The document's layout changed in Google Docs: with nothing pending on the site, simply load it anew.
@@ -3902,6 +3907,50 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const next = parts.length === 3 ? [p2(d.getDate()), p2(d.getMonth() + 1), yy].join(sep) : [p2(d.getMonth() + 1), String(d.getFullYear()).slice(2)].join(sep);
     return t.replace(m[0], next);
   }
+  // The dates of the previous report inside the new one's text become today's, each in its own format
+  // ("16.08.26" -> "01.12.26", "16/08/2026" -> "01/12/2026"); a month and year ("08.26") moves to this month.
+  // day: 'YYYY-MM-DD' (or 'YYYY-MM' for a report named by its month).
+  function moveDates(text, day) {
+    if (!day) return text;
+    const [y0, m0, d0] = day.split('-').map(Number);
+    const now = new Date(); const p2 = (n) => String(n).padStart(2, '0');
+    const fit = (v, like) => (like.length === 2 ? p2(v) : String(v));
+    let out = String(text || '').replace(/(^|[^\d])(\d{1,2})([./-])(\d{1,2})\3(\d{4}|\d{2})(?!\d)/g, (all, pre, d, sep, m, y) => {
+      const yy = y.length === 2 ? 2000 + Number(y) : Number(y);
+      if (!d0 || Number(d) !== d0 || Number(m) !== m0 || yy !== y0) return all;
+      return pre + [fit(now.getDate(), d), fit(now.getMonth() + 1, m), y.length === 4 ? String(now.getFullYear()) : String(now.getFullYear()).slice(2)].join(sep);
+    });
+    if (!d0) out = out.replace(/(^|[^\d./-])(\d{1,2})([./])(\d{2}|\d{4})(?![\d./-])/g, (all, pre, m, sep, y) => {
+      const yy = y.length === 2 ? 2000 + Number(y) : Number(y);
+      if (Number(m) !== m0 || yy !== y0) return all;
+      return pre + fit(now.getMonth() + 1, m) + sep + (y.length === 4 ? String(now.getFullYear()) : String(now.getFullYear()).slice(2));
+    });
+    return out;
+  }
+  // The day (or month) a report's name carries: "סטטוס עיריית בני ברק 16.08.26" -> '2026-08-16'.
+  function titleDay(title) {
+    const t = String(title || '');
+    let m = t.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/);
+    const p2 = (n) => String(n).padStart(2, '0');
+    if (m) { const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]); return y + '-' + p2(m[2]) + '-' + p2(m[1]); }
+    m = t.match(/(?:^|[^\d./-])(\d{1,2})[./](\d{2}|\d{4})(?![\d./-])/);
+    if (m) { const y = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]); return y + '-' + p2(m[1]); }
+    return '';
+  }
+  function applyNewDates(r) {
+    const rv = r && r.review; if (!rv || !rv.day || rv.datesDone || !r.blocks) return false;
+    const fix = (u) => { if (!u || u.ro) return; const x = moveDates(u.x, rv.day); if (x !== u.x) u.x = x; };
+    r.blocks.forEach((b) => { if (b.t === 'p') fix(b); else if (b.t === 'tbl') b.rows.forEach((row) => row.c.forEach(fix)); });
+    rv.datesDone = true;
+    return true;
+  }
+  // "+ חדש": a copy of the current file (all its design and pictures), named with today's date, its dates moved to today.
+  function newSlotDoc(name) {
+    if (ensureClientRep(name)) save();
+    const r = clientRep(name);
+    if (!r || !r.docId) { toast('קודם בוחרים בנתיב את קובץ ה-Docs שממנו ממשיכים'); openSlotPath(name); return; }
+    openNewClientRep(name);
+  }
   function openNewClientRep(name) {
     const r = clientRep(name); if (!r || !r.docId) return;
     if (r.blocks && !CDoc.isClean(r.blocks)) { toast('יש שינויים שעוד לא נכתבו לדוח הנוכחי. לחצו "שמירה" ואז צרו דוח חדש'); return; }
@@ -3913,12 +3962,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const nm = String((data && data.rname) || '').trim() || nextRepName(from);
       try {
         const f = await G.drive.copy(r.docId, nm, r.folder || '');
-        clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from } });
-        repState[name] = {}; save(); render();
-        toast('נוצר דוח חדש: ' + nm);
+        clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from, day: titleDay(from) || ((slotHist(name).find((it) => (it.files || []).some((x) => x.id === r.docId)) || {}).date || '') } });
+        repState[name] = {}; save();
+        if (location.hash !== slotHref(name)) location.hash = slotHref(name); else render();
+        toast('נוצר ' + (slotIsMeet(name) ? 'סיכום' : 'דוח') + ' חדש: ' + nm);
         syncClientRep(name, { interactive: true });
       } catch (e) { toast('הדוח החדש לא נוצר: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה ליצור קובץ בתיקייה של הדוח' : gErr(e))); }
-    }, () => {});
+    });
+    $('#modalForm button[type=submit]').textContent = 'יצירה';
   }
   function openClientRepForm(name) {
     const r = clientRep(name);
@@ -4041,6 +4092,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repsync ${st.busy ? 'disabled' : ''} title="כתיבת השינויים לקובץ ה-Docs (וטעינת מה שהשתנה בו)">💾 שמירה</button>
           ${r.blocks ? `<button type="button" class="btn sm primary" data-repfinish title="${r.pdfId && r.pdfFor === id ? 'שמירה, ו-PDF בתיקייה במקום הקודם' : 'שמירה, ו-PDF בתיקייה'}">✓ סיום עריכה</button>` : ''}` : ''}
           ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
+          ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
           <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
           ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
         </div>
@@ -4069,6 +4121,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const page = $('.crep-page', el);
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
+    const rnb = $('[data-repnew]', page); if (rnb) rnb.addEventListener('click', () => newSlotDoc(name));
     const pvb = $('[data-reppv]', page);
     if (pvb) pvb.addEventListener('click', () => { const sp = pvb.closest('.crep-split'); const off = sp.classList.toggle('pv-off'); pvb.textContent = off ? 'הצגה' : 'הסתרה'; });
     const fb = $('[data-repfinish]', page); if (fb) fb.addEventListener('click', () => finishClientRep(name));
@@ -7309,6 +7362,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="pc-kind">${clientRepSub(k)}</div>
       ${last ? `<a class="prtile-last" href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
       <div class="pc-acts"><a class="btn sm primary" href="${slotHref(k)}">✏️ עריכה</a>
+        <button type="button" class="btn sm" data-slotnew="${esc(k)}" title="${slotIsMeet(k) ? 'סיכום חדש' : 'דוח חדש'}: עותק של האחרון, עם כל העיצוב והתמונות, בתאריך של היום">➕</button>
         ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
         <button type="button" class="btn sm" data-slotmore="${esc(k)}" title="נתיב, תיקייה וקובץ Docs">⋯</button></div>
     </div>`;
@@ -7338,6 +7392,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       body = `<button class="btn sm ghost" data-tilesback style="margin-bottom:10px">→ ${esc(slotClient(openS))}</button>
         <div class="group-head"><h2>${slotIcon(openS)} ${esc(slotLabel(openS))} · ${esc(slotClient(openS))}</h2><span class="count">${items.length} מסמכים${r && r.title ? ' · נערך: ' + esc(r.title) : ''}</span>
           <a class="btn sm primary" href="${slotHref(openS)}">✏️ עריכה</a>
+          <button class="btn sm" data-slotnew="${esc(openS)}">➕ ${slotIsMeet(openS) ? 'סיכום חדש' : 'דוח חדש'}</button>
           ${r && r.pdfLink && r.pdfFor === r.docId ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener">📑 PDF</a>` : ''}
           <button class="btn sm" data-slotmore="${esc(openS)}">⋯</button></div>
         ${items.map((it) => driveProtoHtml(it, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
@@ -7421,6 +7476,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         { label: '🏗️ לדף הפרויקט', fn: () => { location.hash = projectHref(p); } },
       ].filter(Boolean), { align: 'end' });
     }));
+    $$('[data-slotnew]', el).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); newSlotDoc(b.dataset.slotnew); }));
     $$('[data-slotmore]', el).forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation(); e.preventDefault();
       const k = b.dataset.slotmore; const r = clientRep(k);
