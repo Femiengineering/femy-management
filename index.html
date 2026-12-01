@@ -9443,14 +9443,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // The video link of a meeting: Google Meet / a conference the calendar knows, or a Zoom / Meet / Teams link
   // written in its place or description (that is where a Zoom meeting opened from the site keeps it).
-  const MEET_RE = /https?:\/\/(?:[\w-]+\.)*(?:zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com)\/[^\s<>"'()]+/i;
+  const MEET_RE = /https?:\/\/(?:[\w-]+\.)*(?:zoom\.us|zoom\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com)\/[^\s<>"'()]+/i;
+  // Google Meet links are not shown: the office meets on Zoom, and Google adds a Meet link to many events by itself.
   function meetLink(e) {
-    const conf = e.hangoutLink || ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((x) => x.entryPointType === 'video').map((x) => x.uri)[0];
+    const conf = ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((x) => x.entryPointType === 'video' && !/meet\.google\.com/i.test(x.uri || '')).map((x) => x.uri)[0];
     if (conf) return conf;
     const m = MEET_RE.exec((e.location || '') + ' ' + (e.description || ''));
     return m ? m[0].replace(/&amp;/g, '&').replace(/[.,;]+$/, '') : '';
   }
-  const meetKind = (u) => (/zoom\./i.test(u) ? 'זום' : /meet\.google/i.test(u) ? 'Google Meet' : /teams\./i.test(u) ? 'Teams' : 'שיחת הווידאו');
+  const meetKind = (u) => (/zoom\./i.test(u) ? 'זום' : /teams\./i.test(u) ? 'Teams' : 'שיחת הווידאו');
   // The calendar's events, with the company Zoom account's upcoming meetings that are not in it, by start time.
   function withZoomMeetings(evs, zms, days) {
     const known = (evs || []).map((e) => [(e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.zoomId) || '', e.location || '', e.description || ''].join(' ')).join(' ');
