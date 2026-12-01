@@ -1715,6 +1715,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     <form class="modal" id="modalForm">
       <div class="modal-head">
         <h3 id="modalTitle"></h3>
+        <span class="spacer" style="flex:1"></span>
+        <button type="button" class="btn sm danger" id="modalDelTop" style="display:none;margin-inline-end:8px"></button>
         <button type="button" class="icon-btn" data-close aria-label="סגירה">✕</button>
       </div>
       <div class="modal-body" id="modalBody"></div>
@@ -7287,7 +7289,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const hist = slotHist(k);
     const last = hist[0];
     const done = r && r.pdfLink && r.pdfFor === r.docId;
-    return `<div class="card prtile pc ${r && r.blocks && CDoc && !CDoc.isClean(r.blocks) ? 'st-edit' : r && r.docId ? 'st-done' : ''}">
+    return `<div class="card prtile pc ${r && r.blocks && CDoc && !CDoc.isClean(r.blocks) ? 'st-edit' : r && r.docId ? 'st-done' : ''}" data-tile="${esc('slot:' + k)}" title="כל המסמכים של ${esc(slotLabel(k))}">
       <div class="prtile-head"><b>${slotIcon(k)} ${slotLabel(k)}</b>${hist.length ? `<span class="n">${hist.length}</span>` : ''}</div>
       <div class="pc-kind">${clientRepSub(k)}</div>
       ${last ? `<a class="prtile-last" href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
@@ -7305,6 +7307,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const noClient = db.projects.filter((p) => !clientKey(p));
     const cname = ui.protoClient && (clients.includes(ui.protoClient) || ui.protoClient === '_none') ? ui.protoClient : '';
     const openP = ui.protoOpenGroup && byId(db.projects, ui.protoOpenGroup);
+    const openS = !openP && String(ui.protoOpenGroup || '').indexOf('slot:') === 0 ? ui.protoOpenGroup.slice(5) : '';
     let body = '';
     if (q) {
       // A search: every matching document, by project.
@@ -7313,6 +7316,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       list.forEach((e) => { const k = e.p ? e.p.id : e.drive && e.drive.group ? 'g:' + e.drive.group : '_none'; if (!map.has(k)) map.set(k, { p: e.p, label: e.p ? e.p.name : e.drive && e.drive.group ? e.drive.group : 'כללי', items: [] }); map.get(k).items.push(e); });
       body = Array.from(map.values()).map((g) => `<div class="group-head"><h2>${g.p ? `<a href="${projectHref(g.p)}">${esc(g.label)}</a>` : esc(g.label)}</h2><span class="count">${g.items.length}</span></div>`
         + g.items.map((e) => cardHtml(e, { hideProject: true })).join('')).join('') || '<div class="card empty">לא נמצאו מסמכים</div>';
+    } else if (openS) {
+      // A client's general documents (its status reports / meeting summaries): all of them, like a project.
+      const items = slotHist(openS);
+      const r = clientRep(openS);
+      body = `<button class="btn sm ghost" data-tilesback style="margin-bottom:10px">→ ${esc(slotClient(openS))}</button>
+        <div class="group-head"><h2>${slotIcon(openS)} ${esc(slotLabel(openS))} · ${esc(slotClient(openS))}</h2><span class="count">${items.length} מסמכים${r && r.title ? ' · נערך: ' + esc(r.title) : ''}</span>
+          <a class="btn sm primary" href="${slotHref(openS)}">✏️ עריכה</a>
+          ${r && r.pdfLink && r.pdfFor === r.docId ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener">📑 PDF</a>` : ''}
+          <button class="btn sm" data-slotmore="${esc(openS)}">⋯</button></div>
+        ${items.map((it) => driveProtoHtml(it, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
     } else if (openP) {
       // One project: all of its documents.
       const items = all.filter((e) => e.p === openP);
@@ -7355,7 +7368,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); window.scrollTo(0, 0); }));
     const cb = $('[data-clback]', el); if (cb) cb.addEventListener('click', () => { ui.protoClient = ''; renderProtocols(el); });
     const back = $('[data-tilesback]', el);
-    if (back) back.addEventListener('click', () => { ui.protoClient = clientKey(openP) || '_none'; ui.protoOpenGroup = ''; renderProtocols(el); });
+    if (back) back.addEventListener('click', () => { ui.protoClient = openS ? slotClient(openS) : clientKey(openP) || '_none'; ui.protoOpenGroup = ''; renderProtocols(el); });
     $$('[data-tile]', el).forEach((t) => t.addEventListener('click', (e) => {
       if (e.target.closest('a[target], a[data-nogo], button, a[href^="#client"]')) return;
       e.preventDefault();
@@ -8234,6 +8247,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const delKind = () => ({ supervision: 'הדוח', meeting: 'הסיכום' }[curTpl] || 'הפרוטוקול');
     const delBtn = $('#modalDelete');
     delBtn.style.display = ''; delBtn.textContent = '🗑 מחיקת ' + delKind();
+    // Also at the top of the window, for a report that was started and is not needed.
+    const delTop = $('#modalDelTop'); delTop.style.display = ''; delTop.textContent = '🗑 מחיקת ' + delKind(); delTop.onclick = () => delBtn.click();
     delBtn.dataset.note = 'המסמך יימחק לכל המשתמשים. קובץ ה-Google Docs של הפרויקט לא נמחק.';
     modalDelete = () => {
       if (rec) db.protocols = db.protocols.filter((x) => x.id !== rec.id);
@@ -12251,6 +12266,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
     del.style.display = onDelete ? '' : 'none'; del.textContent = 'מחיקה';
+    const delTop = $('#modalDelTop'); if (delTop) { delTop.style.display = 'none'; delTop.onclick = null; }
     const gf = $('#modalGdoc'); gf.style.display = 'none'; $('[data-gdocst]', gf).dataset.id = ''; $('[data-gdocst]', gf).innerHTML = ''; $('[data-gdocfoot]', gf).onclick = null; $('[data-gdocfoot]', gf).textContent = '📝 עדכון קובץ ה-Google Docs';
     del.dataset.note = deleteNote || '';
     $('#modalBg').classList.add('show');
