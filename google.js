@@ -803,7 +803,8 @@
     return out;
   }
   // A copy of a file, in the same folder (a new monthly report from the previous one).
-  async function copy(id, name) { return json(`${DAPI}/${encodeURIComponent(id)}/copy?fields=id,name,webViewLink&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }); }
+  // A copy of a file (with all its design), in parentId when given, else next to the original.
+  async function copy(id, name, parentId) { return json(`${DAPI}/${encodeURIComponent(id)}/copy?fields=id,name,webViewLink,parents&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parentId ? { name, parents: [parentId] } : { name }) }); }
   async function meta(id, fields) { return json(`${DAPI}/${encodeURIComponent(id)}?fields=${encodeURIComponent(fields || 'id,name,parents')}&supportsAllDrives=true`); }
   async function folderName(id) { return (await json(`${DAPI}/${encodeURIComponent(id)}?fields=name&supportsAllDrives=true`)).name || ''; }
   // Downloads a Google file converted to another format (for example a Sheet as .xlsx).
