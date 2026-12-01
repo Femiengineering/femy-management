@@ -6569,17 +6569,21 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoProjName = (pr) => { const p = byId(db.projects, pr.projectId); return p ? p.name : ''; };
   // Supervision reports and meeting summaries are numbered per project ("דוח פיקוח 09", "סיכום פגישה 05").
   const protoNo = (pr) => (pr && (pr.template === 'supervision' || pr.template === 'meeting') && pr.reportNo ? String(pr.reportNo) : '');
+  // Without a number, a report / summary goes by its date ("סיכום פגישה 23.11.26").
+  const protoDateTag = (pr) => (pr && pr.date ? pr.date.slice(8, 10) + '.' + pr.date.slice(5, 7) + '.' + pr.date.slice(2, 4) : '');
   const protoHeading = (pr) => {
     const t = protoTpl(pr);
     if (!t) return 'פרוטוקול: ' + (pr.title || '');
-    if (pr.template === 'supervision') return t.label + (pr.reportNo ? ' - ' + pr.reportNo : '');
+    if (pr.template === 'supervision') return t.label + (pr.reportNo ? ' - ' + pr.reportNo : protoDateTag(pr) ? ' ' + protoDateTag(pr) : '');
+    if (pr.template === 'meeting') return t.label + (protoNo(pr) ? ' ' + protoNo(pr) : protoDateTag(pr) ? ' ' + protoDateTag(pr) : '') + (pr.title ? ' - ' + pr.title : '');
     return t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') + (pr.title ? ' - ' + pr.title : '');
   };
   // "הנדון" at the top of the document: typed by hand (pr.subject), else made from the project, the name and the number.
   function protoAutoSubject(pr) {
     const proj = byId(db.projects, pr.projectId);
     return [proj && proj.name, pr.template === 'supervision' ? (pr.title ? pr.title + ' - ' : '') + 'דוח פיקוח' + (pr.reportNo ? ' - ' + pr.reportNo : '')
-      : pr.template === 'meeting' && protoNo(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום מס\' ' + protoNo(pr) : pr.title].filter(Boolean).join('\n');
+      : pr.template === 'meeting' && protoNo(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום מס\' ' + protoNo(pr)
+      : pr.template === 'meeting' && protoDateTag(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום פגישה ' + protoDateTag(pr) : pr.title].filter(Boolean).join('\n');
   }
   const protoFileName = (pr, ext) => {
     const t = protoTpl(pr);
@@ -7402,9 +7406,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!projectId || !PROTO_NO_RE[tpl]) return '';
     const kind = tpl === 'supervision' ? 'report' : 'meeting';
     const docs = db.protocols.filter((x) => x.projectId === projectId && x.id !== exceptId && x.template !== 'tour' && protoKind(x) === kind)
-      .map((x) => ({ date: x.date || '', n: parseInt(x.reportNo, 10) || 0 }))
+      .map((x) => ({ date: x.date || '', n: parseInt(x.reportNo, 10) || 0, dated: true }))
       .concat(dprot.items.filter((it) => it.kind === kind && (dpProject(it) || {}).id === projectId && !dpOwn(it))
-        .map((it) => { const m = (it.title || '').match(PROTO_NO_RE[tpl]); return { date: it.date || '', n: m ? parseInt(m[1], 10) : 0 }; }));
+        .map((it) => { const m = (it.title || '').match(PROTO_NO_RE[tpl]); return { date: it.date || '', n: m ? parseInt(m[1], 10) : 0, dated: /\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(it.title || '') }; }));
+    // A project whose documents go by their date ("סיכום פגישת תכנון 23.11.26", at שפע), not by a number: the
+    // latest ones have no number and have a date in their name. The new one has no number either (its date names it).
+    const recent = docs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 3);
+    if (recent.length && recent.every((d) => !d.n) && recent.some((d) => d.dated)) return '';
     const numbered = docs.filter((d) => d.n > 0);
     let n = docs.length;
     if (numbered.length) {
@@ -7821,7 +7829,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${GOOGLE ? `<div class="field full" ${vis('supervision meeting')}><label>📄 תבנית מקובץ Docs קיים</label><select class="input" name="tplDoc" data-tpldoc></select>
         <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" data-tpldocfav> ⭐ זה הקובץ המועדף של הפרויקט</label>
         <span class="hint">בוחרים קובץ Google Docs מתיקיית הפרויקט כתבנית: הנושאים והטקסטים שבו מוצעים להעתקה. קובץ מועדף נטען לבד בכל דוח חדש בפרויקט.</span></div>` : ''}
-      <div class="field" ${vis('supervision meeting')}><label data-lbl-no>${p.template === 'meeting' ? 'מספר סיכום' : 'מספר דוח'}</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="01"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : ''}</span></div>
+      <div class="field" ${vis('supervision meeting')}><label data-lbl-no>${p.template === 'meeting' ? 'מספר סיכום' : 'מספר דוח'}</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="${!proto && !autoNo && p.projectId ? 'ללא מספר: לפי תאריך' : '01'}"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : !proto && p.projectId ? 'בפרויקט הזה המסמכים לפי תאריך, בלי מספר' : ''}</span></div>
       <div class="field"><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : p.template === 'supervision' ? 'נושא / שם הביקור (לא חובה)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : p.template === 'supervision' ? 'למשל: ביקור שלד קומה 3' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
       <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
         <span class="hint">ריק = נבנה אוטומטית משם הפרויקט, השם והמספר. אפשר לכתוב כאן כל נושא, ולשנות אותו בכל עת.</span></div>
@@ -7921,7 +7929,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const rn = $('[name="reportNo"]', body);
       if (rn.value && rn.value !== autoNo) return;
       rn.value = autoNo = nextReportNo(projSel.value, tplSel.value);
-      $('[data-no-hint]', body).textContent = autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : '';
+      $('[data-no-hint]', body).textContent = autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : projSel.value && PROTO_NO_RE[tplSel.value] ? 'בפרויקט הזה המסמכים לפי תאריך, בלי מספר' : '';
+      rn.placeholder = autoNo || !projSel.value ? '01' : 'ללא מספר: לפי תאריך';
     };
     // The general status of a supervision report asks the same "copy from the previous report?".
     const fieldDone = new Set(askDone0.filter((k) => /^f:/.test(k)).map((k) => (/^f:(doneWork|nextWork|notDone)$/.test(k) ? 'generalStatus' : k.slice(2))));
