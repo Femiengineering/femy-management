@@ -9934,13 +9934,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (cut > 0 && t.slice(0, cut).trim()) return { text: t.slice(0, cut).replace(/\s+$/, ''), quote: t.slice(cut) };
     return { text: t, quote: '' };
   }
-  // full: the newest mail of a conversation opens whole, its quoted part shown too.
-  function mailFrame(box, m, cids, full) {
+  function mailFrame(box, m, cids) {
     const link = (x) => esc(x).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
     let html, quote;
     if (m.html) ({ html, quote } = mailSplitQuote(m.html));
     else { const p = mailSplitQuoteText(m.text); html = `<div style="white-space:pre-wrap">${link(p.text)}</div>`; quote = p.quote ? `<div style="white-space:pre-wrap">${link(p.quote)}</div>` : ''; }
-    if (quote) html += `<div id="mailQuote"${full ? '' : ' hidden'}>${quote}</div>`;
+    if (quote) html += `<div id="mailQuote" hidden>${quote}</div>`;
     if (cids) html = html.replace(/cid:([^"'\s)>]+)/gi, (x, id) => cids[id] || x);
     const f = document.createElement('iframe');
     f.className = 'mr-frame';
@@ -9951,7 +9950,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     box.appendChild(f);
     if (quote) {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'mb-quotebtn mail-qbtn'; b.title = full ? 'הסתרת התוכן המצוטט' : 'הצגת התוכן המצוטט'; b.innerHTML = ms('more_horiz');
+      b.type = 'button'; b.className = 'mb-quotebtn mail-qbtn'; b.title = 'הצגת התוכן המצוטט'; b.innerHTML = ms('more_horiz');
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         try { const q = f.contentDocument.getElementById('mailQuote'); q.hidden = !q.hidden; b.title = q.hidden ? 'הצגת התוכן המצוטט' : 'הסתרת התוכן המצוטט'; fit(true); } catch (x) {}
@@ -10023,8 +10022,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $$('.mr-msg', area).forEach((box) => {
         const m = msgs[Number(box.dataset.i)];
         const body = $('.mr-body', box);
-        const show = (full) => { if (body.dataset.done) return; body.dataset.done = '1'; mailInline(m).then((cids) => mailFrame(body, m, cids, full)); };
-        if (box.classList.contains('open')) show(true);
+        const show = () => { if (body.dataset.done) return; body.dataset.done = '1'; mailInline(m).then((cids) => mailFrame(body, m, cids)); };
+        if (box.classList.contains('open')) show();
         $('[data-toggle]', box).addEventListener('click', () => { box.classList.toggle('open'); if (box.classList.contains('open')) show(); });
         $$('[data-file]', box).forEach((b) => b.addEventListener('click', () => {
           openMailFilePreview(m, m.files[Number(b.dataset.file)], b);
@@ -11306,7 +11305,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.matches('[data-toggle]') && !e.target.closest('button')) { box.classList.toggle('open'); if (box.classList.contains('open')) mbShowBody(box, m); mbRefreshHead(box, m); }
     };
     if (!msgs) return;
-    $$('.mb-msg.open', panel).forEach((box) => mbShowBody(box, msgs[Number(box.dataset.i)], Number(box.dataset.i) === msgs.length - 1));
+    $$('.mb-msg.open', panel).forEach((box) => mbShowBody(box, msgs[Number(box.dataset.i)]));
     // A reply that was being written stays when the page is drawn again.
     if (M.inline && M.inline.threadId === id && document.body.contains(panel)) { const host = $('#mbReplyHost', panel); host.innerHTML = ''; host.appendChild(M.inline.el); }
     const r = $('#mbRead', panel); if (r && M.inline && M.inline.threadId === id) r.scrollTop = 0; // the reply sits above the newest mail
@@ -11317,11 +11316,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (to) to.innerHTML = open ? `אל ${esc(mailAddrs([m.to, m.cc].filter(Boolean).join(',')).map((x) => (x.toLowerCase() === me ? 'אני' : mbShort(x))).join(', '))} <button class="mb-ic xs" data-details title="הצגת הפרטים">${ms('arrow_drop_down')}</button>` : `<span class="mb-msnip">${esc(m.snippet)}</span>`;
     const d = $('.mb-mdate', box); if (d) d.textContent = open ? mailFullWhen(m.date) + ' (' + mbAgo(m.date) + ')' : mbDate(m.date);
   }
-  function mbShowBody(box, m, full) {
+  function mbShowBody(box, m) {
     const body = $('.mb-mbody', box);
     if (!body || body.dataset.done) return;
     body.dataset.done = '1';
-    mailInline(m).then((cids) => mailFrame(body, m, cids, full));
+    mailInline(m).then((cids) => mailFrame(body, m, cids));
   }
   function mbPrint(msgs) {
     if (!msgs) return;
