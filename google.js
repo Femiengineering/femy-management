@@ -282,6 +282,9 @@
 
   // Answers an invitation (accepted / declined / tentative) as in Google Calendar: the user's own attendee entry
   // gets the new answer, and Google tells the organizer. Returns the updated event.
+  async function getEvent(eventId, calendarId) {
+    return json('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendarId || 'primary') + '/events/' + encodeURIComponent(eventId));
+  }
   async function respondEvent(eventId, status, calendarId) {
     const tok = await token();
     const url = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendarId || 'primary') + '/events/' + encodeURIComponent(eventId);
@@ -867,7 +870,7 @@
 
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
-    calendar: { events, create: createEvent, remove: removeEvent, respond: respondEvent },
+    calendar: { events, create: createEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
