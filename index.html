@@ -8511,9 +8511,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     });
   }
   // The "copy from the previous report?" strip: the previous text, copy / skip.
-  const protoAskHtml = (text, tpl) => `<div class="pi-ask"><span class="pi-ask-q">📋 להעתיק ${tpl === 'meeting' ? 'מהסיכום הקודם' : 'מהדוח הקודם'}?</span>
+  // ph: the previous row has photos, so they can also be kept alone (the text is written anew).
+  const protoAskHtml = (text, tpl, ph) => `<div class="pi-ask"><span class="pi-ask-q">📋 להעתיק ${tpl === 'meeting' ? 'מהסיכום הקודם' : 'מהדוח הקודם'}?</span>
     <span class="pi-ask-txt" title="${esc(text)}">${esc(text.length > 160 ? text.slice(0, 160) + '…' : text)}</span>
-    <span class="pi-ask-btns"><button type="button" class="btn sm primary" data-copy>העתקה</button><button type="button" class="btn sm" data-skip>דילוג</button></span></div>`;
+    <span class="pi-ask-btns"><button type="button" class="btn sm primary" data-copy>העתקה</button>${ph ? '<button type="button" class="btn sm" data-copyph title="משאירים את התמונות מהקודם, וכותבים טקסט חדש">📷 רק התמונות</button>' : ''}<button type="button" class="btn sm" data-skip>דילוג</button></span></div>`;
   const protoPrevText = (tpl, it) => PROTO_TPL[tpl].cols.filter((c) => c[0] !== 'topic' && (it[c[0]] || '').trim()).map((c) => c[1] + ': ' + noRed(it[c[0]]).trim().replace(/\s*\n\s*/g, ' / ')).join(' · ');
   // Rows still waiting for an answer: [index, key, previous item].
   function protoAskPending() {
@@ -8522,14 +8523,22 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return protoTopicKeys(cur).map((k, n) => [n, k, protoAsk.map.get(k)])
       .filter((x) => x[2] && !protoAsk.done.has(x[1]) && !protoHasContent(protoAsk.tpl, cur[x[0]]));
   }
-  // Answer one row (n) or all the waiting rows: copy the previous content, or skip (a topic that came only from
-  // the previous report is then removed).
+  // Answer one row (n) or all the waiting rows: copy the previous content, keep only its photos (copy 'ph': the
+  // topic and the photos, the text is written anew), or skip (a topic that came only from the previous report is
+  // then removed).
   function protoAskAnswer(rows, copy) {
     const cur = readProtoItems();
     const drop = new Set();
     rows.forEach(([n, k, prevIt]) => {
       protoAsk.done.add(k);
-      if (copy) {
+      if (copy === 'ph' && !photoIds(prevIt.photos).length) {
+        if (cur[n]._fromPrev) { if ((PROTO_TPL[protoAsk.tpl].topics || []).includes((cur[n].topic || '').trim())) delete cur[n]._fromPrev; else drop.add(n); }
+      } else if (copy === 'ph') {
+        const ph = Array.from(new Set(photoIds(prevIt.photos).concat(photoIds(cur[n].photos))));
+        cur[n] = Object.assign({}, cur[n], { photos: ph.join(',') });
+        ['photoPos', 'photoScale'].forEach((k) => { if (prevIt[k] && !cur[n][k]) cur[n][k] = prevIt[k]; });
+        delete cur[n]._fromPrev;
+      } else if (copy) {
         const ph = Array.from(new Set(photoIds(prevIt.photos).concat(photoIds(cur[n].photos))));
         cur[n] = Object.assign({}, prevIt);
         if (ph.length) cur[n].photos = ph.join(','); else { delete cur[n].photos; delete cur[n].photoPos; delete cur[n].photoScale; }
@@ -8633,8 +8642,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const waiting = items.filter((it, n) => askOf(it, n)).length;
       bar.innerHTML = waiting ? `<div class="pi-askbar">📋 ${esc(asking.prev.template === 'supervision' ? 'דוח פיקוח' + (asking.prev.reportNo ? ' ' + asking.prev.reportNo : '') : 'הסיכום' + (asking.prev.reportNo ? ' ' + asking.prev.reportNo : ''))}${asking.prev.date ? ' מ-' + esc(fmtDate(asking.prev.date)) : ''}${asking.prev._drive ? ' (מה-Drive' + (asking.prev._drive.ext === 'gdoc' ? ', Google Docs' : '') + ')' : ''}${asking.prev._tpl ? ' · תבנית מהפרויקט ' + esc(asking.prev._tpl) : ''}:
         ${waiting} נושאים ממתינים לתשובה. נושא שלא נענה לא ייכנס למסמך.
-        <span class="pi-ask-btns"><button type="button" class="btn sm primary" data-copyall>העתקת הכול</button><button type="button" class="btn sm" data-skipall>דילוג על הכול</button></span></div>` : '';
+        <span class="pi-ask-btns"><button type="button" class="btn sm primary" data-copyall>העתקת הכול</button>${items.some((it, n) => { const a = askOf(it, n); return a && photoIds(a.photos).length; }) ? '<button type="button" class="btn sm" data-phall title="בכל הנושאים: משאירים את התמונות מהקודם, וכותבים טקסט חדש. נושא בלי תמונות מדולג">📷 רק התמונות בכולם</button>' : ''}<button type="button" class="btn sm" data-skipall>דילוג על הכול</button></span></div>` : '';
       if (waiting) {
+        const pa = $('[data-phall]', bar); if (pa) pa.addEventListener('click', () => protoAskAll('ph'));
         $('[data-copyall]', bar).addEventListener('click', () => protoAskAll(true));
         $('[data-skipall]', bar).addEventListener('click', () => protoAskAll(false));
       }
@@ -8646,7 +8656,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // Between two topics: "+ סעיף חדש" inserts a new topic right there, not only at the end.
     const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}">+ סעיף חדש</button></div>` : '');
     box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}">
-      ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl) : ''}
+      ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl, photoIds(askOf(it, n).photos).length) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
@@ -8759,6 +8769,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (ask) {
         $('.pi-ask [data-copy]', row).addEventListener('click', () => protoAskAnswer([[n, keys[n], ask]], true));
         $('.pi-ask [data-skip]', row).addEventListener('click', () => protoAskAnswer([[n, keys[n], ask]], false));
+        const cph = $('.pi-ask [data-copyph]', row); if (cph) cph.addEventListener('click', () => protoAskAnswer([[n, keys[n], ask]], 'ph'));
       }
     });
     $$('[data-ins]', box).forEach((b) => b.addEventListener('click', () => {
