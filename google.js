@@ -20,6 +20,8 @@
     'https://www.googleapis.com/auth/drive.readonly', // browse the user's Drive files
     'https://www.googleapis.com/auth/drive.file', // create and update files the site made
     'https://www.googleapis.com/auth/drive', // write the reports into the Google Docs the office opened in the project folders
+    'https://www.googleapis.com/auth/contacts.readonly', // participants for a new meeting, from the user's Google contacts
+    'https://www.googleapis.com/auth/contacts.other.readonly', // ... and from the people they have mailed ("other contacts")
   ];
   const STORE = 'femy-google:';
 
@@ -74,7 +76,7 @@
   // "valid" = the site can call Google now without asking the user for anything.
   const valid = () => fresh() || !!(persistent && !serverDown && rec && rec.device);
   function status() {
-    return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
+    return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, contacts: rec && rec.scope ? /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
   }
   const onChange = (f) => listeners.push(f);
 
@@ -250,6 +252,7 @@
       body.end = { date: d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) };
     }
     if (ev.attendees && ev.attendees.length) body.attendees = ev.attendees.map((email) => ({ email }));
+    if (ev.zoomId) body.extendedProperties = { private: { zoomId: String(ev.zoomId) } };
     return body;
   }
   function addMinutes(hhmm, m) {
@@ -267,6 +270,51 @@
       catch (e) { if (e.status !== 404 && e.status !== 410) throw e; }
     }
     return (await api(tok, CAL + invite, { method: 'POST', headers: h, body })).json();
+  }
+
+  // ---------- Google contacts (People API): participants for a new meeting ----------
+  // Searches the user's contacts and "other contacts" (people they have mailed). Google asks for one empty
+  // search first to warm its cache, so the first real search does that before.
+  const PEOPLE = 'https://people.googleapis.com/v1/';
+  let peopleWarm = null;
+  async function contactSearch(q) {
+    if (!(rec && rec.scope && /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope))) return [];
+    const tok = await token();
+    const one = (path, mask) => api(tok, PEOPLE + path + '?' + new URLSearchParams({ query: q, readMask: mask, pageSize: '15' })).then((r) => r.json()).catch(() => ({}));
+    if (!peopleWarm) {
+      peopleWarm = Promise.all([
+        api(tok, PEOPLE + 'people:searchContacts?query=&readMask=names').catch(() => null),
+        api(tok, PEOPLE + 'otherContacts:search?query=&readMask=names').catch(() => null),
+      ]);
+    }
+    await peopleWarm;
+    const [a, b] = await Promise.all([one('people:searchContacts', 'names,emailAddresses'), one('otherContacts:search', 'names,emailAddresses')]);
+    const out = [], seen = new Set();
+    [].concat(a.results || [], b.results || []).forEach((x) => {
+      const p = x.person || {};
+      const name = ((p.names || [])[0] || {}).displayName || '';
+      (p.emailAddresses || []).forEach((e) => {
+        const email = String(e.value || '').toLowerCase();
+        if (email && !seen.has(email)) { seen.add(email); out.push({ name, email }); }
+      });
+    });
+    return out;
+  }
+
+  // ---------- Zoom: the company's account, through the connection server (worker/, docs/ZOOM-SETUP.md) ----------
+  let zoomState = null;
+  // { configured } — false when there is no server, or the company's Zoom keys are not set on it.
+  function zoomStatus() {
+    if (!server) return Promise.resolve({ configured: false });
+    if (!zoomState) zoomState = fetch(server + '/zoom/status').then((r) => r.json()).catch(() => { zoomState = null; return { configured: false, down: true }; });
+    return zoomState;
+  }
+  // m: { topic, start: 'YYYY-MM-DDTHH:MM' (local), duration (minutes), agenda } -> { id, join_url, password }
+  async function zoomCreate(m) {
+    return post('/zoom/meeting', Object.assign({ timezone: tz() }, m, { token: await token() }));
+  }
+  async function zoomUpcoming() {
+    return (await post('/zoom/upcoming', { token: await token() })).meetings || [];
   }
 
   // ---------- Gmail ----------
@@ -791,6 +839,8 @@
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
     calendar: { events, create: createEvent },
+    contacts: { search: contactSearch },
+    zoom: { status: zoomStatus, create: zoomCreate, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },

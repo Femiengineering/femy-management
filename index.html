@@ -477,6 +477,20 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .ev-desc { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: #f6f7f9; border-radius: 8px; padding: 10px 12px; max-height: 320px; overflow-y: auto; }
 .ev-acts { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
 .g-ev[data-evid] { cursor: pointer; border-radius: 8px; }
+.g-link { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.g-link .g-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.mt-kind { flex-wrap: wrap; }
+.mt-kind button[disabled] { opacity: .45; cursor: not-allowed; }
+.mt-people { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface); }
+.mt-people .input { border: 0; flex: 1; min-width: 180px; padding: 4px 6px; box-shadow: none; }
+.mt-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--primary-soft); color: var(--primary); border-radius: 999px; padding: 3px 6px 3px 10px; font-size: 13px; max-width: 100%; }
+.mt-chip small { color: var(--muted); direction: ltr; }
+.mt-chip button { border: 0; background: none; cursor: pointer; color: inherit; font-size: 15px; line-height: 1; padding: 0 2px; }
+.mt-sugg { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 240px; overflow-y: auto; background: var(--surface); }
+.mt-sugg:empty { display: none; }
+.mt-sugg button { text-align: right; border: 0; background: none; padding: 8px 10px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.mt-sugg button:hover, .mt-sugg button.on { background: var(--primary-soft); }
+.mt-sugg small { color: var(--muted); direction: ltr; }
 .g-ev[data-evid]:hover { background: var(--primary-soft); }
 /* Project page: one short header line */
 .proj-bar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 12px; }
@@ -1622,7 +1636,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <a href="#projects" data-view="projects"><span class="ico">🏗️</span>פרויקטים</a>
         <a href="#protocols" data-view="protocols"><span class="ico">📝</span>פרוטוקולים</a>
         <a href="#mail" data-view="mail"><span class="ico">✉️</span>מיילים<span class="badge" id="badgeMail" style="display:none"></span></a>
-        <a href="#google" data-view="google"><span class="ico">📅</span>יומן</a>
+        <a href="#google" data-view="google"><span class="ico">📅</span>פגישות</a>
         <a href="#drive" data-view="drive"><span class="ico">📁</span>קבצים</a>
         <div class="nav-sep">עוד</div>
         <a href="#tasks" data-view="tasks" class="minor"><span class="ico">✅</span>כל המשימות<span class="badge" id="badgeTasks"></span></a>
@@ -2117,7 +2131,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     accounts: { title: 'חשבונות', render: renderAccounts },
     protocols: { title: 'פרוטוקולים', render: renderProtocols },
     contacts: { title: 'אנשי קשר', render: renderContacts },
-    google: { title: 'יומן', render: (el) => { ui.gTab = 'calendar'; renderGoogle(el); } },
+    google: { title: 'פגישות', render: (el) => { ui.gTab = 'calendar'; renderGoogle(el); } },
     drive: { title: 'קבצים', render: (el) => { ui.gTab = 'drive'; renderGoogle(el); } },
     mail: { title: 'מיילים', render: renderMailbox },
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
@@ -2201,7 +2215,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 
       <div class="dash-cols ${GOOGLE && G.valid() ? 'has-cal' : ''}">
       ${GOOGLE && G.valid() ? `<div class="card card-pad dash-cal">
-        <div class="card-head"><h2>היומן שלי היום ומחר</h2><a href="#google">ליומן המלא</a></div>
+        <div class="card-head"><h2>הפגישות שלי היום ומחר</h2><a href="#google">לכל הפגישות</a></div>
         <div id="dashCal"><div class="hint">טוען...</div></div></div>` : ''}
         <div class="card card-pad">
           <div class="card-head"><h2>משימות קרובות</h2><a href="#tasks">לכל המשימות</a></div>
@@ -9329,11 +9343,41 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const k = toISO(st);
       const head = k !== day ? `<div class="g-day">${k === todayStr() ? 'היום' : k === addDays(1) ? 'מחר' : st.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}</div>` : '';
       day = k; evSeen.set(e.id, e);
+      const link = meetLink(e);
+      const place = e.location && !(link && e.location.includes(link)) && !/^https?:\/\//i.test(e.location.trim()) ? e.location : '';
       return head + `<div class="g-ev" data-evid="${esc(e.id)}"><div class="time">${allDay ? 'כל היום' : timeOf(st) + (e.end && e.end.dateTime ? '–' + timeOf(new Date(e.end.dateTime)) : '')}</div>
-        <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>
-        ${e.location ? `<div class="hint">📍 ${esc(e.location)}</div>` : ''}</div></div>`;
+        <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}
+        ${place ? `<div class="hint">📍 ${esc(place)}</div>` : ''}
+        ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}</div></div>`;
     }).join('');
   }
+  // The video link of a meeting: Google Meet / a conference the calendar knows, or a Zoom / Meet / Teams link
+  // written in its place or description (that is where a Zoom meeting opened from the site keeps it).
+  const MEET_RE = /https?:\/\/(?:[\w-]+\.)*(?:zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com)\/[^\s<>"'()]+/i;
+  function meetLink(e) {
+    const conf = e.hangoutLink || ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((x) => x.entryPointType === 'video').map((x) => x.uri)[0];
+    if (conf) return conf;
+    const m = MEET_RE.exec((e.location || '') + ' ' + (e.description || ''));
+    return m ? m[0].replace(/&amp;/g, '&').replace(/[.,;]+$/, '') : '';
+  }
+  const meetKind = (u) => (/zoom\./i.test(u) ? 'זום' : /meet\.google/i.test(u) ? 'Google Meet' : /teams\./i.test(u) ? 'Teams' : 'שיחת הווידאו');
+  // The calendar's events, with the company Zoom account's upcoming meetings that are not in it, by start time.
+  function withZoomMeetings(evs, zms, days) {
+    const known = (evs || []).map((e) => [(e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.zoomId) || '', e.location || '', e.description || ''].join(' ')).join(' ');
+    const until = Date.now() + (days || 30) * 86400000;
+    const extra = (zms || []).filter((m) => m.start_time && m.join_url && !known.includes(String(m.id)) && new Date(m.start_time).getTime() < until).map((m) => {
+      const st = new Date(m.start_time);
+      return { id: 'zoom-' + m.id, summary: m.topic || 'פגישת זום', start: { dateTime: st.toISOString() }, end: { dateTime: new Date(st.getTime() + (Number(m.duration) || 60) * 60000).toISOString() }, location: m.join_url, fromZoom: true };
+    });
+    const at = (e) => new Date(e.start.dateTime || e.start.date + 'T00:00:00').getTime();
+    return (evs || []).concat(extra).sort((a, b) => at(a) - at(b));
+  }
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-copylink]'); if (!b) return;
+    ev.preventDefault();
+    const u = b.dataset.copylink;
+    (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('הקישור הועתק'), () => window.prompt('העתיקו את הקישור:', u));
+  });
   // ---------- A calendar event, opened on the site ----------
   // Clicking an event shows its details here (time, place, video link, attendees, description, attachments),
   // not in Google Calendar.
@@ -9356,7 +9400,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const dayStr = (d) => d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const when = allDay ? dayStr(st) + (en && toISO(en) !== toISO(st) ? ' עד ' + dayStr(en) : '') + ' · כל היום'
       : dayStr(st) + ' · ' + timeOf(st) + (en ? '–' + (toISO(en) !== toISO(st) ? dayStr(en) + ' ' : '') + timeOf(en) : '');
-    const video = e.hangoutLink || ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((x) => x.entryPointType === 'video').map((x) => x.uri)[0] || '';
+    const video = meetLink(e);
     const desc = evText(e.description);
     const people = (e.attendees || []).filter((a) => !a.resource);
     const going = people.filter((a) => a.responseStatus === 'accepted').length;
@@ -9368,7 +9412,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     openModal(e.summary || '(ללא כותרת)', `<div class="field full ev-view">
       ${row('🕒', `<b>${esc(when)}</b>${e.recurringEventId ? '<div class="hint">אירוע חוזר</div>' : ''}`)}
       ${e.location ? row('📍', `${esc(e.location)} <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}" target="_blank" rel="noopener" class="hint">(מפה)</a>`) : ''}
-      ${video ? row('🎥', `<a class="btn sm primary" href="${esc(video)}" target="_blank" rel="noopener">הצטרפות לשיחת וידאו</a> <span class="hint" dir="ltr">${esc(video.replace(/^https?:\/\//, ''))}</span>`) : ''}
+      ${video ? row('🎥', `<a class="btn sm primary" href="${esc(video)}" target="_blank" rel="noopener">הצטרפות ל${meetKind(video)}</a> <button type="button" class="btn sm" data-copylink="${esc(video)}">📋 העתקת קישור</button> <span class="hint" dir="ltr">${esc(video.replace(/^https?:\/\//, ''))}</span>`) : ''}
       ${proj ? row('🏗️', `<a href="${projectHref(proj)}" data-evclose>${esc(proj.name)}</a>`) : ''}
       ${people.length ? row('👥', `<b>${people.length} משתתפים</b>${going ? ` <span class="hint">(${going} אישרו)</span>` : ''}<ul class="ev-people">${people.map(person).join('')}</ul>`) : org ? row('👤', 'מארגן/ת: ' + esc(org)) : ''}
       ${desc ? row('📝', `<div class="ev-desc">${linkify(desc)}</div>`) : row('📝', '<span class="hint">אין תיאור לפגישה</span>')}
@@ -9388,24 +9432,182 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('[data-evtask]', body).addEventListener('click', () => { closeModal(); openTaskForm(null, { title: e.summary || '', due: toISO(st), projectId: proj ? proj.id : '' }); });
   }
   document.addEventListener('click', (ev) => {
-    const a = ev.target.closest('[data-evid]'); if (!a || ev.ctrlKey || ev.metaKey || ev.target.closest('a[href]:not([data-evid])')) return;
+    const a = ev.target.closest('[data-evid]'); if (!a || ev.ctrlKey || ev.metaKey || ev.target.closest('a[href]:not([data-evid])') || ev.target.closest('[data-copylink]')) return;
     ev.preventDefault(); openEventView(evSeen.get(a.dataset.evid));
   });
+  // ---------- A new meeting / event ----------
+  // Three kinds: a Zoom meeting (the link is made in the company's Zoom account), a meeting in person, or a plain
+  // event. Participants are picked like in Google Calendar: from the site's contacts, the user's Google contacts
+  // and people from their recent meetings, or any typed email. When it is saved, Google Calendar sends the
+  // invitation to every participant, with the Zoom link in it.
+  const isEmail = (x) => /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(x);
+  const zoomErr = (x) => {
+    const c = (x && x.code) || '';
+    if (c === 'zoom_not_configured') return 'חשבון הזום של החברה עוד לא חובר לשרת (docs/ZOOM-SETUP.md)';
+    if (c === 'not_connected') return 'צריך לחבר מחדש את חשבון ה-Google (הכפתור למעלה) ולנסות שוב';
+    if (/^zoom_/.test(c)) return 'הזום החזיר שגיאה' + (x.message && x.message !== c ? ': ' + x.message : ' (' + c + ')');
+    return gErr(x);
+  };
   function openEventForm(ev) {
-    const e = Object.assign({ title: '', date: todayStr(), start: '09:00', end: '10:00', location: '', attendees: '', description: '' }, ev || {});
-    openModal('אירוע חדש ביומן', `
+    const e = Object.assign({ kind: ev ? 'event' : 'zoom', title: '', date: todayStr(), start: '09:00', end: '10:00', location: '', attendees: [], description: '', zoom: null }, ev || {});
+    // { email, name }
+    const people = (Array.isArray(e.attendees) ? e.attendees : cleanEmails(e.attendees).split(',').filter(Boolean))
+      .map((x) => (typeof x === 'string' ? { email: x.toLowerCase(), name: '' } : x));
+    const KINDS = [['zoom', '🎥 פגישת זום'], ['meeting', '🤝 פגישה פרונטלית'], ['event', '📌 אירוע']];
+    openModal('פגישה/אירוע חדש', `
+      <div class="field full"><div class="seg mt-kind">${KINDS.map(([k, l]) => `<button type="button" data-kind="${k}">${l}</button>`).join('')}</div>
+        <input type="hidden" name="kind" value="${esc(e.kind)}"><div class="hint" data-kindhint style="margin-top:6px"></div></div>
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(e.title)}"></div>
       <div class="field"><label>תאריך *</label><input class="input" type="date" name="date" required value="${esc(e.date)}"></div>
-      <div class="field"><label>מיקום</label><input class="input" name="location" value="${esc(e.location)}"></div>
-      <div class="field"><label>שעת התחלה (ריק = כל היום)</label><input class="input" type="time" name="start" value="${esc(e.start)}"></div>
+      <div class="field" data-locfield><label>מיקום</label><input class="input" name="location" value="${esc(e.location)}"></div>
+      <div class="field"><label data-startlbl>שעת התחלה</label><input class="input" type="time" name="start" value="${esc(e.start)}"></div>
       <div class="field"><label>שעת סיום</label><input class="input" type="time" name="end" value="${esc(e.end)}"></div>
-      <div class="field full"><label>מוזמנים (אימיילים, מופרדים בפסיק. יקבלו הזמנה)</label><input class="input" name="attendees" dir="ltr" value="${esc(e.attendees)}"></div>
+      <div class="field full"><label>משתתפים (יקבלו זימון)</label>
+        <div class="mt-people" data-people><input class="input" data-pq placeholder="שם או אימייל" autocomplete="off" dir="auto"></div>
+        <div class="mt-sugg" data-sugg></div>
+        <input type="hidden" name="attendees">
+        <div class="hint" data-chint style="margin-top:4px"></div></div>
       <div class="field full"><label>תיאור</label><textarea class="input" name="description">${esc(e.description)}</textarea></div>`,
-    (data) => {
-      data.attendees = cleanEmails(data.attendees).split(',').filter(Boolean);
-      G.calendar.create(data).then(() => { toast('האירוע נוסף ליומן'); if (currentView() === 'google') render(); })
-        .catch((x) => toast('ההוספה ליומן נכשלה: ' + gErr(x)));
+    (data) => saveMeeting(data, people, e.zoom));
+    const body = $('#modalBody');
+    const submitBtn = $('#modalForm button[type=submit]');
+    const kindIn = $('[name=kind]', body), startIn = $('[name=start]', body);
+    let zoomOk = !!e.zoom;
+    const setKind = (k) => {
+      if (k === 'zoom' && !zoomOk && !e.zoom) k = 'meeting';
+      kindIn.value = k;
+      $$('[data-kind]', body).forEach((b) => b.classList.toggle('on', b.dataset.kind === k));
+      $('[data-locfield]', body).style.display = k === 'zoom' ? 'none' : '';
+      startIn.required = k !== 'event';
+      $('[data-startlbl]', body).textContent = k === 'event' ? 'שעת התחלה (ריק = כל היום)' : 'שעת התחלה *';
+      const kh = $('[data-kindhint]', body);
+      kh.textContent = k === 'zoom' ? (e.zoom ? 'קישור הזום כבר נוצר: ' + e.zoom.join_url : 'קישור לזום ייווצר אוטומטית בחשבון הזום של החברה, ויישלח לכל המשתתפים בזימון') : '';
+      submitBtn.textContent = people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
+    };
+    $$('[data-kind]', body).forEach((b) => b.addEventListener('click', () => setKind(b.dataset.kind)));
+    setKind(e.kind === 'zoom' ? 'event' : e.kind); // until Zoom answers whether it is set up
+    G.zoom.status().then((z) => {
+      if (!body.isConnected) return;
+      zoomOk = zoomOk || !!z.configured;
+      const zb = $('[data-kind=zoom]', body);
+      zb.disabled = !zoomOk;
+      zb.title = zoomOk ? '' : (z.down ? 'שרת החיבור לא זמין כרגע' : 'חשבון הזום של החברה עוד לא חובר. ההוראות: docs/ZOOM-SETUP.md');
+      if (e.kind === 'zoom') setKind(zoomOk ? 'zoom' : 'meeting');
+      if (!zoomOk && e.kind === 'zoom') $('[data-kindhint]', body).textContent = zb.title;
     });
+
+    // ----- participants -----
+    const box = $('[data-people]', body), q = $('[data-pq]', body), sugg = $('[data-sugg]', body), hidden = $('[name=attendees]', body);
+    const drawPeople = () => {
+      $$('.mt-chip', box).forEach((c) => c.remove());
+      people.forEach((p, i) => q.insertAdjacentHTML('beforebegin', `<span class="mt-chip" title="${esc(p.email)}">${esc(p.name || p.email)}${p.name ? ` <small>${esc(p.email)}</small>` : ''}<button type="button" data-rm="${i}" title="הסרה">×</button></span>`));
+      hidden.value = people.map((p) => p.email).join(',');
+      submitBtn.textContent = people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
+    };
+    const add = (p) => {
+      const email = String(p.email || '').trim().toLowerCase();
+      if (!isEmail(email)) { toast('כתובת אימייל לא תקינה: ' + email); return false; }
+      if (!people.some((x) => x.email === email)) people.push({ email, name: p.name || '' });
+      q.value = ''; sugg.innerHTML = ''; drawPeople(); q.focus();
+      return true;
+    };
+    box.addEventListener('click', (x) => {
+      const rm = x.target.closest('[data-rm]');
+      if (rm) { people.splice(Number(rm.dataset.rm), 1); drawPeople(); return; }
+      q.focus();
+    });
+    // Everyone the site already knows: its contacts and the people from the meetings on screen.
+    const local = () => {
+      const out = new Map();
+      (db.contacts || []).forEach((c) => String(c.email || '').split(/[\s,;]+/).filter(isEmail).forEach((m) => { if (!out.has(m.toLowerCase())) out.set(m.toLowerCase(), { email: m.toLowerCase(), name: c.name || '', sub: c.role || c.company || '' }); }));
+      evSeen.forEach((ev2) => (ev2.attendees || []).forEach((a) => { const m = String(a.email || '').toLowerCase(); if (isEmail(m) && !a.self && !a.resource && !out.has(m)) out.set(m, { email: m, name: a.displayName || '', sub: '' }); }));
+      return [...out.values()];
+    };
+    let found = [], pick = -1, seq = 0, timer = null;
+    const drawSugg = () => {
+      sugg.innerHTML = found.map((p, i) => `<button type="button" data-pick="${i}" class="${i === pick ? 'on' : ''}"><b>${esc(p.name || p.email)}</b>${p.name ? `<small>${esc(p.email)}</small>` : ''}${p.sub ? `<span class="hint">${esc(p.sub)}</span>` : ''}</button>`).join('');
+    };
+    const search = () => {
+      const t = q.value.trim().toLowerCase();
+      pick = -1;
+      if (!t) { found = []; drawSugg(); return; }
+      const taken = new Set(people.map((p) => p.email));
+      found = local().filter((p) => !taken.has(p.email) && (p.email.includes(t) || p.name.toLowerCase().includes(t))).slice(0, 8);
+      if (isEmail(t) && !found.some((p) => p.email === t) && !taken.has(t)) found.unshift({ email: t, name: '', sub: 'הוספת הכתובת' });
+      drawSugg();
+      const my = ++seq;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        G.contacts.search(t).then((list) => {
+          if (my !== seq || !body.isConnected) return;
+          const have = new Set(found.map((p) => p.email).concat([...taken]));
+          found = found.concat(list.filter((p) => !have.has(p.email)).map((p) => Object.assign({ sub: 'אנשי קשר Google' }, p))).slice(0, 14);
+          drawSugg();
+        }).catch(() => {});
+      }, 250);
+    };
+    q.addEventListener('input', search);
+    q.addEventListener('focus', search);
+    sugg.addEventListener('mousedown', (x) => x.preventDefault()); // keep the focus in the input
+    sugg.addEventListener('click', (x) => { const b = x.target.closest('[data-pick]'); if (b) add(found[Number(b.dataset.pick)]); });
+    q.addEventListener('keydown', (x) => {
+      if (x.key === 'ArrowDown' || x.key === 'ArrowUp') {
+        if (!found.length) return;
+        x.preventDefault();
+        pick = (pick + (x.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; drawSugg();
+      } else if (x.key === 'Enter' || x.key === ',' || x.key === ';' || x.key === 'Tab') {
+        const t = q.value.trim().replace(/[,;]+$/, '');
+        if (!t) { if (x.key === 'Enter') x.preventDefault(); return; }
+        if (x.key === 'Tab' && !(pick >= 0 || isEmail(t) || found.length === 1)) return;
+        x.preventDefault();
+        if (pick >= 0 && found[pick]) add(found[pick]);
+        else if (isEmail(t)) add({ email: t });
+        else if (found.length === 1) add(found[0]);
+        else toast('בחרו איש קשר מהרשימה, או הקלידו כתובת אימייל מלאה');
+      } else if (x.key === 'Backspace' && !q.value && people.length) { people.pop(); drawPeople(); }
+    });
+    // An email left typed in the box when saving still counts.
+    $('#modalForm').addEventListener('submit', () => { if (!body.isConnected) return; const t = q.value.trim(); if (isEmail(t) && !people.some((p) => p.email === t.toLowerCase())) { people.push({ email: t.toLowerCase(), name: '' }); hidden.value = people.map((p) => p.email).join(','); } }, { capture: true, once: true });
+    drawPeople();
+    const st = G.status();
+    if (st.valid && st.contacts === false) {
+      const ch = $('[data-chint]', body);
+      ch.innerHTML = 'כדי לחפש גם באנשי הקשר של Google שלכם: <a href="#" data-cconnect>אישור גישה לאנשי הקשר</a>';
+      $('[data-cconnect]', ch).addEventListener('click', (x) => {
+        x.preventDefault();
+        G.connect().then(() => { if (body.isConnected) { ch.textContent = 'אנשי הקשר של Google מחוברים'; search(); } }).catch((err) => toast(gErr(err)));
+      });
+    }
+  }
+
+  async function saveMeeting(data, people, zoomDone) {
+    const kind = data.kind || 'event';
+    const attendees = String(data.attendees || '').split(',').filter(isEmail);
+    const again = (z) => openEventForm(Object.assign({}, data, { attendees: people, zoom: z || zoomDone || null }));
+    if (kind !== 'event' && !data.start) { toast('צריך שעת התחלה'); again(); return; }
+    const mins = (hhmm) => { const [h, m] = String(hhmm || '').split(':').map(Number); return h * 60 + (m || 0); };
+    let end = data.end;
+    if (data.start && (!end || mins(end) <= mins(data.start))) { const t = Math.min(mins(data.start) + 60, 23 * 60 + 59); end = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }
+    const ev = { title: data.title, date: data.date, start: data.start, end, location: data.location, description: data.description, attendees };
+    let z = zoomDone || null;
+    try {
+      if (kind === 'zoom') {
+        if (!z) {
+          toast('פותח פגישה בזום...');
+          z = await G.zoom.create({ topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' });
+        }
+        ev.location = z.join_url; ev.zoomId = z.id;
+        const zid = String(z.id).replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1 $2 $3');
+        ev.description = [data.description, 'הצטרפות לפגישת זום:\n' + z.join_url, 'מזהה פגישה: ' + zid + (z.password ? '\nסיסמה: ' + z.password : '')].filter(Boolean).join('\n\n');
+      }
+      toast(attendees.length ? 'קובע ושולח זימון...' : 'שומר ביומן...');
+      await G.calendar.create(ev);
+      toast(attendees.length ? `${kind === 'event' ? 'האירוע נקבע' : 'הפגישה נקבעה'} והזימון${kind === 'zoom' ? ' עם קישור הזום' : ''} נשלח ל-${attendees.length} משתתפים` : kind === 'zoom' ? 'פגישת הזום נקבעה ונוספה ליומן' : 'נוסף ליומן');
+      if (currentView() === 'google' || currentView() === 'dashboard') render();
+    } catch (x) {
+      toast((z ? 'פגישת הזום נוצרה, אבל ההוספה ליומן נכשלה: ' + gErr(x) : 'הקביעה נכשלה: ' + zoomErr(x)) + '. הטופס נפתח שוב');
+      again(z);
+    }
   }
   function openComposeForm(m) {
     const d = Object.assign({ to: '', cc: '', subject: '', text: '' }, m || {});
@@ -9645,7 +9847,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <form class="g-search" id="gSearch"><input class="input" id="gq" type="search" placeholder="חיפוש: שולח, נושא, מילים מהמייל" value="${esc(ui.gMailQ)}"><button class="btn">חיפוש</button></form>` : ''}
         ${tab === 'drive' ? `<form class="g-search" id="gSearch"><input class="input" id="gq" placeholder="${ui.gDrivePath.length ? 'חיפוש בתיקייה הזו' : 'חיפוש פרויקט'}" value="${esc(ui.gDriveQ)}"><button class="btn">חיפוש</button></form>` : ''}
         <span class="spacer"></span>
-        ${tab === 'calendar' ? '<button class="btn primary" data-gnew>+ אירוע חדש</button>' : ''}
+        ${tab === 'calendar' ? '<button class="btn primary" data-gnew>+ פגישה/אירוע חדש</button>' : ''}
         ${tab === 'gmail' ? '<button class="btn primary" data-gnew>+ מייל חדש</button>' : ''}
         ${tab === 'drive' ? `<label class="g-local" title="אות הכונן של Google Drive למחשב, לכפתורי העתקת הנתיב">כונן במחשב <select id="gLetter">${'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `<option ${l === localDrive().letter ? 'selected' : ''}>${l}</option>`).join('')}</select>:</label>` : ''}
         ${tab === 'drive' ? `<button class="btn" id="gOpenSetup" title="התקנה חד-פעמית כדי ש'פתיחה' יפתח קבצים ישר בתוכנה במחשב">${!openHelper() ? '🖥 התקנת פתיחה ישירה במחשב' : helperVer() < OPEN_HELPER_VER ? '🖥 עדכון הפתיחה הישירה' : '✓ פתיחה ישירה פעילה'}</button>` : ''}
@@ -9688,9 +9890,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const alive = () => document.body.contains(area);
     const fail = (e) => { if (alive()) area.innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(gErr(e))}</div>`; };
     if (tab === 'calendar') {
-      G.calendar.events(14).then((evs) => {
+      // The upcoming month from the user's Google Calendar, and the company Zoom account's meetings that are
+      // not in it (opened straight in Zoom, or by someone else).
+      const zm = G.zoom.status().then((z) => (z.configured ? G.zoom.upcoming().catch(() => []) : []));
+      Promise.all([G.calendar.events(30), zm]).then(([evs, zms]) => {
         if (!alive()) return;
-        area.innerHTML = eventsHtml(evs) || '<div class="empty">אין אירועים בשבועיים הקרובים</div>';
+        area.innerHTML = eventsHtml(withZoomMeetings(evs, zms, 30)) || '<div class="empty">אין פגישות בחודש הקרוב. לחצו "+ פגישה/אירוע חדש" כדי לקבוע</div>';
       }).catch(fail);
     } else if (tab === 'gmail') {
       if (ui.gMailOpen) renderMailReader(area, el, ui.gMailOpen); else renderMailList(area, el);
@@ -9931,7 +10136,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <button class="mb-fab" data-compose title="אימייל חדש">${ms('edit')}<span>אימייל חדש</span></button>
         <aside class="mb-sidepanel" id="mbSidePanel"></aside>
         <div class="mb-apps">
-          <a class="mb-app" href="#google" title="יומן">${ms('calendar_month')}</a>
+          <a class="mb-app" href="#google" title="פגישות">${ms('calendar_month')}</a>
           <a class="mb-app" href="#tasks" title="משימות">${ms('task_alt')}</a>
           <button class="mb-app ${M.side === 'contacts' ? 'on' : ''}" data-side="contacts" title="אנשי קשר לפי פרויקט">${ms('contacts')}</button>
         </div>
