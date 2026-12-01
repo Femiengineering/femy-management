@@ -6578,8 +6578,28 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (pr.template === 'meeting') return t.label + (protoNo(pr) ? ' ' + protoNo(pr) : protoDateTag(pr) ? ' ' + protoDateTag(pr) : '') + (pr.title ? ' - ' + pr.title : '');
     return t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') + (pr.title ? ' - ' + pr.title : '');
   };
-  // "הנדון" at the top of the document: typed by hand (pr.subject), else made from the project, the name and the number.
+  // A new report's "הנדון" is the previous one's, with its date and number moved on: "דוח 6" -> "דוח 7", and a
+  // subject that had only a date gets only the new date ("סיכום פגישת תכנון 23.11.26" -> "... 01.12.26").
+  // from: { s: the previous subject, date, no }.
+  function nextSubject(from, date, no) {
+    let out = String(from.s || '');
+    const dm = out.match(/(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/);
+    if (dm && date) {
+      const [y, m, d] = date.split('-');
+      const fit = (v, like) => (like.length === 2 ? v.padStart(2, '0') : String(Number(v)));
+      out = out.replace(dm[0], [fit(d, dm[1]), fit(m, dm[3]), dm[4].length === 4 ? y : y.slice(2)].join(dm[2]));
+    }
+    const a = parseInt(from.no, 10), b = parseInt(no, 10);
+    if (a && b && a !== b) {
+      const re = new RegExp('(^|[^\\d./-])(0*' + a + ')(?![\\d./-])');
+      out = out.replace(re, (all, pre, n) => pre + String(b).padStart(n.length, '0'));
+    }
+    return out;
+  }
+  // "הנדון" at the top of the document: typed by hand (pr.subject), else the previous one's moved on (nextSubject),
+  // else made from the project, the name and the number.
   function protoAutoSubject(pr) {
+    if (pr.subjFrom && pr.subjFrom.s) return nextSubject(pr.subjFrom, pr.date, pr.reportNo);
     const proj = byId(db.projects, pr.projectId);
     return [proj && proj.name, pr.template === 'supervision' ? (pr.title ? pr.title + ' - ' : '') + 'דוח פיקוח' + (pr.reportNo ? ' - ' + pr.reportNo : '')
       : pr.template === 'meeting' && protoNo(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום מס\' ' + protoNo(pr)
@@ -7411,7 +7431,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         .map((it) => { const m = (it.title || '').match(PROTO_NO_RE[tpl]); return { date: it.date || '', n: m ? parseInt(m[1], 10) : 0, dated: /\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(it.title || '') }; }));
     // A project whose documents go by their date ("סיכום פגישת תכנון 23.11.26", at שפע), not by a number: the
     // latest ones have no number and have a date in their name. The new one has no number either (its date names it).
-    const recent = docs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 3);
+    const recent = docs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 1);
     if (recent.length && recent.every((d) => !d.n) && recent.some((d) => d.dated)) return '';
     const numbered = docs.filter((d) => d.n > 0);
     let n = docs.length;
@@ -7583,7 +7603,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (r.length < 2) return;
       const k = noRed(r[0].text).replace(/[:\s]+$/, '').trim(); const v = noRed(r[1].text);
       if (/^תאריך/.test(k)) out.date = parseHeDate(v) || '';
-      else if (/^הנדון/.test(k)) { const m = v.match(PROTO_NO_RE[tpl] || /$^/); if (m) out.reportNo = m[1].padStart(2, '0'); }
+      else if (/^הנדון/.test(k)) { out.subject = v.trim(); const m = v.match(PROTO_NO_RE[tpl] || /$^/); if (m) out.reportNo = m[1].padStart(2, '0'); }
       else if (/^סטטוס/.test(k)) out.status = v;
       else if (/^מיקום/.test(k)) out.location = v;
       else if (/^משתתפים/.test(k)) out.participants = v;
@@ -7972,7 +7992,26 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     };
     // Saving: the document as typed, and while it is not sent also the rows still waiting for "copy / skip",
     // what was answered, and the previous report, so the options are there again when it is reopened.
+    // The subject the new one follows: the previous report's (as it was sent), or the file name of the previous one in Drive.
+    const subjSrc = () => {
+      if (proto && proto.subjFrom) return proto.subjFrom;
+      if (proto && !inEdit) return null;
+      if (!prev || prev._tpl || (prev.projectId && prev.projectId !== projSel.value) || prev.template !== tplSel.value) {
+        // Not read yet (or not readable here): the name of the project's latest document of this kind in Drive.
+        const kind = protoKind({ template: tplSel.value });
+        const it = projSel.value && PROTO_NO_RE[tplSel.value] ? dprot.items.filter((x) => x.kind === kind && (dpProject(x) || {}).id === projSel.value && !dpOwn(x))
+          .sort((x, y) => (y.date || '').localeCompare(x.date || '') || /\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(y.title || '') - /\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(x.title || ''))[0] : null;
+        const d = it ? { item: it } : null;
+        const t = d && (d.item.title || '');
+        if (!t || !/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d/.test(t)) return null;
+        const m = t.match(PROTO_NO_RE[tplSel.value]);
+        return { s: t, date: d.item.date || '', no: m ? m[1] : '' };
+      }
+      const s = (prev.subject || '').trim() || (prev._drive ? (prev._drive.name || '') : protoAutoSubject(prev));
+      return s ? { s, date: prev.date || '', no: prev.reportNo || '' } : null;
+    };
     const persist = (data, auto) => {
+      const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const raw = readProtoItems();
       const pick = gpTouched ? data.gdocPick : undefined; delete data.gdocPick; delete data.tplFrom; delete data.tplDoc;
       const pickLink = docIdOf(data.gdocPaste); delete data.gdocPaste;
@@ -8263,6 +8302,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const drawPreview = () => {
       if (pvFrame.style.display === 'none') return;
       const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
+      const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const sj = $('[data-subject]', body); if (sj) sj.placeholder = protoAutoSubject(Object.assign({}, p, data));
       const keep = pvFrame.contentWindow ? pvFrame.contentWindow.scrollY : 0;
       pvFrame.onload = () => { try { pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {} };
