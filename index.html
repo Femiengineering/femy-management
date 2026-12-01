@@ -3200,6 +3200,22 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       },
     });
   }
+  // A report's own "נתיב": its folder and Google Doc (by default the project's). Saving it also makes it the
+  // project's path, so the next report starts with it. pr: the report (or the form's values), done(path).
+  function openProtoPath(pr, done) {
+    const p = byId(db.projects, pr.projectId);
+    const folder = pr.pathFolder || (p && p.protoFolder) || '';
+    const docId = pr.pathDocId || (p && p.gdocId) || '';
+    openPathDialog({
+      title: 'נתיב · ' + (protoHeading(pr) || 'הדוח') + (p ? ' · ' + p.name : ''), folder, start: folder || (p && (protoWhereProject(p, protoKind(pr)).folder || p.driveFolder || clientFolderId(clientKey(p)))) || '',
+      docId, docName: '', copyName: (p ? p.name + ' - ' : '') + (protoHeading(pr) || 'דוח'),
+      onSave: (path) => {
+        if (p) { p.protoFolder = path.folder; if (path.docId) { p.gdocId = path.docId; p.gdocManual = true; } }
+        if (path.docId) designCache.delete(path.docId);
+        done(path);
+      },
+    });
+  }
   // A project has one kind of documents: meeting summaries or execution reports (set by hand, else its latest one).
   function projDocKind(p) {
     if (!p) return 'meeting';
@@ -6981,7 +6997,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           GOOGLE ? { label: '📅 הוספה ליומן', fn: () => openEventForm({ title: pr.title || protoHeading(pr), date: pr.date, description: protocolText(pr) }) } : null,
           { sep: true },
           pr.gdocLink ? { label: '📝 פתיחת קובץ ה-Docs', fn: open(pr.gdocLink) } : null,
-          p ? { label: '📂 נתיב (תיקייה וקובץ Docs)', fn: () => openProjPath(p) } : null,
+          { label: '📂 נתיב (תיקייה וקובץ Docs)', fn: () => openProtoPath(pr, (path) => { pr.pathFolder = path.folder; if (path.docId) pr.pathDocId = path.docId; else delete pr.pathDocId; save(); render(); toast('הנתיב של הדוח נשמר'); if (path.docId) protoGdocSync(pr, true); }) },
           p ? { label: '🏗️ לדף הפרויקט', fn: () => { location.hash = projectHref(p); } } : null,
           { sep: true },
           { label: '📄 הורדה כ-Word', fn: () => exportProtocolWord(pr) },
@@ -7969,6 +7985,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const pjPick = byId(db.projects, rec.projectId);
       if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
       else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
+      if (formPath) { rec.pathFolder = formPath.folder; if (formPath.docId) rec.pathDocId = formPath.docId; else delete rec.pathDocId; }
       if (auto) rec.editing = { by: (me && me.name) || (localSession && localSession.name) || '', at: Date.now() }; else delete rec.editing;
       delete rec.live;
       if (photoPending.size) photoKeep(protoPhotoIds(rec).concat(protoPhotoIds({ items: rec.draftRows }), protoPhotoIds(rec.prevSnap)));
@@ -8107,14 +8124,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     drawGdocPick();
     // The project's "נתיב": the folder (the PDF is kept there) and the Google Doc (its design is the report's).
     const pathBox = $('[data-pfpath]', body);
+    // The report's own path: what it has, else (a new report) the project's.
+    let formPath = proto && (proto.pathFolder || proto.pathDocId) ? { folder: proto.pathFolder || '', docId: proto.pathDocId || '' } : null;
     const drawPath = () => {
       if (!pathBox) return;
       const pj = byId(db.projects, projSel.value);
-      if (!pj) { pathBox.innerHTML = '<span class="hint">בוחרים פרויקט</span>'; return; }
-      const fid = pj.protoFolder || '';
-      pathBox.innerHTML = `<button type="button" class="btn sm" data-pfpathbtn title="בחירת התיקייה וקובץ ה-Docs של הפרויקט">📂 ${pj.protoFolder || pj.gdocManual ? 'שינוי' : 'הגדרה'}</button>
-        <span class="pf-path-txt">${fid ? `📁 <span data-pffold>${esc(folderNames[fid] || '...')}</span>` : '📁 לפי תיקיית הפרויקט'} · ${pj.gdocId ? `<a href="${esc(gdocUrl(pj))}" target="_blank" rel="noopener">📝 קובץ ה-Docs</a>${pj.gdocManual ? ' (העיצוב לפי הקובץ)' : ''}` : '📝 ייווצר בשמירה הראשונה'}</span>`;
-      $('[data-pfpathbtn]', pathBox).addEventListener('click', () => openProjPath(pj, drawPath));
+      const fid = (formPath && formPath.folder) || (pj && pj.protoFolder) || '';
+      const did = (formPath && formPath.docId) || (pj && pj.gdocId) || '';
+      pathBox.innerHTML = `<button type="button" class="btn sm" data-pfpathbtn title="התיקייה (שם נשמר ה-PDF) וקובץ ה-Docs (העיצוב שלו) של הדוח הזה">📂 ${fid || did ? 'שינוי' : 'הגדרה'}</button>
+        <span class="pf-path-txt">${fid ? `📁 <span data-pffold>${esc(folderNames[fid] || '...')}</span>` : '📁 לפי תיקיית הפרויקט'} · ${did ? `<a href="${esc(docUrlOf(did))}" target="_blank" rel="noopener">📝 קובץ ה-Docs</a> (העיצוב לפי הקובץ)` : '📝 ייווצר בשמירה הראשונה'}</span>`;
+      $('[data-pfpathbtn]', pathBox).addEventListener('click', () => {
+        const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
+        openProtoPath(Object.assign({}, p, data, { projectId: projSel.value, pathFolder: fid, pathDocId: (formPath && formPath.docId) || '' }), (path) => { formPath = { folder: path.folder, docId: path.docId }; dirty = true; drawPath(); schedulePreview(); });
+      });
       if (fid && !folderNames[fid]) pdFolderName(fid).then((n) => { const x = $('[data-pffold]', pathBox); if (x) x.textContent = n || 'תיקייה'; });
     };
     drawPath();
@@ -8783,6 +8805,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // The Google Doc whose design a report is written in ('' = the company letterhead).
   function protoDesignDoc(pr) {
+    if (pr && pr.pathDocId) return pr.pathDocId; // the report's own "נתיב"
     const pj = pr && byId(db.projects, pr.projectId);
     if (pj) return pj.gdocId || '';
     return (pr && pr.gdocId) || '';
@@ -9129,7 +9152,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function protoGdocSync(pr, now) {
     if (!GOOGLE || !G.silent() || !pr) return;
     // The project's file holds its newest report: editing an older one must not overwrite it.
-    if (!protoTpl(pr) || protoOlder(pr)) return;
+    if (!protoTpl(pr) || (protoOlder(pr) && !pr.pathDocId)) return;
     clearTimeout(gdocTimers.get(pr.id));
     gdocTimers.set(pr.id, setTimeout(() => protoGdocPush(pr.id), now ? 0 : 8000));
   }
@@ -9146,7 +9169,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!GOOGLE || !pr || !protoTpl(pr)) return;
     const go = () => {
       pdfWant[pr.id] = true;
-      if (protoOlder(pr)) { delete pdfWant[pr.id]; protoPdfPush(pr.id, ''); return; }
+      if (protoOlder(pr) && !pr.pathDocId) { delete pdfWant[pr.id]; protoPdfPush(pr.id, ''); return; }
       clearTimeout(gdocTimers.get(pr.id));
       protoGdocPush(pr.id);
     };
@@ -9158,6 +9181,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoOlder = (pr) => !!(pr && pr.projectId && db.protocols.some((x) => x !== pr && protoTpl(x) && x.projectId === pr.projectId
     && ((x.date || '') > (pr.date || '') || ((x.date || '') === (pr.date || '') && x.template === pr.template && Number(x.reportNo) > Number(pr.reportNo)))));
   async function protoGdocFolder(pr) {
+    if (pr.pathFolder) return pr.pathFolder; // the report's own "נתיב"
     const pp = byId(db.projects, pr.projectId);
     if (pp && pp.protoFolder) return pp.protoFolder; // the folder set in the project's "נתיב"
     const kind = protoKind(pr);
@@ -9207,7 +9231,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     try {
       // Always the same file: the project's fixed Google Doc (made by the first save when there is none).
       const pj = byId(db.projects, pr.projectId);
-      let target = pj ? await protoGdocTarget(pj, protoKind(pr)) : pr.gdocId || '';
+      // The report's own "נתיב" (a Google Doc chosen for this report), else the project's fixed Google Doc.
+      const own = pr.pathDocId || '';
+      let target = own || (pj ? await protoGdocTarget(pj, protoKind(pr)) : pr.gdocId || '');
       // No document known for the project: the newest Google Doc in the folder of its latest report, if any.
       if (pj && !target) {
         try {
@@ -9225,10 +9251,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const miss = protoPhotoIds(pr).filter((x) => !photoCache.get(x)).length;
       if (miss) throw Object.assign(new Error((miss === 1 ? 'תמונה אחת בדוח לא נמצאת' : miss + ' תמונות בדוח לא נמצאות') + ' במכשיר הזה. כדי לא למחוק אותן מקובץ ה-Google Docs, הוא לא עודכן. עדכנו אותו מהמכשיר שבו צורפו התמונות'), { linkErr: true });
       const f = await G.drive.save(name, await buildProtocolDocx(pr, target || undefined), target, parent, { gdoc: true, keepName: !!(pj && target), noFallback: !!target });
-      if (pj && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
+      if (pj && !own && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
       // A separate document the site made for this report before (instead of the project's document): its
       // content is now in the project's document, so it goes to the trash.
-      if (pj && pr.gdocId && !pr.gdocShared && pr.gdocId !== f.id && !projGdocs(pj.id).some((x) => x.id === pr.gdocId)) {
+      if (pj && !own && pr.gdocId && !pr.gdocShared && pr.gdocId !== f.id && !projGdocs(pj.id).some((x) => x.id === pr.gdocId) && !db.protocols.some((x) => x.pathDocId === pr.gdocId)) {
         const old = pr.gdocId;
         G.drive.trash(old).then(() => toast('הקובץ הנפרד שנוצר קודם הועבר לאשפה. מעכשיו הכול בקובץ הקבוע של הפרויקט')).catch(() => {});
       }
@@ -9259,6 +9285,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // through a temporary Google Doc (the Word file on the letterhead, deleted right after).
   const pdfWant = {}; const pdfBusy = {};
   async function protoPdfParent(pr, fromDoc) {
+    if (pr.pathFolder) return pr.pathFolder; // the report's own "נתיב"
     const pp = byId(db.projects, pr.projectId);
     if (pp && pp.protoFolder) return pp.protoFolder; // the folder set in the project's "נתיב"
     if (fromDoc) { try { const m = await G.drive.meta(fromDoc, 'parents'); if (m.parents && m.parents[0]) return m.parents[0]; } catch (e) {} }
