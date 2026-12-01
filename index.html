@@ -491,6 +491,11 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .ev-rsvp button.on[data-rsvp=accepted] { background: var(--green); border-color: var(--green); color: #fff; }
 .ev-rsvp button.on[data-rsvp=declined] { background: var(--red); border-color: var(--red); color: #fff; }
 .ev-rsvp button.on[data-rsvp=tentative] { background: var(--amber); border-color: var(--amber); color: #fff; }
+.inv-bar { margin: 0 0 8px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.ev-rsvp button[data-invst] { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 3px 12px; font: inherit; font-size: 13px; cursor: pointer; color: inherit; }
+.ev-rsvp button.on[data-invst=accepted] { background: var(--green); border-color: var(--green); color: #fff; }
+.ev-rsvp button.on[data-invst=declined] { background: var(--red); border-color: var(--red); color: #fff; }
+.ev-rsvp button.on[data-invst=tentative] { background: var(--amber); border-color: var(--amber); color: #fff; }
 .ev-rsvp button:disabled { opacity: .6; cursor: wait; }
 .ev-acts { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
 .g-ev[data-evid] { cursor: pointer; border-radius: 8px; }
@@ -10540,6 +10545,56 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (cut > 0 && t.slice(0, cut).trim()) return { text: t.slice(0, cut).replace(/\s+$/, ''), quote: t.slice(cut) };
     return { text: t, quote: '' };
   }
+  // A Google Calendar invitation in a mail: its "yes / no / maybe" links open Google Calendar. Here they answer
+  // the invitation on the site instead, and a bar above the mail shows the answer and lets it be changed.
+  const INV_ST = { 1: 'accepted', 2: 'declined', 3: 'tentative' };
+  function invParse(href) {
+    try {
+      const u = new URL(href);
+      if (!/^(calendar\.google\.com|www\.google\.com)$/i.test(u.hostname) || !/\/calendar\/(u\/\d+\/)?event$/.test(u.pathname)) return null;
+      const eid = u.searchParams.get('eid'); if (!eid) return null;
+      const b = eid.replace(/-/g, '+').replace(/_/g, '/');
+      const id = atob(b + '='.repeat((4 - (b.length % 4)) % 4)).split(' ')[0];
+      if (!/^[\w-]+$/.test(id)) return null;
+      return { id, status: (u.searchParams.get('action') || '').toUpperCase() === 'RESPOND' ? INV_ST[u.searchParams.get('rst')] || '' : '' };
+    } catch (e) { return null; }
+  }
+  function invBar(id, st, title) {
+    const b = (k, label) => `<button type="button" data-invst="${k}" class="${st === k ? 'on' : ''}" aria-pressed="${st === k}">${label}</button>`;
+    return `<span class="rq${st === 'needsAction' ? ' wait' : ''}">📅 ${title ? esc(title) + ' · ' : ''}${st === 'needsAction' ? 'ממתין לתשובתך:' : st ? 'להגיע?' : 'זימון לפגישה:'}</span>${b('accepted', '✅ מאשר')}${b('declined', '❌ דוחה')}${b('tentative', '🤔 אולי')}`;
+  }
+  async function invRespond(id, status, bar) {
+    if (bar) $$('button', bar).forEach((x) => { x.disabled = true; });
+    try {
+      const upd = await G.calendar.respond(id, status);
+      const ev = evSeen.get(id); if (ev && upd.attendees) ev.attendees = upd.attendees;
+      if (bar) bar.innerHTML = invBar(id, status, upd.summary || '');
+      toast(RSVP_DONE[status] + ' · המארגן/ת יקבל/תקבל עדכון');
+    } catch (x) {
+      if (bar) $$('button', bar).forEach((y) => { y.disabled = false; });
+      toast('השליחה נכשלה: ' + (x && (x.status === 404 || x.status === 410) ? 'הפגישה לא נמצאה ביומן שלך' : x && x.code === 'not_invited' ? 'את/ה לא מופיע/ה ברשימת המוזמנים' : gErr(x)));
+    }
+  }
+  function invHook(box, f) {
+    let d; try { d = f.contentDocument; } catch (e) { return; }
+    if (!d) return;
+    let inv = null;
+    $$('a[href]', d).forEach((a) => {
+      const x = invParse(a.href); if (!x || !x.status) return;
+      inv = inv || x;
+      a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); invRespond(x.id, x.status, box.querySelector('.inv-bar')); });
+    });
+    if (!inv || box.querySelector('.inv-bar')) return;
+    const bar = document.createElement('div');
+    bar.className = 'ev-rsvp inv-bar';
+    bar.innerHTML = invBar(inv.id, '', '');
+    box.insertBefore(bar, f);
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-invst]'); if (!b || b.classList.contains('on')) return; e.stopPropagation(); invRespond(inv.id, b.dataset.invst, bar); });
+    G.calendar.get(inv.id).then((ev) => {
+      const me = (ev.attendees || []).find((a) => a.self);
+      if (me && document.body.contains(bar) && !bar.querySelector('button:disabled')) bar.innerHTML = invBar(inv.id, me.responseStatus || 'needsAction', ev.summary || '');
+    }).catch(() => {});
+  }
   function mailFrame(box, m, cids) {
     const link = (x) => esc(x).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
     let html, quote;
@@ -10570,6 +10625,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const fit = (shrink) => { try { const d = f.contentDocument; if (!d || !d.body) return; const h = Math.max(40, Math.ceil(d.body.getBoundingClientRect().height) + 8); if (h > fitH + 1 || (shrink === true && h !== fitH)) { fitH = h; f.style.height = h + 'px'; } } catch (e) {} };
     f.addEventListener('load', () => {
       fit();
+      invHook(box, f);
       try { new ResizeObserver(() => fit()).observe(f.contentDocument.body); } catch (e) {}
       try { $$('img', f.contentDocument).forEach((i) => i.addEventListener('load', () => fit())); } catch (e) {}
     });
