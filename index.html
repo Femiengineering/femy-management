@@ -828,6 +828,17 @@ label.ptk-photo { margin: 0; }
 .prtile-last:hover .t { text-decoration: underline; color: var(--primary); }
 .prtile-last .d { flex: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .prtile-last .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.pc { cursor: pointer; }
+.pc-kind { font-size: 12px; color: var(--muted); margin: -2px 0 4px; }
+.pc-ed { color: var(--amber); font-weight: 600; }
+.pc-acts { display: flex; gap: 6px; margin-top: 8px; }
+.pc-acts .btn.primary { flex: 1; justify-content: center; text-align: center; }
+.pc-cl { padding: 10px 12px; }
+.pc-cl-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.pc-cl-top b { font-size: 15px; }
+.pc-client { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; flex-wrap: wrap; }
+.pc-client h2 { margin: 0; font-size: 20px; }
 .seg .seg-lbl { align-self: center; font-size: 12.5px; color: var(--muted); padding: 0 8px; }
 .prtile-more { margin-top: auto; padding-top: 4px; font-size: 12px; color: var(--primary); }
 .dproto { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
@@ -882,6 +893,7 @@ label.ptk-photo { margin: 0; }
 .pi-ins:hover .pi-ins-b, .pi-ins-b:focus-visible { opacity: 1; color: var(--primary); border-color: var(--primary); }
 .pf-mail { border-top: 1px dashed var(--border); padding-top: 10px; }
 .pf-mail-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.pf-path { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
 .pf-mail-row .input { flex: 1 1 260px; }
 .pi-photos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .pi-ph { position: relative; }
@@ -967,6 +979,20 @@ label.ptk-photo { margin: 0; }
 .field label { font-size: 13px; font-weight: 600; color: var(--muted); }
 .field textarea { min-height: 80px; resize: vertical; }
 .hint { font-size: 12px; color: var(--muted); }
+.pd-bg { z-index: 70; }
+.pd { max-width: 560px; }
+.pd-steps { display: flex; gap: 6px; padding: 10px 20px 0; }
+.pd-steps button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--muted); }
+.pd-steps button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.pd-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
+.pd-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pd-bar .spacer { flex: 1; }
+.pd-list { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.pd-it { display: flex; align-items: baseline; gap: 8px; text-align: start; border: 0; border-bottom: 1px solid var(--border); background: none; padding: 8px 12px; font: inherit; cursor: pointer; color: var(--text); }
+.pd-it:last-child { border-bottom: 0; }
+.pd-it:hover { background: var(--primary-soft); }
+.pd-it.on { background: var(--green-soft); font-weight: 600; }
+.pd-it small { color: var(--muted); margin-inline-start: auto; font-size: 12px; }
 
 .toast {
   position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px);
@@ -2170,7 +2196,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const h = location.hash.replace('#', '');
     if (h.indexOf('mail/') === 0) return 'mail';
     if (h.indexOf('project/') === 0) { const parts = h.slice(8).split('/'); ui.projectId = decodeURIComponent(parts[0]); ui.projSec = PROJ_SECS[parts[1]] ? parts[1] : ''; return 'project'; }
-    if (h.indexOf('client/') === 0) { const parts = h.slice(7).split('/'); ui.clientName = decodeURIComponent(parts[0]); ui.clientSec = parts[1] === 'status' || parts[1] === 'report' ? parts[1] : ''; return 'client'; }
+    if (h.indexOf('client/') === 0) { const parts = h.slice(7).split('/'); ui.clientName = decodeURIComponent(parts[0]); ui.clientSec = parts[1] === 'status' || parts[1] === 'report' || parts[1] === 'meet' ? parts[1] : ''; return 'client'; }
     if (h.indexOf('folder/') === 0) { const id = decodeURIComponent(h.slice(7).split('/')[0]); if (ui.fold.root !== id) ui.fold = { root: id, path: [], name: '' }; return 'folder'; }
     return VIEWS[h] && h !== 'project' && h !== 'client' && h !== 'folder' ? h : 'dashboard';
   }
@@ -2178,7 +2204,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function render() {
     const v = currentView();
     const curP = v === 'project' ? byId(db.projects, ui.projectId) : null;
-    $('#pageTitle').textContent = curP ? curP.name + (ui.projSec ? ' · ' + PROJ_SECS[ui.projSec][1] : '') : v === 'client' ? clientGenName(ui.clientName) + (ui.clientSec === 'report' ? ' · דוח סטטוס ללקוח' : ui.clientSec ? ' · דוח ניהול פרויקט' : '') : v === 'folder' && ui.fold.name ? ui.fold.name : VIEWS[v].title;
+    $('#pageTitle').textContent = curP ? curP.name + (ui.projSec ? ' · ' + PROJ_SECS[ui.projSec][1] : '') : v === 'client' ? clientGenName(ui.clientName) + (ui.clientSec === 'report' ? ' · סטטוס כללי' : ui.clientSec === 'meet' ? ' · סיכום פגישה כללי' : ui.clientSec ? ' · דוח ניהול פרויקט' : '') : v === 'folder' && ui.fold.name ? ui.fold.name : VIEWS[v].title;
     $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === (v === 'project' || v === 'client' ? 'projects' : v === 'folder' ? 'drive' : v)));
     const openTasks = db.tasks.filter((t) => t.status !== 'done').length;
     $('#badgeTasks').textContent = openTasks || '';
@@ -3024,6 +3050,163 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       .catch((e) => { if (done) done(e); else toast(e.message || 'איתור התיקייה ב-Drive נכשל'); });
   }
 
+  // ---------- "נתיב": where the documents of a project or a client sit in Drive ----------
+  // Two steps: the folder (the PDFs are kept there, and a new Google Doc is made there), then the Google Doc inside
+  // it that is edited (its design is the design of every report from now on). Without a Google Doc in the folder,
+  // one is made there as a copy of another Google Doc (any project's or client's), with all of its design.
+  // o: { title, folder, docId, start, copyName, noDoc (folder only), onSave({ folder, docId, docName }) }
+  const GDOC_MIME = 'application/vnd.google-apps.document';
+  // Every Google Doc the site knows of (the documents found in the projects folder, and the ones set on projects and clients).
+  function knownGdocs() {
+    const out = new Map();
+    dprot.items.forEach((it) => (it.files || []).forEach((f) => {
+      if (f.ext !== 'gdoc' || out.has(f.id)) return;
+      const p = dpProject(it);
+      out.set(f.id, { id: f.id, name: f.name || it.title, sub: p ? p.name : (it.group || ''), date: it.modified || it.date || '' });
+    }));
+    db.projects.forEach((p) => { if (p.gdocId && !out.has(p.gdocId)) out.set(p.gdocId, { id: p.gdocId, name: p.name + ' - קובץ הדוחות', sub: p.name, date: '' }); });
+    return Array.from(out.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }
+  async function pdFolderName(id) {
+    if (!id) return '';
+    if (folderNames[id]) return folderNames[id];
+    const t = driveTree()[id]; if (t && t[1]) return (folderNames[id] = t[1]);
+    if (GOOGLE && G.valid()) { try { return (folderNames[id] = await G.drive.folderName(id)); } catch (e) {} }
+    return '';
+  }
+  function openPathDialog(o) {
+    const old = $('#pathDlg'); if (old) old.remove();
+    const st = { folder: o.folder || '', docId: o.docId || '', docName: o.docName || '', at: o.folder || o.start || '', atName: '', step: o.folder && !o.noDoc ? 'doc' : 'folder', copy: false, q: '', busy: false };
+    const bg = document.createElement('div');
+    bg.id = 'pathDlg'; bg.className = 'modal-bg show pd-bg';
+    bg.innerHTML = `<div class="modal pd"><div class="modal-head"><h3>📂 ${esc(o.title || 'נתיב')}</h3><button type="button" class="icon-btn" data-pdclose aria-label="סגירה">✕</button></div>
+      <div class="pd-steps"><button type="button" data-pdstep="folder">1. תיקייה</button>${o.noDoc ? '' : '<button type="button" data-pdstep="doc">2. קובץ Docs</button>'}</div>
+      <div class="pd-body" data-pdbody></div>
+      <div class="modal-foot"><button type="button" class="btn primary" data-pdsave>שמירה</button><button type="button" class="btn" data-pdclose>ביטול</button><span class="spacer"></span><span class="hint" data-pdsum></span></div></div>`;
+    document.body.appendChild(bg);
+    const body = $('[data-pdbody]', bg);
+    const close = () => bg.remove();
+    $$('[data-pdclose]', bg).forEach((b) => b.addEventListener('click', close));
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+    $$('[data-pdstep]', bg).forEach((b) => b.addEventListener('click', () => { if (b.dataset.pdstep === 'doc' && !st.folder) { toast('קודם בוחרים תיקייה'); return; } st.step = b.dataset.pdstep; st.copy = false; draw(); }));
+    $('[data-pdsave]', bg).addEventListener('click', () => {
+      if (!st.folder) { toast('צריך לבחור תיקייה'); return; }
+      close(); o.onSave({ folder: st.folder, docId: o.noDoc ? '' : st.docId, docName: st.docName });
+    });
+    const sum = async () => { const el = $('[data-pdsum]', bg); if (!el) return; const fn = st.folder ? await pdFolderName(st.folder) : ''; el.textContent = [fn ? '📁 ' + fn : '', !o.noDoc && st.docId ? '📝 ' + (st.docName || 'קובץ Docs') : ''].filter(Boolean).join('  ·  '); };
+    const need = () => (GOOGLE ? '' : '<div class="hint">החיבור ל-Google לא הוגדר באתר.</div>');
+    let gen = 0;
+    async function draw() {
+      const mine = ++gen;
+      $$('[data-pdstep]', bg).forEach((b) => b.classList.toggle('on', b.dataset.pdstep === st.step));
+      sum();
+      if (st.step === 'folder') {
+        body.innerHTML = `<div class="pd-bar"><button type="button" class="btn sm" data-pdup title="לתיקייה שמעל">⬆</button><b data-pdat>${esc(st.atName || '...')}</b><span class="spacer"></span>
+            <button type="button" class="btn sm primary" data-pdpick>✓ בחירת התיקייה הזו</button></div>
+          <div class="pd-list" data-pdlist><div class="hint">טוען...</div></div>
+          <input class="input" data-pdlink dir="ltr" placeholder="או הדביקו קישור לתיקייה ב-Drive">${need()}`;
+        $('[data-pdpick]', body).addEventListener('click', () => { if (!st.at) return; if (st.folder !== st.at) { st.docId = ''; st.docName = ''; } st.folder = st.at; if (o.noDoc) { sum(); toast('נבחרה התיקייה. לחצו שמירה'); draw(); return; } st.step = 'doc'; draw(); });
+        $('[data-pdup]', body).addEventListener('click', async () => {
+          if (!st.at) return;
+          let up = (driveTree()[st.at] || [])[0];
+          if (!up && GOOGLE && G.valid()) { try { up = ((await G.drive.meta(st.at, 'parents')).parents || [])[0]; } catch (e) {} }
+          if (up) { st.at = up; st.atName = ''; draw(); } else toast('אין תיקייה מעל');
+        });
+        $('[data-pdlink]', body).addEventListener('change', (e) => {
+          const v = e.target.value.trim(); if (!v) return;
+          resolveDriveFolder(v).then((id) => { if (id) { st.at = id; st.atName = ''; draw(); } }).catch((x) => toast(x.message || 'התיקייה לא נמצאה'));
+        });
+        try {
+          if (!st.at && GOOGLE) st.at = await G.drive.projectsRoot();
+          if (mine !== gen) return;
+          st.atName = (await pdFolderName(st.at)) || 'תיקייה';
+          const at = $('[data-pdat]', body); if (at) at.textContent = '📁 ' + st.atName;
+          const r = await listDriveFolder(st.at);
+          if (mine !== gen) return;
+          const dirs = r.files.filter((f) => f.folder || f.mimeType === 'application/vnd.google-apps.folder');
+          const docs = r.files.filter((f) => f.mimeType === GDOC_MIME).length;
+          $('[data-pdlist]', body).innerHTML = (dirs.length ? dirs.map((f) => `<button type="button" class="pd-it" data-pdin="${esc(f.id)}" data-pdname="${esc(f.name)}">📁 ${esc(f.name)}</button>`).join('') : '<div class="hint">אין תיקיות בתוך התיקייה הזו</div>')
+            + (docs ? `<div class="hint" style="margin-top:6px">בתיקייה הזו ${docs === 1 ? 'קובץ Docs אחד' : docs + ' קבצי Docs'}</div>` : '');
+          $$('[data-pdin]', body).forEach((b) => b.addEventListener('click', () => { folderNames[b.dataset.pdin] = b.dataset.pdname; st.at = b.dataset.pdin; st.atName = b.dataset.pdname; draw(); }));
+        } catch (e) { if (mine === gen) $('[data-pdlist]', body).innerHTML = `<div class="hint">לא ניתן לקרוא את התיקייה (${esc(gErr(e))})</div>`; }
+        return;
+      }
+      // Step 2: the Google Doc in the folder, or a copy of another one into it.
+      const fname = await pdFolderName(st.folder);
+      if (mine !== gen) return;
+      body.innerHTML = `<div class="pd-bar"><span>📁 <b>${esc(fname || 'התיקייה שנבחרה')}</b></span><span class="spacer"></span><button type="button" class="btn sm" data-pdchg>שינוי תיקייה</button></div>
+        <div data-pdmain></div>`;
+      $('[data-pdchg]', body).addEventListener('click', () => { st.step = 'folder'; st.at = st.folder; st.atName = ''; draw(); });
+      const main = $('[data-pdmain]', body);
+      if (st.copy) {
+        main.innerHTML = `<div class="hint">בוחרים קובץ Docs שהעיצוב שלו מתאים. נוצר עותק שלו בתיקייה, והוא הקובץ של ${esc(o.copyName || 'הדוחות')} מעכשיו.</div>
+          <input class="input" type="search" data-pdq placeholder="🔍 חיפוש קובץ Docs (שם קובץ או פרויקט)" value="${esc(st.q)}">
+          <div class="pd-list" data-pdcl></div>
+          <input class="input" data-pdcp dir="ltr" placeholder="או הדביקו קישור לקובץ Google Docs">
+          <button type="button" class="btn sm" data-pdback>→ חזרה לקבצים שבתיקייה</button>`;
+        const all = knownGdocs();
+        const drawList = () => {
+          const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
+          const list = all.filter((g) => words.every((w) => (g.name + ' ' + g.sub).toLowerCase().includes(w))).slice(0, 60);
+          $('[data-pdcl]', main).innerHTML = list.map((g) => `<button type="button" class="pd-it" data-pdsrc="${esc(g.id)}" data-pdsname="${esc(g.name)}">📝 ${esc(g.name)}${g.sub ? `<small>${esc(g.sub)}</small>` : ''}</button>`).join('') || '<div class="hint">לא נמצא קובץ</div>';
+          $$('[data-pdsrc]', main).forEach((b) => b.addEventListener('click', () => doCopy(b.dataset.pdsrc)));
+        };
+        drawList();
+        const q = $('[data-pdq]', main); q.addEventListener('input', () => { st.q = q.value; drawList(); }); q.focus();
+        $('[data-pdcp]', main).addEventListener('change', (e) => { const id = docIdOf(e.target.value); if (id) doCopy(id); else toast('הקישור לא תקין. מדביקים קישור שמתחיל ב-https://docs.google.com/document/d/'); });
+        $('[data-pdback]', main).addEventListener('click', () => { st.copy = false; draw(); });
+        return;
+      }
+      main.innerHTML = '<div class="hint">טוען את הקבצים שבתיקייה...</div>';
+      let docs = [];
+      try { docs = (await listDriveFolder(st.folder)).files.filter((f) => f.mimeType === GDOC_MIME).sort((a, b) => (b.modifiedTime || '').localeCompare(a.modifiedTime || '')); }
+      catch (e) { if (mine === gen) main.innerHTML = `<div class="hint">לא ניתן לקרוא את התיקייה (${esc(gErr(e))})</div>`; return; }
+      if (mine !== gen) return;
+      if (st.docId && !docs.some((d) => d.id === st.docId)) docs.unshift({ id: st.docId, name: st.docName || 'הקובץ הנוכחי (בתיקייה אחרת)' });
+      main.innerHTML = (docs.length ? `<div class="pd-list">${docs.map((d) => `<button type="button" class="pd-it${d.id === st.docId ? ' on' : ''}" data-pddoc="${esc(d.id)}" data-pddname="${esc(d.name)}">${d.id === st.docId ? '✓' : '📝'} ${esc(d.name)}${d.modifiedTime ? `<small>${esc(fmtDate(d.modifiedTime.slice(0, 10)))}</small>` : ''}</button>`).join('')}</div>`
+        : '<div class="hint">אין קובץ Google Docs בתיקייה הזו.</div>')
+        + `<button type="button" class="btn sm" data-pdcopy>📄 קובץ Docs חדש בתיקייה, מעותק של קובץ Docs אחר</button>
+          ${st.docId ? '<button type="button" class="btn sm ghost" data-pdnone>בלי קובץ Docs</button>' : ''}`;
+      $$('[data-pddoc]', main).forEach((b) => b.addEventListener('click', () => { st.docId = b.dataset.pddoc; st.docName = b.dataset.pddname; draw(); }));
+      $('[data-pdcopy]', main).addEventListener('click', () => { st.copy = true; draw(); });
+      const nn = $('[data-pdnone]', main); if (nn) nn.addEventListener('click', () => { st.docId = ''; st.docName = ''; draw(); });
+    }
+    async function doCopy(srcId) {
+      if (st.busy) return;
+      st.busy = true; toast('יוצר עותק בתיקייה...');
+      try {
+        if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token();
+        const name = o.copyName || 'דוחות וסיכומים';
+        const f = await G.drive.copy(srcId, name, st.folder);
+        st.docId = f.id; st.docName = f.name || name; st.copy = false;
+        toast('נוצר קובץ Docs חדש בתיקייה: ' + st.docName);
+      } catch (e) { toast('העותק לא נוצר: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לקובץ או לתיקייה' : gErr(e))); }
+      st.busy = false; draw();
+    }
+    draw();
+  }
+  // A project's "נתיב": the folder of its reports / summaries and its Google Doc.
+  function openProjPath(p, after) {
+    const w = protoWhereProject(p, projDocKind(p));
+    openPathDialog({
+      title: 'נתיב · ' + p.name, folder: p.protoFolder || '', start: p.protoFolder || w.folder || p.driveFolder || clientFolderId(clientKey(p)) || '',
+      docId: p.gdocId || '', docName: ((projGdocs(p.id).find((x) => x.id === p.gdocId)) || {}).name || '', copyName: p.name + ' - ' + (projDocKind(p) === 'report' ? 'דוחות ביצוע' : 'סיכומי פגישות'),
+      onSave: ({ folder, docId }) => {
+        p.protoFolder = folder;
+        if (docId) { if (p.gdocId !== docId) designCache.delete(docId); p.gdocId = docId; p.gdocManual = true; }
+        else if (p.gdocManual) { delete p.gdocId; delete p.gdocManual; }
+        save(); render(); if (after) after();
+        toast(docId ? 'הנתיב נשמר. מעכשיו הדוחות של הפרויקט נכתבים לקובץ הזה, בעיצוב שלו' : 'התיקייה נשמרה');
+      },
+    });
+  }
+  // A project has one kind of documents: meeting summaries or execution reports (set by hand, else its latest one).
+  function projDocKind(p) {
+    if (!p) return 'meeting';
+    if (p.docKind === 'report' || p.docKind === 'meeting') return p.docKind;
+    return protoLastTpl(p.id) === 'supervision' ? 'report' : 'meeting';
+  }
+
   // ---------- Projects page, edit mode: every project in one table, edited in place, and new projects ----------
   const PE_FIELDS = [['name', 'שם הפרויקט'], ['client', 'לקוח'], ['location', 'מיקום'], ['manager', 'מנהל פרויקט']];
   function projEditRow(p) {
@@ -3553,21 +3736,32 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const clientStatusDocs = (name) => clientDriveDocs(name).filter((it) => it.kind === 'report' && /סטטוס/.test((it.label || '') + ' ' + (it.title || '')));
   const gdocOf = (it) => (it.files || []).find((f) => f.ext === 'gdoc');
   const latestStatusGdoc = (name) => { const it = clientStatusDocs(name).find(gdocOf); return it ? { id: gdocOf(it).id, title: it.title, date: it.date } : null; };
+  // Two documents of a client edited this way, each kept under its own key: the general status (key: the client's
+  // name) and the general meeting summary (key: "meet:" + the client's name).
+  const SLOT_MEET = 'meet:';
+  const slotIsMeet = (k) => String(k || '').indexOf(SLOT_MEET) === 0;
+  const slotClient = (k) => (slotIsMeet(k) ? String(k).slice(SLOT_MEET.length) : String(k || ''));
+  const slotHist = (k) => (slotIsMeet(k) ? clientDriveDocs(slotClient(k)).filter((it) => it.kind === 'meeting') : clientStatusDocs(k));
+  const slotLatestGdoc = (k) => { const it = slotHist(k).find(gdocOf); return it ? { id: gdocOf(it).id, title: it.title, date: it.date } : null; };
+  const slotHref = (k) => clientHref(slotClient(k)) + (slotIsMeet(k) ? '/meet' : '/report');
+  const slotLabel = (k) => (slotIsMeet(k) ? 'סיכום פגישה כללי' : 'סטטוס כללי');
+  const slotIcon = (k) => (slotIsMeet(k) ? '🤝' : '📄');
   // The report the site edits is the client's existing one: the newest status report (a Google Doc) in its Drive
   // folder, moving on by itself to the next one when a new status file is opened there; or a file chosen on the site.
   function ensureClientRep(name) {
-    const set = clientReps(); const r = set[name]; const lt = latestStatusGdoc(name);
-    if (lt && (!r || !r.docId || (r.auto && r.docId !== lt.id) || (r.made && lt.id !== r.docId && (lt.date || '') > r.made))) { set[name] = { docId: lt.id, auto: true, blocks: null, title: lt.title }; repState[name] = {}; return true; }
+    const set = clientReps(); const r = set[name]; const lt = slotLatestGdoc(name);
+    if (r && r.manual) return false; // set in the "נתיב": stays as it is
+    if (lt && (!r || !r.docId || (r.auto && r.docId !== lt.id) || (r.made && lt.id !== r.docId && (lt.date || '') > r.made))) { set[name] = Object.assign({}, r && r.folder ? { folder: r.folder } : {}, { docId: lt.id, auto: true, blocks: null, title: lt.title }); repState[name] = {}; return true; }
     return false;
   }
   function useClientRepDoc(name, id, title) {
-    const lt = latestStatusGdoc(name);
-    clientReps()[name] = { docId: id, auto: !!(lt && lt.id === id), blocks: null, title: title || '' };
+    const lt = slotLatestGdoc(name); const was = clientRep(name);
+    clientReps()[name] = Object.assign({}, was && was.folder ? { folder: was.folder } : {}, { docId: id, auto: !!(lt && lt.id === id), blocks: null, title: title || '' });
     repState[name] = {}; save(); render(); syncClientRep(name, { interactive: true });
   }
   function clientRepSub(name) {
     const r = clientRep(name);
-    if (!r || !r.docId) { const lt = latestStatusGdoc(name); return lt ? '📝 ' + esc(lt.title) : 'עוד לא נמצא דוח סטטוס בתיקיית הלקוח'; }
+    if (!r || !r.docId) { const lt = slotLatestGdoc(name); return lt ? '📝 ' + esc(lt.title) : slotIsMeet(name) ? 'אין עדיין קובץ Docs. הגדירו נתיב' : 'עוד לא נמצא דוח סטטוס בתיקיית הלקוח'; }
     if ((repState[name] || {}).err) return '<span class="cl-behind">⚠ הסנכרון עם הקובץ נכשל</span>';
     if (r.blocks && CDoc && !CDoc.isClean(r.blocks)) return 'שינויים ממתינים לעדכון בקובץ';
     return r.syncedAt ? 'מסונכרן עם Google Docs · ' + esc(fmtStamp(r.syncedAt)) : 'מקושר לקובץ Google Docs';
@@ -3628,7 +3822,49 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (st.again) { st.again = false; scheduleRepSync(name, 2500); }
     }
   }
-  function updateRepView(name) { if (currentView() === 'client' && ui.clientSec === 'report' && ui.clientName === name) renderClientRep(content(), name); }
+  const repRouteKey = () => (ui.clientSec === 'meet' ? SLOT_MEET + ui.clientName : ui.clientSec === 'report' ? ui.clientName : null);
+  function updateRepView(name) { if (currentView() === 'client' && repRouteKey() === name) renderClientRep(content(), name); }
+  // A client's "נתיב": the folder of its general status reports / meeting summaries and the Google Doc that is edited.
+  function openSlotPath(k) {
+    const r = clientRep(k); const name = slotClient(k);
+    const hist = slotHist(k);
+    const w = hist.length ? dpWhere(hist) : { folder: '' };
+    openPathDialog({
+      title: slotLabel(k) + ' · ' + name, folder: (r && r.folder) || '', start: (r && r.folder) || w.folder || clientFolderId(name) || '',
+      docId: (r && r.docId) || '', docName: (r && r.title) || '', copyName: (slotIsMeet(k) ? 'סיכום פגישה ' : 'סטטוס ') + name,
+      onSave: ({ folder, docId, docName }) => {
+        const cur = clientRep(k);
+        if (docId && (!cur || cur.docId !== docId)) { clientReps()[k] = { docId, folder, manual: true, auto: false, blocks: null, title: docName || '' }; repState[k] = {}; }
+        else if (!docId) { clientReps()[k] = { folder, manual: true }; repState[k] = {}; }
+        else { cur.folder = folder; cur.manual = true; cur.auto = false; }
+        save(); render();
+        if (docId) syncClientRep(k, { interactive: true });
+        toast(docId ? 'הנתיב נשמר' : 'התיקייה נשמרה');
+      },
+    });
+  }
+  // "סיום עריכה": the changes are written into the Google Doc, and the document is kept as a PDF in the folder.
+  // Ending it again replaces that PDF; a new report ("+ דוח חדש") gets a PDF of its own.
+  async function finishClientRep(k) {
+    const r = clientRep(k); if (!r || !r.docId) return;
+    try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
+    catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
+    await syncClientRep(k, { interactive: true });
+    const st = repSt(k);
+    if (st.err) { toast('ה-PDF לא נשמר: ' + st.err); return; }
+    toast('שומר PDF בתיקייה...');
+    try {
+      const cur = clientRep(k); if (!cur || cur.docId !== r.docId) return;
+      let parent = cur.folder || '';
+      if (!parent) { try { parent = ((await G.drive.meta(cur.docId, 'parents')).parents || [])[0] || ''; } catch (e) {} }
+      const buf = await G.drive.exportFile(cur.docId, 'application/pdf');
+      const same = cur.pdfId && cur.pdfFor === cur.docId;
+      const f = await G.drive.save((cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf', new Blob([buf], { type: 'application/pdf' }), same ? cur.pdfId : '', parent);
+      cur.pdfId = f.id; cur.pdfFor = cur.docId; cur.pdfLink = f.webViewLink || ('https://drive.google.com/file/d/' + f.id + '/view'); cur.doneAt = Date.now();
+      save(); updateRepView(k);
+      toast(same ? '📑 ה-PDF הוחלף בתיקייה' : '📑 ה-PDF נשמר בתיקייה');
+    } catch (e) { toast('ה-PDF לא נשמר: ' + gErr(e)); }
+  }
   // A new report: a copy of the current one in the same Drive folder, named with today's date in the same format.
   function nextRepName(title) {
     const d = new Date(); const p2 = (n) => String(n).padStart(2, '0');
@@ -3642,16 +3878,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function openNewClientRep(name) {
     const r = clientRep(name); if (!r || !r.docId) return;
-    if (r.blocks && !CDoc.isClean(r.blocks)) { toast('יש שינויים שעוד לא נכתבו לדוח הנוכחי. לחצו "סנכרון עכשיו" ואז צרו דוח חדש'); return; }
+    if (r.blocks && !CDoc.isClean(r.blocks)) { toast('יש שינויים שעוד לא נכתבו לדוח הנוכחי. לחצו "שמירה" ואז צרו דוח חדש'); return; }
     const from = r.title || 'הדוח הקודם';
-    openModal('דוח סטטוס חדש ל' + name, `
-      <div class="field full"><label>שם הקובץ החדש</label><input class="input" name="rname" value="${esc(nextRepName(r.title || ('סטטוס ' + name)))}">
+    openModal((slotIsMeet(name) ? 'סיכום פגישה חדש ל' : 'דוח סטטוס חדש ל') + slotClient(name), `
+      <div class="field full"><label>שם הקובץ החדש</label><input class="input" name="rname" value="${esc(nextRepName(r.title || (slotLabel(name) + ' ' + slotClient(name))))}">
         <span class="hint">נוצר עותק של "${esc(from)}" באותה תיקייה ב-Drive, עם כל העיצוב שלו. כל סעיף נטען כמו בדוח הקודם, ועוברים עליהם: משאירים (✓) או עורכים. הדוח הקודם נשאר כמו שהוא.</span></div>`,
     async (data) => {
       const nm = String((data && data.rname) || '').trim() || nextRepName(from);
       try {
-        const f = await G.drive.copy(r.docId, nm);
-        clientReps()[name] = { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from } };
+        const f = await G.drive.copy(r.docId, nm, r.folder || '');
+        clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from } });
         repState[name] = {}; save(); render();
         toast('נוצר דוח חדש: ' + nm);
         syncClientRep(name, { interactive: true });
@@ -3660,8 +3896,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function openClientRepForm(name) {
     const r = clientRep(name);
-    openModal('קובץ Google Docs של דוח הסטטוס ללקוח', `
-      <div class="field full"><label>קישור לקובץ ה-Google Docs של הדוח שנשלח ל${esc(name)}</label><input class="input" name="rdoc" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${esc(r && r.docId ? docUrlOf(r.docId) : '')}">
+    openModal('קישור לקובץ Google Docs · ' + slotLabel(name), `
+      <div class="field full"><label>קישור לקובץ ה-Google Docs (${esc(slotLabel(name))} של ${esc(slotClient(name))})</label><input class="input" name="rdoc" dir="ltr" placeholder="https://docs.google.com/document/d/..." value="${esc(r && r.docId ? docUrlOf(r.docId) : '')}">
         <span class="hint">האתר טוען את התוכן של הקובץ, ומאז עורכים אותו כאן: כל שינוי נכתב לקובץ, במקום, והעיצוב, התמונות והצבעים שלו נשארים כמו שהם. גם מה שמשנים ישירות בקובץ נטען לאתר. צריך הרשאת עריכה לקובץ בחשבון ה-Google המחובר. בלי קישור, האתר עורך את דוח הסטטוס האחרון שנמצא בתיקיית הלקוח ב-Drive. ריק: חזרה לדוח הזה.</span></div>`,
     (data) => {
       const t = String((data && data.rdoc) || '').trim(); const set = clientReps();
@@ -3671,7 +3907,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const md = settings().clientDocs || {};
       const was = Object.keys(md).filter((n) => md[n] === id);
       was.forEach((n) => { delete md[n]; delete mgmtSyncSet()[n]; });
-      if (!r || r.docId !== id) { const lt = latestStatusGdoc(name); set[name] = { docId: id, auto: !!(lt && lt.id === id), blocks: null }; repState[name] = {}; }
+      if (!r || r.docId !== id) { const lt = slotLatestGdoc(name); set[name] = Object.assign({}, r && r.folder ? { folder: r.folder, manual: true } : {}, { docId: id, auto: !!(lt && lt.id === id), blocks: null }); repState[name] = {}; }
       save(); render();
       if (was.length) toast('הקובץ היה מקושר גם כדוח ניהול הפרויקט, והקישור הזה הוסר כדי שהקובץ לא ייכתב מחדש');
       syncClientRep(name, { interactive: true });
@@ -3742,7 +3978,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (st.busy) return '<span>⟳ מסנכרן עם Google Docs...</span>';
     if (st.err) return `<span class="cl-behind">⚠ ${esc(st.err)}</span>`;
     if (!GOOGLE) return '<span>החיבור ל-Google לא הוגדר באתר</span>';
-    if (st.wait || !G.silent()) return '<span>כדי לסנכרן עם הקובץ מתחברים לחשבון Google (בהגדרות) או לוחצים "סנכרון עכשיו"</span>';
+    if (st.wait || !G.silent()) return '<span>כדי לסנכרן עם הקובץ מתחברים לחשבון Google (בהגדרות) או לוחצים "שמירה"</span>';
     if (r.blocks && !CDoc.isClean(r.blocks)) return '<span>✎ שינויים ממתינים, ייכתבו לקובץ בעוד רגע</span>';
     return r.syncedAt ? `<span>✓ מסונכרן עם הקובץ · ${esc(fmtStamp(r.syncedAt))}</span>` : '';
   }
@@ -3752,8 +3988,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const r = clientRep(name); const st = repSt(name);
     // Opening the report (or coming back to it) brings in what was changed directly in the Doc.
     if (r && r.docId && GOOGLE && !st.busy && G.silent() && Date.now() - (st.pulledAt || 0) > 60000) { st.pulledAt = Date.now(); setTimeout(() => syncClientRep(name), 0); }
-    const hist = clientStatusDocs(name);
+    const hist = slotHist(name);
     const rvw = repReview(r);
+    const cname = slotClient(name);
     const sig = repSig(name) + (st.conflict ? '|c' : '') + '|' + hist.map((it) => it.id).join(',') + (rvw ? '|rv' + Object.keys(rvw.ok).length : '');
     const ed = $('.crep-page', el);
     if (ed && ed.dataset.name === name && ed.dataset.sig === sig) {
@@ -3764,25 +4001,25 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $$('[data-repsync]', ed).forEach((b) => { b.disabled = !!st.busy; });
       return;
     }
-    const lg = clientLogo(name);
+    const lg = clientLogo(cname);
     const id = r && r.docId;
     el.innerHTML = `<div class="crep-page" data-name="${esc(name)}" data-sig="${esc(sig)}">
-      <a href="${clientHref(name)}" class="back-link">→ ${esc(clientGenName(name))}</a>
+      <a href="#protocols" class="back-link" data-repback>→ ${esc(cname)} · דוחות וסיכומים</a>
       <div class="card proj-bar">
-        <span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>
-        <div class="pb-main"><h2>📄 דוח סטטוס ללקוח · ${esc(name)}</h2><div class="pb-meta">${r && r.title ? `<span>📝 ${esc(r.title)}</span>` : ''}<span data-repstatus>${repStatusHtml(name)}</span></div></div>
+        <span class="cl-logo">${clientLogoHtml(cname, lg, '', 'cl-av')}</span>
+        <div class="pb-main"><h2>${slotIcon(name)} ${slotLabel(name)} · ${esc(cname)}</h2><div class="pb-meta">${r && r.title ? `<span>📝 ${esc(r.title)}</span>` : ''}<span data-repstatus>${repStatusHtml(name)}</span></div></div>
         <div class="acts">
-          ${id ? `<a class="btn sm" href="${esc(docUrlOf(id))}" target="_blank" rel="noopener" title="פתיחת הקובץ ב-Google Docs">📝 Google Docs</a>
-          ${GOOGLE ? `<button type="button" class="btn sm primary" data-repsync ${st.busy ? 'disabled' : ''} title="טעינת השינויים מהקובץ וכתיבת השינויים מהאתר">⟳ סנכרון עכשיו</button>` : ''}` : ''}
-          <button type="button" class="btn sm" data-replink title="קישור לקובץ ה-Google Docs של הדוח">${id ? '✏️ קישור' : '🔗 קישור לקובץ Docs'}</button>
-          ${id && r.blocks && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הדוח הזה כדוח חדש: כל סעיף נטען מהדוח הקודם, ומשאירים או עורכים">➕ דוח חדש</button>` : ''}
-          ${id && r.blocks && GOOGLE ? `<button type="button" class="btn sm" data-repreload title="טעינת הקובץ מחדש לאתר. שינויים שעוד לא נכתבו לקובץ יימחקו">⬇️ טעינה מחדש</button>` : ''}
+          ${id && GOOGLE ? `<button type="button" class="btn sm" data-repsync ${st.busy ? 'disabled' : ''} title="כתיבת השינויים לקובץ ה-Docs (וטעינת מה שהשתנה בו)">💾 שמירה</button>
+          ${r.blocks ? `<button type="button" class="btn sm primary" data-repfinish title="${r.pdfId && r.pdfFor === id ? 'שמירה, ו-PDF בתיקייה במקום הקודם' : 'שמירה, ו-PDF בתיקייה'}">✓ סיום עריכה</button>` : ''}` : ''}
+          ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
+          <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
+          ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
         </div>
       </div>
       ${!id ? `<div class="card card-pad crep-empty">
-          <h2>דוח הסטטוס שנשלח ל${esc(name)}</h2>
-          <p>לכל לקוח שני דוחות: <b>דוח ניהול פרויקט</b>, שהאתר מרכיב לבד מהנתונים שלו, ו<b>דוח סטטוס ללקוח</b>, שנכתב ידנית בעיצוב של הלקוח. האתר עורך את דוח הסטטוס הקיים של הלקוח: את קובץ ה-Google Docs האחרון ששמו כולל "סטטוס" בתיקיית הלקוח ב-Drive. ל${esc(name)} עוד לא נמצא קובץ כזה, ואפשר לקשר אותו ידנית. כל שינוי באתר מתעדכן בקובץ, בלי לשנות את העיצוב שלו.</p>
-          <button type="button" class="btn primary" data-replink>🔗 קישור לקובץ Google Docs</button></div>`
+          <h2>${slotIcon(name)} ${slotLabel(name)} של ${esc(cname)}</h2>
+          <p>${slotIsMeet(name) ? 'סיכום הפגישה הכללי של הלקוח נערך כאן, בתוך קובץ ה-Google Docs שלו ובעיצוב שלו.' : 'דוח הסטטוס הכללי של הלקוח נערך כאן, בתוך קובץ ה-Google Docs שלו ובעיצוב שלו.'} עוד לא נבחר קובץ. בוחרים ב"נתיב" את התיקייה ואת קובץ ה-Docs שבתוכה, או יוצרים בה קובץ חדש מעותק של קובץ Docs אחר.</p>
+          <button type="button" class="btn primary" data-replink>📂 נתיב: תיקייה וקובץ Docs</button></div>`
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
@@ -3793,14 +4030,25 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
           <div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>`}
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
-        <div class="card-head"><h2>📂 דוחות הסטטוס של ${esc(name)} בתיקיית הלקוח (${hist.length})</h2></div>
+        <div class="card-head"><h2>📂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)} (${hist.length})</h2></div>
         ${hist.map((it) => { const g = gdocOf(it); const curDoc = g && id && g.id === id;
           return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}</div>`; }).join('')}
       </div>` : ''}
     </div>`;
     const page = $('.crep-page', el);
-    $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openClientRepForm(name)));
-    const nb = $('[data-repnew]', page); if (nb) nb.addEventListener('click', () => openNewClientRep(name));
+    $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
+    const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
+    const fb = $('[data-repfinish]', page); if (fb) fb.addEventListener('click', () => finishClientRep(name));
+    const mb = $('[data-repmore]', page);
+    if (mb) mb.addEventListener('click', (e) => {
+      e.preventDefault();
+      mbMenu(e.currentTarget, [
+        { label: '📝 פתיחת הקובץ ב-Google Docs', fn: () => window.open(docUrlOf(id), '_blank', 'noopener') },
+        r.blocks && GOOGLE ? { label: '➕ ' + (slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש') + ' (עותק של הנוכחי)', fn: () => openNewClientRep(name) } : null,
+        r.blocks && GOOGLE ? { label: '⬇️ טעינת הקובץ מחדש', fn: () => { if (!CDoc.isClean(clientRep(name).blocks) && !confirm('לטעון את הקובץ מחדש? שינויים מהאתר שעוד לא נכתבו לקובץ יימחקו')) return; syncClientRep(name, { interactive: true, reload: true }); } } : null,
+        { label: '🔗 הדבקת קישור לקובץ Docs', fn: () => openClientRepForm(name) },
+      ].filter(Boolean), { align: 'end' });
+    });
     const markOk = (keys) => { const cur = clientRep(name); const rv = repReview(cur); if (!rv) return; keys.forEach((k) => { rv.ok[k] = true; }); save(); renderClientRep(el, name); };
     $$('[data-keep]', page).forEach((b) => b.addEventListener('click', () => markOk([b.dataset.keep])));
     $$('[data-keepsec]', page).forEach((b) => b.addEventListener('click', () => markOk(repSectionParts(clientRep(name).blocks, Number(b.dataset.keepsec)))));
@@ -3817,11 +4065,6 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       useClientRepDoc(name, b.dataset.repuse, b.dataset.reptitle);
     }));
     $$('[data-repsync]', page).forEach((b) => b.addEventListener('click', () => syncClientRep(name, { interactive: true })));
-    const rl = $('[data-repreload]', page);
-    if (rl) rl.addEventListener('click', () => {
-      if (!CDoc.isClean(clientRep(name).blocks) && !confirm('לטעון את הקובץ מחדש? שינויים מהאתר שעוד לא נכתבו לקובץ יימחקו')) return;
-      syncClientRep(name, { interactive: true, reload: true });
-    });
     const box = $('.crep', page);
     if (box) {
       $$('textarea[data-u]', box).forEach(growTa);
@@ -3858,6 +4101,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     ui.projGroup = 'client'; ui.projClient = name;
     if (ui.clientSec === 'status') { renderClientStatus(el, name, d); return; }
     if (ui.clientSec === 'report') { renderClientRep(el, name); return; }
+    if (ui.clientSec === 'meet') { renderClientRep(el, SLOT_MEET + name); return; }
     const lg = clientLogo(name);
     const budget = d.projects.reduce((s, p) => s + (Number(p.budget) || 0), 0);
     const inv = db.invoices.filter((i) => d.ids.has(i.projectId));
@@ -4795,7 +5039,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $('[data-addphoto]', el).addEventListener('click', (e) => protoPhotoMenu(e.currentTarget, p));
       bindProtoCards($('#projProtos', el));
       const dpa = $('[data-dpall]', el);
-      if (dpa) dpa.addEventListener('click', () => { ui.protoProject = p.id; ui.protoGroup = 'project'; });
+      if (dpa) dpa.addEventListener('click', () => { ui.protoOpenGroup = p.id; ui.protoQ = ''; });
       const op = ui.openProto && $(`#projProtos .proto[data-id="${ui.openProto}"]`, el);
       if (op) setTimeout(() => op.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     } else {
@@ -6696,19 +6940,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="proto-body">
         <div class="proto-doc">${protoDocHtml(protoDoc(pr))}</div>
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-          <button class="btn sm" data-edit>עריכה</button>
-          ${t ? '<button class="btn sm" data-addph title="הוספת תמונה לדוח, בסעיף &quot;תמונות&quot;">📷 הוספת תמונה</button>' : ''}
-          ${pr.draft && !protoSent(pr) ? '<button class="btn sm" data-finish title="בלי שליחה במייל. אחרי זה אפשרויות ההעתקה מהדוח הקודם לא יוצעו יותר">✓ סיום עריכה</button>' : ''}
-          ${t ? '<button class="btn sm" data-dup>➕ פרוטוקול המשך</button>' : ''}
-          ${p && !o.hideProject ? `<a class="btn sm" href="${projectHref(p)}">🏗️ לדף הפרויקט</a>` : ''}
-          ${canTasks ? '<button class="btn sm" data-mktasks>יצירת משימות מהפרוטוקול</button>' : ''}
-          <button class="btn sm" data-mail>✉️ שליחה במייל</button>
-          <button class="btn sm" data-word>📄 ייצוא ל-Word</button>
-          <button class="btn sm" data-pdf>📑 ייצוא ל-PDF</button>
-          ${GOOGLE ? '<button class="btn sm" data-drive>📝 עדכון ה-Google Docs של הפרויקט</button>' : ''}
-          ${pr.gdocLink ? `<a class="btn sm" href="${esc(pr.gdocLink)}" target="_blank" rel="noopener" title="העותק ב-Google Docs, מתעדכן עם כל שמירה">📝 Google Docs</a>` : ''}
-          ${GOOGLE ? '<button class="btn sm" data-cal>📅 הוספה ליומן</button>' : ''}
-          ${GOOGLE && pr.driveLink ? `<a class="btn sm" href="#" data-lapp="${esc(protoFileName(pr, 'docx'))}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋 העתק נתיב</a>` : ''}
+          <button class="btn sm primary" data-edit>✏️ עריכה</button>
+          ${t ? '<button class="btn sm" data-addph title="הוספת תמונה לדוח, בסעיף &quot;תמונות&quot;">📷 תמונה</button>' : ''}
+          ${t && GOOGLE ? `<button class="btn sm" data-finish title="${protoSent(pr) ? 'שומר שוב את ה-PDF בתיקייה, במקום הקודם' : 'מעדכן את קובץ ה-Docs ושומר PDF בתיקייה'}">✓ סיום עריכה</button>`
+            : pr.draft && !protoSent(pr) ? '<button class="btn sm" data-finish>✓ סיום עריכה</button>' : ''}
+          <button class="btn sm" data-mail>✉️ שליחה</button>
+          ${pr.pdfLink ? `<a class="btn sm" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
+          <button class="btn sm" data-more title="עוד פעולות">⋯</button>
         </div>
       </div></div>`;
   }
@@ -6729,18 +6967,28 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const aph = $('[data-addph]', c);
       if (aph) aph.addEventListener('click', () => pickPhotos((files) => addPhotosToProto(pr, files)));
       const fin = $('[data-finish]', c);
-      if (fin) fin.addEventListener('click', () => { protoMarkSent(pr, true); save(); render(); toast('העריכה הסתיימה'); });
-      const dup = $('[data-dup]', c);
-      if (dup) dup.addEventListener('click', () => openProtocolForm(null, protoFollowUp(pr)));
-      $('[data-word]', c).addEventListener('click', () => exportProtocolWord(pr));
-      $('[data-pdf]', c).addEventListener('click', () => exportProtocolPdf(pr));
+      if (fin) fin.addEventListener('click', () => { protoFinish(pr); render(); });
       $('[data-mail]', c).addEventListener('click', () => emailProtocol(pr));
-      const dv = $('[data-drive]', c);
-      if (dv) dv.addEventListener('click', () => saveProtocolToDrive(pr));
-      const cl = $('[data-cal]', c);
-      if (cl) cl.addEventListener('click', () => openEventForm({ title: pr.title || protoHeading(pr), date: pr.date, description: protocolText(pr) }));
-      const mk = $('[data-mktasks]', c);
-      if (mk) mk.addEventListener('click', () => {
+      const p = byId(db.projects, pr.projectId), t = protoTpl(pr);
+      const canTasks = t ? protoTaskRows(pr).length : protoLines(pr.actions).length;
+      // The rest of the actions, in a menu: the card shows only the ones used every time.
+      $('[data-more]', c).addEventListener('click', (e) => {
+        e.preventDefault();
+        const open = (u) => () => window.open(u, '_blank', 'noopener');
+        mbMenu(e.currentTarget, [
+          t ? { label: '➕ פרוטוקול המשך', fn: () => openProtocolForm(null, protoFollowUp(pr)) } : null,
+          canTasks ? { label: '☑️ יצירת משימות מהפרוטוקול', fn: makeTasks } : null,
+          GOOGLE ? { label: '📅 הוספה ליומן', fn: () => openEventForm({ title: pr.title || protoHeading(pr), date: pr.date, description: protocolText(pr) }) } : null,
+          { sep: true },
+          pr.gdocLink ? { label: '📝 פתיחת קובץ ה-Docs', fn: open(pr.gdocLink) } : null,
+          p ? { label: '📂 נתיב (תיקייה וקובץ Docs)', fn: () => openProjPath(p) } : null,
+          p ? { label: '🏗️ לדף הפרויקט', fn: () => { location.hash = projectHref(p); } } : null,
+          { sep: true },
+          { label: '📄 הורדה כ-Word', fn: () => exportProtocolWord(pr) },
+          { label: '🖨️ הדפסה / PDF', fn: () => exportProtocolPdf(pr) },
+        ].filter(Boolean).filter((it, i, a) => !it.sep || (i > 0 && i < a.length - 1 && !a[i + 1].sep)), { align: 'end' });
+      });
+      const makeTasks = () => {
         const note = 'נוצר מפרוטוקול: ' + (pr.title || protoHeading(pr)) + ' (' + fmtDate(pr.date) + ')';
         let tasks;
         if (protoTpl(pr)) {
@@ -6756,7 +7004,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         tasks.forEach((x) => db.tasks.push({ id: uid(), title: x.title, assignee: x.assignee, projectId: pr.projectId || '', priority: 'medium', status: 'todo', due: x.due, notes: note }));
         save(); updateBadge(); toast(tasks.length + ' משימות נוצרו');
         if (currentView() === 'project') render();
-      });
+      };
     });
   }
 
@@ -6960,119 +7208,156 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // (a running document like "דוחות וסיכומי ביצוע" is created once and updated for months).
   const dpListDate = (it) => (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(it.title || '') ? it.date || '' : [it.date || '', it.modified || ''].sort().pop());
   const protoEditing = (e) => !!(e.site && (liveOf(e.site) || (e.site.draft && !protoSent(e.site))));
+  // ---------- The protocols page: client -> general (status, meeting summaries) + projects ----------
+  // First the clients. Inside a client: its general documents (the general status and the general meeting summary,
+  // each one Google Doc edited in place) and its projects, each with one kind of document (a meeting summary or an
+  // execution report). Every card shows only its name, its latest document and "עריכה"; the rest is in its ⋯ menu.
+  const KIND_LABEL = { meeting: 'סיכום פגישה', report: 'דוח ביצוע' };
+  const kindTpl = (k) => (k === 'report' ? 'supervision' : 'meeting');
+  function protoEntries() {
+    const site = db.protocols.map((pr) => ({ site: pr, p: byId(db.projects, pr.projectId), kind: protoKind(pr), date: pr.date || '', text: protoSearchText(pr) }));
+    const drive = dprot.items.map((it) => { const p = dpProject(it); return { drive: it, p, kind: it.kind, date: dpListDate(it), text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
+    return site.concat(drive).sort((a, b) => b.date.localeCompare(a.date));
+  }
+  const entryTitle = (e) => (e.site ? ((e.site.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || e.site.title || protoHeading(e.site)) : (e.drive.title || e.drive.label));
+  const shortDate = (dt) => (dt ? dt.slice(8, 10) + '.' + dt.slice(5, 7) + '.' + dt.slice(2, 4) : '');
+  // The report / summary of a project still being written (of its kind), if any.
+  const projDraft = (p, kind) => db.protocols.filter((x) => x.projectId === p.id && protoKind(x) === kind && protoTpl(x) && x.draft && !protoSent(x))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0] || null;
+  function projProtoCard(p, entries) {
+    const kind = projDocKind(p);
+    const mine = entries.filter((e) => e.p === p);
+    const last = mine.find((e) => e.kind === kind) || mine[0];
+    const draft = projDraft(p, kind);
+    const ed = mine.some(protoEditing);
+    const lastHtml = last ? (last.drive
+      ? `<a class="prtile-last" href="${esc(dpUrl(last.drive.files[0]))}" target="_blank" rel="noopener" title="${esc(entryTitle(last))}"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(entryTitle(last))}</span></a>`
+      : `<a class="prtile-last" href="#" data-tileproto="${esc(last.site.id)}" title="${esc(entryTitle(last))}"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(entryTitle(last))}</span></a>`)
+      : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים</span></div>';
+    return `<div class="card prtile pc ${ed ? 'st-edit' : mine.length ? 'st-done' : ''}" data-tile="${esc(p.id)}" title="כל המסמכים של ${esc(p.name)}">
+      <div class="prtile-head"><b>${esc(p.name)}</b>${mine.length ? `<span class="n">${mine.length}</span>` : ''}</div>
+      <div class="pc-kind">${kind === 'report' ? '🏗️' : '🤝'} ${KIND_LABEL[kind]}${ed ? ' · <span class="pc-ed">✏️ בעריכה</span>' : ''}</div>
+      ${lastHtml}
+      <div class="pc-acts"><button type="button" class="btn sm primary" data-pcedit="${esc(p.id)}">${draft ? '✏️ המשך עריכה' : '+ ' + KIND_LABEL[kind] + ' חדש'}</button>
+        <button type="button" class="btn sm" data-pcmore="${esc(p.id)}" title="נתיב, תיקייה, קובץ Docs וסוג המסמכים">⋯</button></div>
+    </div>`;
+  }
+  function slotCard(k) {
+    const r = clientRep(k);
+    const hist = slotHist(k);
+    const last = hist[0];
+    const done = r && r.pdfLink && r.pdfFor === r.docId;
+    return `<div class="card prtile pc ${r && r.blocks && CDoc && !CDoc.isClean(r.blocks) ? 'st-edit' : r && r.docId ? 'st-done' : ''}">
+      <div class="prtile-head"><b>${slotIcon(k)} ${slotLabel(k)}</b>${hist.length ? `<span class="n">${hist.length}</span>` : ''}</div>
+      <div class="pc-kind">${clientRepSub(k)}</div>
+      ${last ? `<a class="prtile-last" href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
+      <div class="pc-acts"><a class="btn sm primary" href="${slotHref(k)}">✏️ עריכה</a>
+        ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
+        <button type="button" class="btn sm" data-slotmore="${esc(k)}" title="נתיב, תיקייה וקובץ Docs">⋯</button></div>
+    </div>`;
+  }
   function renderProtocols(el) {
     syncDriveProtos(false);
-    const kind = ui.protoKind === 'report' ? 'report' : 'meeting';
     const q = ui.protoQ.trim().toLowerCase();
-    const src = ui.protoTpl; // '' all, 'drive', a template key, '_other' (site protocols from before the templates)
-    const matchProject = (pid, p) => !ui.protoProject || (ui.protoProject === '_none' ? !p : (p && p.id === ui.protoProject));
-    const site = db.protocols.filter((pr) => protoKind(pr) === kind).map((pr) => ({ site: pr, p: byId(db.projects, pr.projectId), date: pr.date || '', text: protoSearchText(pr) }));
-    const drive = dprot.items.filter((it) => it.kind === kind).map((it) => { const p = dpProject(it); return { drive: it, p, date: dpListDate(it), text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
-    const all = site.concat(drive);
-    const list = all.filter((e) => (!q || e.text.includes(q)) && matchProject('', e.p)
-      && (!src || (src === 'drive' ? e.drive : src === '_other' ? e.site && !protoTpl(e.site) : e.site && e.site.template === src)))
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const all = protoEntries();
     const cardHtml = (e, o) => (e.site ? protoCardHtml(e.site, o) : driveProtoHtml(e.drive, o));
-    let body;
-    {
-      // One group per project (or client folder), the one with the most recent document first.
+    const clients = Array.from(new Set(db.projects.map(clientKey).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'he'));
+    const noClient = db.projects.filter((p) => !clientKey(p));
+    const cname = ui.protoClient && (clients.includes(ui.protoClient) || ui.protoClient === '_none') ? ui.protoClient : '';
+    const openP = ui.protoOpenGroup && byId(db.projects, ui.protoOpenGroup);
+    let body = '';
+    if (q) {
+      // A search: every matching document, by project.
+      const list = all.filter((e) => e.text.includes(q));
       const map = new Map();
-      list.forEach((e) => {
-        const k = e.p ? e.p.id : e.drive && e.drive.group ? 'g:' + e.drive.group : '_none';
-        if (!map.has(k)) map.set(k, { k, p: e.p, label: e.p ? e.p.name : e.drive && e.drive.group ? e.drive.group : 'כללי / ללא פרויקט', items: [] });
-        map.get(k).items.push(e);
-      });
-      const byLatest = (a, b) => (a.k === '_none') - (b.k === '_none') || (b.items[0].date || '').localeCompare(a.items[0].date || '');
-      const groups = Array.from(map.values()).sort(byLatest);
-      groups.forEach((g) => {
-        const top = !g.p && g.k !== '_none' ? g.label.split(' · ')[0].trim() : '';
-        const d0 = !g.p && g.items.find((e) => e.drive);
-        g.client = (g.p && (g.p.client || '').trim()) || (top && (clientOfFolder(d0 ? d0.drive.clientFolder || d0.drive.parent || '' : '', top) || top)) || '';
-        g.where = g.p ? protoWhereProject(g.p, kind) : g.k !== '_none' ? dpWhere(g.items.filter((e) => e.drive).map((e) => e.drive)) : null;
-      });
-      const noun = kind === 'report' ? 'דוחות' : 'סיכומים';
-      const groupHead = (g) => `<div class="group-head"><h2>${g.p ? `<a href="${projectHref(g.p)}">${esc(g.label)}</a>` : esc(g.label)}</h2>
-          <span class="count">${g.items.length} ${noun}${g.p && g.p.client ? ' · ' + esc(g.p.client) : ''}</span>
-          ${g.where ? whereLinks(g.where, 'btn sm', kind === 'report' ? 'נכתב הדוח' : 'נכתב הסיכום') : ''}
-          ${g.p ? `<button class="btn sm" data-newfor="${esc(g.p.id)}">+ ${kind === 'report' ? 'דוח פיקוח' : 'סיכום פגישה'}</button>` : ''}</div>`;
-      const openG = ui.protoOpenGroup && groups.find((g) => g.k === ui.protoOpenGroup);
-      if (openG) {
-        // One project opened from its tile: all of its documents.
-        body = `<button class="btn sm ghost" data-tilesback style="margin-bottom:10px">→ חזרה לכל הפרויקטים</button>
-          ${groupHead(openG)}${openG.items.map((e) => cardHtml(e, { hideProject: true })).join('')}`;
-      } else if (q || ui.protoProject) {
-        body = groups.map((g) => groupHead(g) + g.items.map((e) => cardHtml(e, { hideProject: true })).join('')).join('');
-      } else {
-        // A dense grid of small tiles: one per project, showing only its latest document.
-        // Arranged by date (newest first, a section per month), by client (a section per client) or by project name.
-        const mode = ui.protoGroup === 'client' || ui.protoGroup === 'date' ? ui.protoGroup : 'project';
-        const shortDate = (dt) => (dt ? dt.slice(8, 10) + '.' + dt.slice(5, 7) + '.' + dt.slice(2, 4) : '');
-        const latest = (e) => {
-          const title = e.site ? ((e.site.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || e.site.title || protoHeading(e.site)) : (e.drive.title || e.drive.label);
-          const inner = `<span class="d">${shortDate(e.date) || '—'}</span><span class="t">${esc(title)}</span>`;
-          return e.drive
-            ? `<a class="prtile-last" href="${esc(dpUrl(e.drive.files[0]))}" target="_blank" rel="noopener" title="${esc(title)} · פתיחה ב-Google Drive">${inner}</a>`
-            : `<a class="prtile-last" href="#" data-tileproto="${esc(e.site.id)}" title="${esc(title)}">${inner}</a>`;
-        };
-        const tile = (g) => { const ed = g.items.filter(protoEditing).length; return `<div class="card prtile ${ed ? 'st-edit' : 'st-done'}" data-tile="${esc(g.k)}" title="כל ה${noun} של ${esc(g.label)}">
-          <div class="prtile-head"><b>${esc(g.label)}</b><span class="n">${g.items.length}</span></div>
-          ${g.client && mode !== 'client' ? `<div class="prtile-client">${esc(g.client)}</div>` : ''}
-          ${ed ? `<div class="prtile-st">✏️ ${ed > 1 ? ed + ' בעריכה' : 'בעריכה'}</div>` : ''}
-          ${g.where && (g.where.folder || g.where.doc) ? `<div class="prtile-acts">${whereLinks(g.where, 'prtile-act', kind === 'report' ? 'נכתב הדוח' : 'נכתב הסיכום')}</div>` : ''}
-          ${latest(g.items[0])}
-        </div>`; };
-        let sections;
-        if (mode === 'date') {
-          const sm = new Map();
-          groups.forEach((g) => { const k = (g.items[0].date || '').slice(0, 7); if (!sm.has(k)) sm.set(k, []); sm.get(k).push(g); });
-          sections = Array.from(sm.entries()).map(([k, gs]) => ({ label: k ? new Date(k + '-01T00:00:00').toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }) : 'ללא תאריך', groups: gs }));
-        } else if (mode === 'client') {
-          const sm = new Map();
-          groups.forEach((g) => { const k = g.client || ''; if (!sm.has(k)) sm.set(k, []); sm.get(k).push(g); });
-          sections = Array.from(sm.entries()).sort((a, b) => (!a[0]) - (!b[0]) || a[0].localeCompare(b[0], 'he'))
-            .map(([k, gs]) => ({ label: k || 'ללא לקוח', client: k, groups: gs }));
-        } else {
-          sections = [{ label: '', groups: groups.slice().sort((a, b) => (a.k === '_none') - (b.k === '_none') || a.label.localeCompare(b.label, 'he')) }];
-        }
-        body = sections.map((sec) => (sec.label ? `<div class="group-head prtiles-head"><h2>${esc(sec.label)}</h2><span class="count">${sec.groups.length} פרויקטים</span>${mode === 'client' ? clientProtoHead(sec.client) : ''}</div>` : '')
-          + `<div class="prtiles">${sec.groups.map(tile).join('')}</div>`).join('');
-      }
+      list.forEach((e) => { const k = e.p ? e.p.id : e.drive && e.drive.group ? 'g:' + e.drive.group : '_none'; if (!map.has(k)) map.set(k, { p: e.p, label: e.p ? e.p.name : e.drive && e.drive.group ? e.drive.group : 'כללי', items: [] }); map.get(k).items.push(e); });
+      body = Array.from(map.values()).map((g) => `<div class="group-head"><h2>${g.p ? `<a href="${projectHref(g.p)}">${esc(g.label)}</a>` : esc(g.label)}</h2><span class="count">${g.items.length}</span></div>`
+        + g.items.map((e) => cardHtml(e, { hideProject: true })).join('')).join('') || '<div class="card empty">לא נמצאו מסמכים</div>';
+    } else if (openP) {
+      // One project: all of its documents.
+      const items = all.filter((e) => e.p === openP);
+      const kind = projDocKind(openP);
+      body = `<button class="btn sm ghost" data-tilesback style="margin-bottom:10px">→ ${esc(clientKey(openP) || 'חזרה')}</button>
+        <div class="group-head"><h2><a href="${projectHref(openP)}">${esc(openP.name)}</a></h2><span class="count">${items.length} מסמכים · ${KIND_LABEL[kind]}</span>
+          <button class="btn sm primary" data-pcedit="${esc(openP.id)}">${projDraft(openP, kind) ? '✏️ המשך עריכה' : '+ ' + KIND_LABEL[kind] + ' חדש'}</button>
+          <button class="btn sm" data-pcmore="${esc(openP.id)}">⋯</button></div>
+        ${items.map((e) => cardHtml(e, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
+    } else if (cname) {
+      // One client: its general documents, then its projects (those with documents first, finished projects last).
+      const projects = (cname === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === cname));
+      const lastOf = (p) => ((all.find((e) => e.p === p) || {}).date || '');
+      const ordered = projects.slice().sort((a, b) => (a.status === 'done') - (b.status === 'done') || lastOf(b).localeCompare(lastOf(a)) || (a.name || '').localeCompare(b.name || '', 'he'));
+      const lg = cname === '_none' ? '' : clientLogo(cname);
+      body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
+        <div class="pc-client">${cname === '_none' ? '' : `<span class="cl-logo">${clientLogoHtml(cname, lg, '', 'cl-av')}</span>`}<h2>${esc(cname === '_none' ? 'ללא לקוח' : cname)}</h2>
+          ${cname === '_none' ? '' : clientFolderLink(cname, 'btn sm', '📁 תיקיית הלקוח')}</div>
+        ${cname === '_none' ? '' : `<div class="group-head"><h2>כללי</h2></div><div class="prtiles pc-grid">${slotCard(cname)}${slotCard(SLOT_MEET + cname)}</div>`}
+        <div class="group-head"><h2>פרויקטים</h2><span class="count">${projects.length}</span></div>
+        <div class="prtiles pc-grid">${ordered.map((p) => projProtoCard(p, all)).join('') || '<div class="hint">אין פרויקטים</div>'}</div>`;
+    } else {
+      // All the clients.
+      const tile = (name) => {
+        const ps = name === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === name);
+        const es = all.filter((e) => e.p && ps.includes(e.p));
+        const ed = es.filter(protoEditing).length;
+        const lg = name === '_none' ? '' : clientLogo(name);
+        return `<div class="card prtile pc-cl ${ed ? 'st-edit' : ''}" data-cl="${esc(name)}" title="הדוחות והסיכומים של ${esc(name === '_none' ? 'פרויקטים ללא לקוח' : name)}">
+          <div class="pc-cl-top">${name === '_none' ? '<span class="cl-logo">🗂️</span>' : `<span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>`}<b>${esc(name === '_none' ? 'ללא לקוח' : name)}</b></div>
+          <div class="pc-kind">${ps.length} פרויקטים${es.length ? ' · עדכון אחרון ' + esc(shortDate(es[0].date)) : ''}${ed ? ' · <span class="pc-ed">✏️ ' + ed + ' בעריכה</span>' : ''}</div></div>`;
+      };
+      body = `<div class="prtiles pc-grid pc-clients">${clients.map(tile).join('')}${noClient.length ? tile('_none') : ''}</div>`
+        + (clients.length || noClient.length ? '' : '<div class="card empty">אין עדיין פרויקטים</div>');
     }
-    const withProtos = db.projects.filter((p) => all.some((e) => e.p === p)).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'));
-    const kindCount = (k) => db.protocols.filter((pr) => protoKind(pr) === k).length + dprot.items.filter((it) => it.kind === k).length;
-    const tpls = PROTO_TPL_KEYS.filter((k) => (k === 'supervision') === (kind === 'report'));
     el.innerHTML = `
-      <div class="proto-kinds seg">${Object.keys(PROTO_KINDS).map((k) => `<button data-kind="${k}" class="${k === kind ? 'on' : ''}">${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} <span class="n">${kindCount(k)}</span></button>`).join('')}</div>
-      <div class="proto-new">
-        <span class="hint">חדש לפי תבנית:</span>
-        ${tpls.map((k) => `<button class="btn sm" data-newtpl="${k}">+ ${esc(PROTO_TPL[k].label)}</button>`).join('')}
-      </div>
-      <div class="toolbar">
-        <div class="seg" title="סידור הקוביות"><span class="seg-lbl">מיון:</span>${[['date', 'לפי תאריך'], ['client', 'לפי לקוח'], ['project', 'לפי פרויקט']].map(([k, l]) => `<button data-g="${k}" class="${(ui.protoGroup === k || (k === 'project' && ui.protoGroup !== 'date' && ui.protoGroup !== 'client')) ? 'on' : ''}">${l}</button>`).join('')}</div>
-        <input class="input search" id="pq" placeholder="חיפוש ב${PROTO_KINDS[kind]}..." value="${esc(ui.protoQ)}">
-        <select class="input" id="pp"><option value="">כל הפרויקטים</option>${withProtos.map((p) => `<option value="${esc(p.id)}" ${p.id === ui.protoProject ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="_none" ${ui.protoProject === '_none' ? 'selected' : ''}>כללי / ללא פרויקט</option></select>
-        <select class="input" id="pt"><option value="">כל המקורות</option><option value="drive" ${src === 'drive' ? 'selected' : ''}>מה-Drive (${drive.length})</option>${tpls.map((k) => `<option value="${k}" ${src === k ? 'selected' : ''}>${esc(PROTO_TPL[k].label)} שנכתב באתר (${site.filter((e) => e.site.template === k).length})</option>`).join('')}${kind === 'meeting' ? `<option value="_other" ${src === '_other' ? 'selected' : ''}>סיכומים קודמים באתר</option>` : ''}</select>
-      </div>
+      <div class="toolbar"><input class="input search" id="pq" placeholder="חיפוש בכל הדוחות והסיכומים..." value="${esc(ui.protoQ)}"></div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
-      <div class="proto-legend"><span><i style="background:#f0a020"></i>בעריכה</span><span><i style="background:var(--green)"></i>הושלם</span></div>
-      <div id="protoList">${body || `<div class="card empty">${q || ui.protoProject || src ? 'לא נמצאו מסמכים' : 'אין עדיין ' + PROTO_KINDS[kind] + '.'}</div>`}</div>`;
-    $$('[data-kind]', el).forEach((b) => b.addEventListener('click', () => { ui.protoKind = b.dataset.kind; ui.protoTpl = ''; ui.protoOpenGroup = ''; renderProtocols(el); }));
-    $$('.toolbar .seg button', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.g; ui.protoOpenGroup = ''; renderProtocols(el); }));
+      <div id="protoList">${body}</div>`;
+    $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); window.scrollTo(0, 0); }));
+    const cb = $('[data-clback]', el); if (cb) cb.addEventListener('click', () => { ui.protoClient = ''; renderProtocols(el); });
+    const back = $('[data-tilesback]', el);
+    if (back) back.addEventListener('click', () => { ui.protoClient = clientKey(openP) || '_none'; ui.protoOpenGroup = ''; renderProtocols(el); });
     $$('[data-tile]', el).forEach((t) => t.addEventListener('click', (e) => {
-      if (e.target.closest('a[target], a[data-nogo]')) return; // a Drive document opens in its own tab, a folder in the folder view
+      if (e.target.closest('a[target], a[data-nogo], button, a[href^="#client"]')) return;
       e.preventDefault();
       const a = e.target.closest('[data-tileproto]');
       ui.protoOpenGroup = t.dataset.tile; if (a) ui.openProto = a.dataset.tileproto;
       renderProtocols(el); window.scrollTo(0, 0);
     }));
-    const back = $('[data-tilesback]', el);
-    if (back) back.addEventListener('click', () => { ui.protoOpenGroup = ''; renderProtocols(el); });
-    $$('[data-newtpl]', el).forEach((b) => b.addEventListener('click', () => openProtocolForm(null, { template: b.dataset.newtpl })));
-    $$('[data-newfor]', el).forEach((b) => b.addEventListener('click', () => openProtocolForm(null, { projectId: b.dataset.newfor, template: kind === 'report' ? 'supervision' : 'meeting' })));
-    $('#pp', el).addEventListener('change', (e) => { ui.protoProject = e.target.value; ui.protoOpenGroup = ''; renderProtocols(el); });
-    $('#pt', el).addEventListener('change', (e) => { ui.protoTpl = e.target.value; renderProtocols(el); });
+    $$('[data-pcedit]', el).forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const p = byId(db.projects, b.dataset.pcedit); if (!p) return;
+      const kind = projDocKind(p); const d = projDraft(p, kind);
+      if (d) openProtocolForm(d); else openProtocolForm(null, { projectId: p.id, template: kindTpl(kind) });
+    }));
+    $$('[data-pcmore]', el).forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const p = byId(db.projects, b.dataset.pcmore); if (!p) return;
+      const kind = projDocKind(p), other = kind === 'report' ? 'meeting' : 'report';
+      const w = protoWhereProject(p, kind);
+      const folder = p.protoFolder || w.folder;
+      mbMenu(e.currentTarget, [
+        { label: '📂 נתיב (תיקייה וקובץ Docs)', fn: () => openProjPath(p) },
+        folder ? { label: '📁 פתיחת התיקייה', fn: () => { location.hash = folderHref(folder); } } : null,
+        p.gdocId ? { label: '📝 פתיחת קובץ ה-Docs', fn: () => window.open(gdocUrl(p), '_blank', 'noopener') } : null,
+        { sep: true },
+        { label: '🔁 סוג המסמכים: ' + KIND_LABEL[other], fn: () => { p.docKind = other; save(); renderProtocols(el); toast('המסמכים של ' + p.name + ': ' + KIND_LABEL[other]); } },
+        { label: '📋 כל המסמכים של הפרויקט', fn: () => { ui.protoOpenGroup = p.id; renderProtocols(el); } },
+        { label: '🏗️ לדף הפרויקט', fn: () => { location.hash = projectHref(p); } },
+      ].filter(Boolean), { align: 'end' });
+    }));
+    $$('[data-slotmore]', el).forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const k = b.dataset.slotmore; const r = clientRep(k);
+      const hist = slotHist(k); const folder = (r && r.folder) || (hist.length ? dpWhere(hist).folder : '');
+      mbMenu(e.currentTarget, [
+        { label: '📂 נתיב (תיקייה וקובץ Docs)', fn: () => openSlotPath(k) },
+        folder ? { label: '📁 פתיחת התיקייה', fn: () => { location.hash = folderHref(folder); } } : null,
+        r && r.docId ? { label: '📝 פתיחת קובץ ה-Docs', fn: () => window.open(docUrlOf(r.docId), '_blank', 'noopener') } : null,
+      ].filter(Boolean), { align: 'end' });
+    }));
     $('#pq', el).addEventListener('input', (e) => { ui.protoQ = e.target.value; renderProtocols(el); const i = $('#pq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
     bindProtoCards($('#protoList', el));
+    fillPhotos(el);
   }
 
   // ---------- Protocol form ----------
@@ -7124,6 +7409,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return !!pr.projectId && !db.protocols.some((x) => x !== pr && x.template === pr.template && x.projectId === pr.projectId && (x.date || '') > (pr.date || ''));
   }
   function protoMarkSent(pr, finishedOnly) {
+    // Sent by mail: that also ends the editing, so the PDF is kept in the folder (finishedOnly: protoFinish does it).
+    if (!finishedOnly && !protoSent(pr)) setTimeout(() => protoFinishDrive(byId(db.protocols, pr.id) || pr), 0);
     pr[finishedOnly ? 'doneAt' : 'sentAt'] = new Date().toISOString();
     ['draft', 'draftRows', 'askDone', 'prevSnap', 'editing'].forEach((k) => { delete pr[k]; });
   }
@@ -7477,7 +7764,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   function openProtocolForm(proto, defaults) {
     if (proto && !protoTpl(proto)) { openLegacyProtocolForm(proto); return; }
-    const p = proto ? Object.assign({}, proto) : Object.assign({ date: todayStr(), template: 'meeting', title: '', projectId: ui.protoProject && ui.protoProject !== '_none' ? ui.protoProject : '', location: '', participants: '', copies: '', status: '', reportNo: '' }, defaults || {});
+    const p = proto ? Object.assign({}, proto) : Object.assign({ date: todayStr(), template: 'meeting', title: '', projectId: currentView() === 'protocols' && byId(db.projects, ui.protoOpenGroup) ? ui.protoOpenGroup : '', location: '', participants: '', copies: '', status: '', reportNo: '' }, defaults || {});
     // A new document without a chosen template takes the one the project's latest document used.
     let tplPicked = !!proto || !!(defaults && defaults.template);
     if (!tplPicked) p.template = protoLastTpl(p.projectId) || p.template;
@@ -7538,10 +7825,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
 
-      ${GOOGLE ? `<div class="field"><label>📝 מסמך ה-Google Docs הקבוע של הפרויקט</label><select class="input" name="gdocPick" data-gdocpick></select>
-        <input class="input" name="gdocPaste" data-gdoclink dir="ltr" placeholder="או הדביקו קישור לקובץ Google Docs" style="margin-top:6px">
-        <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span>
-        <span class="hint">כל השמירות של כל הדוחות והסיכומים בפרויקט נכתבות לאותו קובץ. בחירת קובץ אחר משנה אותו לכל הפרויקט.</span></div>` : ''}
+      ${GOOGLE ? `<div class="field"><label>📂 נתיב</label><div class="pf-path" data-pfpath></div>
+        <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span></div>` : ''}
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
         <div class="pf-mail-row"><input class="input" name="emailTo" dir="ltr" value="${esc(p.emailTo)}" placeholder="name@example.com, ...">
         <button type="button" class="btn primary" data-savemail>שמירה ושליחה במייל</button></div>
@@ -7820,18 +8105,33 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       gpSel.disabled = false;
     };
     drawGdocPick();
-    // Always at the bottom of the window: update the project's Google Docs file now, with its status.
+    // The project's "נתיב": the folder (the PDF is kept there) and the Google Doc (its design is the report's).
+    const pathBox = $('[data-pfpath]', body);
+    const drawPath = () => {
+      if (!pathBox) return;
+      const pj = byId(db.projects, projSel.value);
+      if (!pj) { pathBox.innerHTML = '<span class="hint">בוחרים פרויקט</span>'; return; }
+      const fid = pj.protoFolder || '';
+      pathBox.innerHTML = `<button type="button" class="btn sm" data-pfpathbtn title="בחירת התיקייה וקובץ ה-Docs של הפרויקט">📂 ${pj.protoFolder || pj.gdocManual ? 'שינוי' : 'הגדרה'}</button>
+        <span class="pf-path-txt">${fid ? `📁 <span data-pffold>${esc(folderNames[fid] || '...')}</span>` : '📁 לפי תיקיית הפרויקט'} · ${pj.gdocId ? `<a href="${esc(gdocUrl(pj))}" target="_blank" rel="noopener">📝 קובץ ה-Docs</a>${pj.gdocManual ? ' (העיצוב לפי הקובץ)' : ''}` : '📝 ייווצר בשמירה הראשונה'}</span>`;
+      $('[data-pfpathbtn]', pathBox).addEventListener('click', () => openProjPath(pj, drawPath));
+      if (fid && !folderNames[fid]) pdFolderName(fid).then((n) => { const x = $('[data-pffold]', pathBox); if (x) x.textContent = n || 'תיקייה'; });
+    };
+    drawPath();
+    projSel.addEventListener('change', drawPath);
+    // Always at the bottom of the window: "סיום עריכה" saves, updates the project's Google Doc and keeps the PDF
+    // in the project's folder (again: the same PDF is replaced).
     const gFoot = $('#modalGdoc');
     if (GOOGLE) {
       gFoot.style.display = 'inline-flex';
       const fst = $('[data-gdocst]', gFoot); fst.dataset.id = proto ? proto.id : ''; fst.innerHTML = protoGdocHtml(proto) + protoPdfHtml(proto);
     }
+    $('[data-gdocfoot]', gFoot).textContent = '✓ סיום עריכה';
+    $('[data-gdocfoot]', gFoot).title = 'שמירה, עדכון קובץ ה-Docs ושמירת PDF בתיקייה. סיום נוסף מחליף את ה-PDF';
     $('[data-gdocfoot]', gFoot).onclick = () => {
-      const isNew = !rec;
-      persist(modalData(), true); dirty = false;
-      document.querySelectorAll('#gdocState, [data-gdocst]').forEach((st) => { st.dataset.id = rec.id; });
-      if (isNew) render();
-      saveProtocolToDrive(rec, true);
+      persist(modalData(), false); dirty = false;
+      protoFinish(rec);
+      closeModal(true); render();
     };
     // Saved only on an explicit "שמירה" (or the Google Docs button): nothing is written while typing.
     // Closing the window with unsaved changes asks first, so nothing typed is lost by mistake.
@@ -8381,7 +8681,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const b = o.bold ? '<w:b/><w:bCs/>' : '';
     const color = o.color ? `<w:color w:val="${o.color}"/>` : '';
     const u = o.u ? '<w:u w:val="single"/>' : '';
-    return `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${b}${color}${u}${sz}<w:rtl/></w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+    const fn = esc(wTheme.font || 'Arial');
+    return `<w:r><w:rPr><w:rFonts w:ascii="${fn}" w:hAnsi="${fn}" w:cs="${fn}"/>${b}${color}${u}${sz}<w:rtl/></w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
   }
   function wPara(runs, o) {
     o = o || {};
@@ -8427,21 +8728,79 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const wRow = (cells) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
   // The template's margins hold the letterhead in place, so wide tables reach past them (W_IND) instead.
   function wTbl(widths, rows, center) {
-    const bd = (s) => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`;
+    const bd = (s) => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/>`;
     const grid = widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
     return `<w:tbl><w:tblPr><w:bidiVisual/>${center ? '<w:jc w:val="center"/>' : ''}<w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${center ? '' : `<w:tblInd w:w="${W_IND}" w:type="dxa"/>`}<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(bd).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>` + wPara('', { after: 120 });
   }
-  const W_FULL = 10546; // A4 width less 12 mm on each side, in twips
-  const W_IND = -1120; // from the template's 1800 twips margin to 680
-  async function buildProtocolDocx(pr) {
-      const [JSZip, tpl] = await Promise.all([loadJSZip(), fetch('docs/blank-template.docx').then((r) => { if (!r.ok) throw new Error('template'); return r.arrayBuffer(); })]);
+  let W_FULL = 10546; // A4 width less 12 mm on each side, in twips
+  let W_IND = -1120; // from the template's 1800 twips margin to 680
+  // ---------- The design of the project's Google Doc ----------
+  // A project (or client) with a Google Doc set in its "נתיב": every report is written in that file's design. The
+  // file is read as Word (its header and footer, letterhead, page size and margins, styles), and the report's body
+  // takes the file's font, the colour of its tables' header row and their borders. Without a file: the company letterhead.
+  let wTheme = {};
+  const designCache = new Map(); // Google Doc id -> { at, buf }
+  async function designTemplate(docId) {
+    if (!docId || !GOOGLE || !G.silent() || G.status().driveWrite === false) return null;
+    const c = designCache.get(docId);
+    if (c && Date.now() - c.at < 10 * 60 * 1000) return c.buf;
+    try {
+      const buf = await G.drive.exportFile(docId, DOCX_MIME);
+      designCache.set(docId, { at: Date.now(), buf });
+      return buf;
+    } catch (e) { return null; }
+  }
+  function wThemeOf(xml) {
+    const t = {};
+    const body = xml.slice(Math.max(0, xml.indexOf('<w:body>')));
+    const f = body.match(/<w:rFonts[^>]*w:cs="([^"]+)"/) || body.match(/<w:rFonts[^>]*w:ascii="([^"]+)"/);
+    if (f) t.font = f[1];
+    // The widest table: its first row with three cells or more that has a fill is the header row.
+    let best = '', n = 0;
+    body.split('<w:tbl>').slice(1).forEach((tb) => { const k = (tb.split('</w:tblGrid>')[0].match(/<w:gridCol\b/g) || []).length; if (k > n) { n = k; best = tb; } });
+    if (best && n >= 3) {
+      for (const r of best.split('<w:tr').slice(1, 5)) {
+        const cells = (r.match(/<w:tc>/g) || []).length;
+        const fill = (r.match(/<w:shd [^>]*w:fill="([0-9A-Fa-f]{6})"/) || [])[1];
+        if (cells >= 3 && fill && fill.toUpperCase() !== 'FFFFFF') {
+          t.head = fill.toUpperCase();
+          const c = (r.match(/<w:color w:val="([0-9A-Fa-f]{6})"/) || [])[1];
+          const dark = parseInt(t.head.slice(0, 2), 16) * 0.299 + parseInt(t.head.slice(2, 4), 16) * 0.587 + parseInt(t.head.slice(4, 6), 16) * 0.114 < 150;
+          t.headColor = c ? c.toUpperCase() : dark ? 'FFFFFF' : '';
+          break;
+        }
+      }
+      const b = best.match(/<w:tblBorders>[\s\S]*?w:color="([0-9A-Fa-f]{6})"/);
+      if (b && b[1].toUpperCase() !== 'FFFFFF') t.border = b[1].toUpperCase();
+    }
+    // The page: a wide margin holds a letterhead (tables reach past it), otherwise tables fill the space between the margins.
+    const sect = xml.slice(xml.lastIndexOf('<w:sectPr'));
+    const pw = Number((sect.match(/<w:pgSz [^>]*w:w="(\d+)"/) || [])[1]) || 11906;
+    const ml = Number((sect.match(/<w:pgMar [^>]*w:(?:left|start)="(\d+)"/) || [])[1]) || 1800;
+    const mr = Number((sect.match(/<w:pgMar [^>]*w:(?:right|end)="(\d+)"/) || [])[1]) || 1800;
+    if (Math.min(ml, mr) > 1400) { t.full = pw - 1360; t.ind = 680 - mr; } else { t.full = pw - ml - mr; t.ind = 0; }
+    return t;
+  }
+  // The Google Doc whose design a report is written in ('' = the company letterhead).
+  function protoDesignDoc(pr) {
+    const pj = pr && byId(db.projects, pr.projectId);
+    if (pj) return pj.gdocId || '';
+    return (pr && pr.gdocId) || '';
+  }
+  async function buildProtocolDocx(pr, designId) {
+    const design = designId === undefined ? protoDesignDoc(pr) : designId;
+    const own = design ? await designTemplate(design) : null;
+    try {
+      const [JSZip, tpl] = await Promise.all([loadJSZip(), own || fetch('docs/blank-template.docx').then((r) => { if (!r.ok) throw new Error('template'); return r.arrayBuffer(); })]);
       const zip = await JSZip.loadAsync(tpl);
       const docXml = await zip.file('word/document.xml').async('string');
+      wTheme = own ? wThemeOf(docXml) : {};
+      W_FULL = wTheme.full || 10546; W_IND = wTheme.ind != null ? wTheme.ind : -1120;
       await ensurePhotos(pr);
       const imgs = wImgs = [];
       const doc = protoDoc(pr);
       const tour = doc.tpl === 'tour';
-      const head = { meeting: ['6666EF', 'FFFFFF'], supervision: ['3C78D8', 'FFFFFF'] }[doc.tpl] || ['D9D9D9', ''];
+      const head = wTheme.head ? [wTheme.head, wTheme.headColor || ''] : { meeting: ['6666EF', 'FFFFFF'], supervision: ['3C78D8', 'FFFFFF'] }[doc.tpl] || ['D9D9D9', ''];
       let body = '';
       if (tour || doc.tpl === 'legacy') body += wPara(wRun(doc.heading, { size: 32, bold: !tour, u: tour, color: tour ? '4472C4' : '' }), { after: 240, center: true });
       doc.blocks.forEach((bl) => {
@@ -8479,13 +8838,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         else bl.paras.forEach((x) => { body += wPara(wRun(x)); });
       });
       const i1 = docXml.indexOf('<w:body>') + '<w:body>'.length;
-      const i2 = docXml.indexOf('<w:sectPr');
-      if (i1 < 8 || i2 < 0) throw new Error('template structure');
+      const i2 = docXml.lastIndexOf('<w:sectPr');
+      if (i1 < 8 || i2 < i1) throw new Error('template structure');
       zip.file('word/document.xml', docXml.slice(0, i1) + body + docXml.slice(i2));
       // The letterhead (a full-page picture in the header) goes behind the text: Google Docs puts a picture that is
       // "in front of text" over the whole page, and the document looks empty.
-      const hdr = zip.file('word/header1.xml');
-      if (hdr) zip.file('word/header1.xml', (await hdr.async('string')).replace(/behindDoc="0"/g, 'behindDoc="1"'));
+      for (const hp of Object.keys(zip.files).filter((x) => /^word\/header\d*\.xml$/.test(x))) zip.file(hp, (await zip.file(hp).async('string')).replace(/behindDoc="0"/g, 'behindDoc="1"'));
       if (wImgs === imgs) wImgs = null;
       if (imgs.length) {
         const relsPath = 'word/_rels/document.xml.rels';
@@ -8493,7 +8851,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         imgs.forEach((im) => zip.file('word/media/' + im.name, im.data.split(',')[1], { base64: true }));
         zip.file(relsPath, rels.replace('</Relationships>', imgs.map((im) => `<Relationship Id="${im.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${im.name}"/>`).join('') + '</Relationships>'));
       }
-      return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+      return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    } finally { wTheme = {}; W_FULL = 10546; W_IND = -1120; }
   }
   async function exportProtocolWord(pr) {
     try {
@@ -8769,17 +9128,38 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   });
   function protoGdocSync(pr, now) {
     if (!GOOGLE || !G.silent() || !pr) return;
-    // An explicit save: the report's PDF in Drive is updated too (after the Google Doc, from it).
-    if (now) pdfWant[pr.id] = true;
-    // The project's file holds its newest report: editing an older one must not overwrite it (its PDF still is).
-    if (!protoTpl(pr) || protoOlder(pr)) { if (now) { delete pdfWant[pr.id]; protoPdfPush(pr.id, ''); } return; }
+    // The project's file holds its newest report: editing an older one must not overwrite it.
+    if (!protoTpl(pr) || protoOlder(pr)) return;
     clearTimeout(gdocTimers.get(pr.id));
     gdocTimers.set(pr.id, setTimeout(() => protoGdocPush(pr.id), now ? 0 : 8000));
+  }
+  // "סיום עריכה": the editing ends, the project's Google Doc is updated, and the report is kept as a PDF in the
+  // project's folder. Ending it again (after more changes) replaces that same PDF.
+  function protoFinish(pr) {
+    if (!pr) return;
+    protoMarkSent(pr, true);
+    save();
+    toast('העריכה הסתיימה');
+    protoFinishDrive(pr, true);
+  }
+  function protoFinishDrive(pr, fromClick) {
+    if (!GOOGLE || !pr || !protoTpl(pr)) return;
+    const go = () => {
+      pdfWant[pr.id] = true;
+      if (protoOlder(pr)) { delete pdfWant[pr.id]; protoPdfPush(pr.id, ''); return; }
+      clearTimeout(gdocTimers.get(pr.id));
+      protoGdocPush(pr.id);
+    };
+    if (G.silent() && G.status().driveWrite !== false) { go(); return; }
+    if (!fromClick) return;
+    G.connect().then(go).catch((e) => toast('ה-PDF לא נשמר: החיבור ל-Google נכשל (' + gErr(e) + ')'));
   }
   // A newer report / summary of the same project exists (its file holds that one).
   const protoOlder = (pr) => !!(pr && pr.projectId && db.protocols.some((x) => x !== pr && protoTpl(x) && x.projectId === pr.projectId
     && ((x.date || '') > (pr.date || '') || ((x.date || '') === (pr.date || '') && x.template === pr.template && Number(x.reportNo) > Number(pr.reportNo)))));
   async function protoGdocFolder(pr) {
+    const pp = byId(db.projects, pr.projectId);
+    if (pp && pp.protoFolder) return pp.protoFolder; // the folder set in the project's "נתיב"
     const kind = protoKind(pr);
     const it = dprot.items.filter((x) => x.kind === kind && (dpProject(x) || {}).id === pr.projectId && (x.files || []).length && !dpOwn(x))
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
@@ -8844,7 +9224,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       await ensurePhotos(pr);
       const miss = protoPhotoIds(pr).filter((x) => !photoCache.get(x)).length;
       if (miss) throw Object.assign(new Error((miss === 1 ? 'תמונה אחת בדוח לא נמצאת' : miss + ' תמונות בדוח לא נמצאות') + ' במכשיר הזה. כדי לא למחוק אותן מקובץ ה-Google Docs, הוא לא עודכן. עדכנו אותו מהמכשיר שבו צורפו התמונות'), { linkErr: true });
-      const f = await G.drive.save(name, await buildProtocolDocx(pr), target, parent, { gdoc: true, keepName: !!(pj && target), noFallback: !!target });
+      const f = await G.drive.save(name, await buildProtocolDocx(pr, target || undefined), target, parent, { gdoc: true, keepName: !!(pj && target), noFallback: !!target });
       if (pj && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
       // A separate document the site made for this report before (instead of the project's document): its
       // content is now in the project's document, so it goes to the trash.
@@ -8879,6 +9259,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // through a temporary Google Doc (the Word file on the letterhead, deleted right after).
   const pdfWant = {}; const pdfBusy = {};
   async function protoPdfParent(pr, fromDoc) {
+    const pp = byId(db.projects, pr.projectId);
+    if (pp && pp.protoFolder) return pp.protoFolder; // the folder set in the project's "נתיב"
     if (fromDoc) { try { const m = await G.drive.meta(fromDoc, 'parents'); if (m.parents && m.parents[0]) return m.parents[0]; } catch (e) {} }
     if (pr.pdfFolder) return pr.pdfFolder;
     if (pr.gdocId) { try { const m = await G.drive.meta(pr.gdocId, 'parents'); if (m.parents && m.parents[0]) return m.parents[0]; } catch (e) {} }
@@ -11793,7 +12175,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
     del.style.display = onDelete ? '' : 'none'; del.textContent = 'מחיקה';
-    const gf = $('#modalGdoc'); gf.style.display = 'none'; $('[data-gdocst]', gf).dataset.id = ''; $('[data-gdocst]', gf).innerHTML = ''; $('[data-gdocfoot]', gf).onclick = null;
+    const gf = $('#modalGdoc'); gf.style.display = 'none'; $('[data-gdocst]', gf).dataset.id = ''; $('[data-gdocst]', gf).innerHTML = ''; $('[data-gdocfoot]', gf).onclick = null; $('[data-gdocfoot]', gf).textContent = '📝 עדכון קובץ ה-Google Docs';
     del.dataset.note = deleteNote || '';
     $('#modalBg').classList.add('show');
     const first = $('#modalBody input, #modalBody select, #modalBody textarea');
@@ -11931,7 +12313,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The linked Google Docs (management and client reports) catch up once Google is connected, and the open
     // client report brings in what was changed directly in its Doc when the site comes back to the screen.
     G.onChange(() => { if (G.silent()) scheduleDocAutoSync(3000); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && currentView() === 'client' && ui.clientSec === 'report') renderClientRep(content(), ui.clientName); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && currentView() === 'client' && repRouteKey()) renderClientRep(content(), repRouteKey()); });
     if (CLOUD) { render(); startCloud(); }
     else if (!localSession) { localGate(); }
     else {
