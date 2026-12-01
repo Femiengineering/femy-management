@@ -779,6 +779,17 @@ label.ptk-photo { margin: 0; }
 .prtile-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 5px; }
 .prtile-head b { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
 .prtile-head .n { flex: none; font-size: 11px; font-weight: 600; color: var(--primary); background: var(--primary-soft); border-radius: 9px; padding: 0 6px; }
+.prtile-acts { display: flex; gap: 4px; flex-wrap: wrap; margin: -1px 0 4px; }
+.prtile-act { font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 9px; border: 1px solid var(--border); color: var(--muted); text-decoration: none; white-space: nowrap; }
+.prtile-act:hover { color: var(--primary); border-color: var(--primary); }
+.cph { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; }
+.group-head .cph a.cph-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2, #f6f8fb); font-size: 12.5px; color: inherit; text-decoration: none; white-space: nowrap; }
+.group-head .cph a.cph-chip:hover { border-color: var(--primary); color: var(--primary); text-decoration: none; }
+.group-head .cph a.cph-chip.sm { padding: 2px 7px; }
+.group-head .cph a.cph-chip.off { color: var(--muted); border-style: dashed; }
+.cph-chip small { color: var(--muted); font-size: 11.5px; }
+.cph-sum { display: inline-flex; gap: 8px; font-size: 12px; color: var(--muted); }
+.cph-sum > span { white-space: nowrap; }
 .prtile-client { font-size: 11.5px; color: var(--muted); margin: -4px 0 5px; overflow-wrap: anywhere; }
 /* Status color: a document being written (amber) vs. finished ones (green). */
 .prtile.st-edit, .proto.st-edit { border-inline-start: 4px solid #f0a020; }
@@ -6845,6 +6856,78 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     </div>`;
   }
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
+
+  // ---------- Where the summaries sit in Drive: the folder and the Google Doc of a project / client ----------
+  const dpNorm = (s) => String(s || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  // The folder a Drive document sits in: the one it was found in, else found by walking its folder path down from
+  // the project's folder (or from the projects folder, for a client's general documents).
+  function dpFolderOf(it) {
+    if (!it) return '';
+    if (it.parent) return it.parent;
+    const tree = driveTree();
+    const root = (window.FEMY_GOOGLE && window.FEMY_GOOGLE.projectsFolderId) || (dprot.base && dprot.base.root) || '';
+    let at = it.projectFolder || root;
+    if (!at) return '';
+    for (const seg of (it.folder ? it.folder.split(' / ') : [])) {
+      const next = Object.keys(tree).find((id) => tree[id][0] === at && dpNorm(tree[id][1]) === dpNorm(seg));
+      if (!next) return at === root ? it.clientFolder || '' : at;
+      at = next;
+    }
+    return at === root ? '' : at;
+  }
+  const dpByDate = (a, b) => (b.date || '').localeCompare(a.date || '');
+  const dpByChange = (a, b) => (b.modified || b.date || '').localeCompare(a.modified || a.date || '');
+  // A set of Drive documents -> the folder of the newest one, and the Google Doc that is written into (the last changed).
+  function dpWhere(items) {
+    const newest = items.slice().sort(dpByDate)[0];
+    const live = items.slice().sort(dpByChange).find((it) => gdocOf(it));
+    return { folder: dpFolderOf(newest), doc: live ? { id: gdocOf(live).id, name: live.title } : null, newest };
+  }
+  // A project's summaries / reports: the folder of the newest one in Drive (else the project's folder), and the
+  // project's Google Doc the next one is written into.
+  function protoWhereProject(p, kind) {
+    const w = dpWhere(dprot.items.filter((it) => it.kind === kind && (dpProject(it) || {}).id === p.id));
+    const id = projGdoc(p, kind);
+    if (id) w.doc = { id, name: ((projGdocs(p.id).find((x) => x.id === id)) || {}).name || (w.doc && w.doc.id === id ? w.doc.name : '') };
+    if (!w.folder) w.folder = p.driveFolder || '';
+    return w;
+  }
+  const NOGO_FOLDER = 'התיקייה ב-Drive שבה יושבים כל הסיכומים הקודמים';
+  const whereLinks = (w, cls, noun) => [
+    w.folder ? `<a class="${cls}" href="${esc(folderHref(w.folder))}" data-nogo title="${NOGO_FOLDER}">📁 תיקייה</a>` : '',
+    w.doc ? `<a class="${cls}" href="${esc(docUrlOf(w.doc.id))}" target="_blank" rel="noopener" title="קובץ ה-Google Docs שעליו ${noun || 'נכתב הסיכום'}${w.doc.name ? ': ' + esc(w.doc.name) : ''}">📝 Docs</a>` : '',
+  ].join('');
+  // A client's own meeting summaries come every week or so (בני ברק: a weekly meeting with the mayor).
+  function dpWeekly(items) {
+    const ds = items.map((it) => it.date).filter(Boolean).sort().reverse().slice(0, 6).map((d) => new Date(d + 'T00:00:00').getTime());
+    if (ds.length < 3) return false;
+    const gaps = ds.slice(1).map((t, i) => (ds[i] - t) / 864e5).sort((a, b) => a - b);
+    return gaps[Math.floor(gaps.length / 2)] <= 10;
+  }
+  // Next to a client's name in the protocols arranged by client: the client's general status (its status report and
+  // its projects' statuses), its own meeting summary (the weekly one at בני ברק) and the Drive folders and Docs files.
+  function clientProtoHead(name) {
+    if (!name) return '';
+    const projects = db.projects.filter((p) => clientKey(p) === name);
+    const r = clientRep(name); const st = clientStatusDocs(name);
+    const stId = (r && r.docId) || ((latestStatusGdoc(name) || {}).id) || '';
+    const stLast = st.slice().sort(dpByChange)[0];
+    const stWhen = stLast ? (stLast.modified || stLast.date || '') : r && r.syncedAt ? new Date(r.syncedAt).toISOString().slice(0, 10) : '';
+    const stw = st.length ? dpWhere(st) : { folder: '' };
+    const meet = clientDriveDocs(name).filter((it) => it.kind === 'meeting');
+    const mw = meet.length ? dpWhere(meet) : null;
+    const weekly = meet.length && dpWeekly(meet);
+    const sum = clientStatusSum(projects);
+    return `<div class="cph">
+      <a class="cph-chip${stId || st.length ? '' : ' off'}" href="${clientHref(name)}/report" title="דוח הסטטוס הכללי של ${esc(name)}: נערך באתר ומתעדכן בקובץ ה-Google Docs שלו">📄 סטטוס לקוח <small>${stWhen ? 'עודכן ' + esc(fmtDate(stWhen)) : stId ? 'מקושר' : 'לא נמצא'}</small></a>
+      ${stId ? `<a class="cph-chip sm" href="${esc(docUrlOf(stId))}" target="_blank" rel="noopener" title="קובץ ה-Google Docs של דוח הסטטוס">📝</a>` : ''}
+      ${stw.folder ? `<a class="cph-chip sm" href="${esc(folderHref(stw.folder))}" title="התיקייה ב-Drive של דוחות הסטטוס של ${esc(name)}">📁</a>` : ''}
+      ${sum ? `<span class="cph-sum" title="סטטוס הפרויקטים של ${esc(name)}">${sum}</span>` : ''}
+      ${mw ? `<a class="cph-chip" href="${esc(mw.doc ? docUrlOf(mw.doc.id) : dpUrl(mw.newest.files[0]))}" target="_blank" rel="noopener" title="${mw.doc ? 'קובץ ה-Google Docs שעליו נכתב הסיכום' + (mw.doc.name ? ': ' + esc(mw.doc.name) : '') : 'הסיכום האחרון'}">🤝 סיכום פגישה ${weekly ? 'שבועי' : 'ללקוח'} <small>אחרון ${esc(fmtDate(mw.newest.date))}</small></a>
+        ${mw.folder ? `<a class="cph-chip sm" href="${esc(folderHref(mw.folder))}" title="התיקייה ב-Drive שבה יושבים כל סיכומי הפגישות של ${esc(name)} (${meet.length})">📁 ${meet.length}</a>` : ''}` : ''}
+      ${clientFolderLink(name, 'cph-chip', '🗂️ תיקיית הלקוח')}
+    </div>`;
+  }
   const PROTO_KINDS = { meeting: 'סיכומי פגישות', report: 'דוחות ביצוע ופיקוח' };
   
   // A Drive document's date in the protocols list: the date in its name, else when it was last changed
@@ -6875,10 +6958,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       });
       const byLatest = (a, b) => (a.k === '_none') - (b.k === '_none') || (b.items[0].date || '').localeCompare(a.items[0].date || '');
       const groups = Array.from(map.values()).sort(byLatest);
-      groups.forEach((g) => { g.client = (g.p && (g.p.client || '').trim()) || (!g.p && g.k !== '_none' ? g.label.split(' · ')[0].trim() : '') || ''; });
+      groups.forEach((g) => {
+        const top = !g.p && g.k !== '_none' ? g.label.split(' · ')[0].trim() : '';
+        const d0 = !g.p && g.items.find((e) => e.drive);
+        g.client = (g.p && (g.p.client || '').trim()) || (top && (clientOfFolder(d0 ? d0.drive.clientFolder || d0.drive.parent || '' : '', top) || top)) || '';
+        g.where = g.p ? protoWhereProject(g.p, kind) : g.k !== '_none' ? dpWhere(g.items.filter((e) => e.drive).map((e) => e.drive)) : null;
+      });
       const noun = kind === 'report' ? 'דוחות' : 'סיכומים';
       const groupHead = (g) => `<div class="group-head"><h2>${g.p ? `<a href="${projectHref(g.p)}">${esc(g.label)}</a>` : esc(g.label)}</h2>
           <span class="count">${g.items.length} ${noun}${g.p && g.p.client ? ' · ' + esc(g.p.client) : ''}</span>
+          ${g.where ? whereLinks(g.where, 'btn sm', kind === 'report' ? 'נכתב הדוח' : 'נכתב הסיכום') : ''}
           ${g.p ? `<button class="btn sm" data-newfor="${esc(g.p.id)}">+ ${kind === 'report' ? 'דוח פיקוח' : 'סיכום פגישה'}</button>` : ''}</div>`;
       const openG = ui.protoOpenGroup && groups.find((g) => g.k === ui.protoOpenGroup);
       if (openG) {
@@ -6903,6 +6992,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <div class="prtile-head"><b>${esc(g.label)}</b><span class="n">${g.items.length}</span></div>
           ${g.client && mode !== 'client' ? `<div class="prtile-client">${esc(g.client)}</div>` : ''}
           ${ed ? `<div class="prtile-st">✏️ ${ed > 1 ? ed + ' בעריכה' : 'בעריכה'}</div>` : ''}
+          ${g.where && (g.where.folder || g.where.doc) ? `<div class="prtile-acts">${whereLinks(g.where, 'prtile-act', kind === 'report' ? 'נכתב הדוח' : 'נכתב הסיכום')}</div>` : ''}
           ${latest(g.items[0])}
         </div>`; };
         let sections;
@@ -6914,11 +7004,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           const sm = new Map();
           groups.forEach((g) => { const k = g.client || ''; if (!sm.has(k)) sm.set(k, []); sm.get(k).push(g); });
           sections = Array.from(sm.entries()).sort((a, b) => (!a[0]) - (!b[0]) || a[0].localeCompare(b[0], 'he'))
-            .map(([k, gs]) => ({ label: k || 'ללא לקוח', groups: gs }));
+            .map(([k, gs]) => ({ label: k || 'ללא לקוח', client: k, groups: gs }));
         } else {
           sections = [{ label: '', groups: groups.slice().sort((a, b) => (a.k === '_none') - (b.k === '_none') || a.label.localeCompare(b.label, 'he')) }];
         }
-        body = sections.map((sec) => (sec.label ? `<div class="group-head prtiles-head"><h2>${esc(sec.label)}</h2><span class="count">${sec.groups.length} פרויקטים</span></div>` : '')
+        body = sections.map((sec) => (sec.label ? `<div class="group-head prtiles-head"><h2>${esc(sec.label)}</h2><span class="count">${sec.groups.length} פרויקטים</span>${mode === 'client' ? clientProtoHead(sec.client) : ''}</div>` : '')
           + `<div class="prtiles">${sec.groups.map(tile).join('')}</div>`).join('');
       }
     }
@@ -6943,7 +7033,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $$('[data-kind]', el).forEach((b) => b.addEventListener('click', () => { ui.protoKind = b.dataset.kind; ui.protoTpl = ''; ui.protoOpenGroup = ''; renderProtocols(el); }));
     $$('.toolbar .seg button', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.g; ui.protoOpenGroup = ''; renderProtocols(el); }));
     $$('[data-tile]', el).forEach((t) => t.addEventListener('click', (e) => {
-      if (e.target.closest('a[target]')) return; // a Drive document opens in its own tab
+      if (e.target.closest('a[target], a[data-nogo]')) return; // a Drive document opens in its own tab, a folder in the folder view
       e.preventDefault();
       const a = e.target.closest('[data-tileproto]');
       ui.protoOpenGroup = t.dataset.tile; if (a) ui.openProto = a.dataset.tileproto;
