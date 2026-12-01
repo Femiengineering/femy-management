@@ -2,6 +2,8 @@
 name = "femy-google"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
+# The Zoom keys may be set in the dashboard as plain variables: a deploy keeps them.
+keep_vars = true
 
 [vars]
 # אותו Client ID כמו בקובץ google-config.js
@@ -23,6 +25,8 @@ binding = "TOKENS"
 id = "d81ec9722bd445079855e960e2e363a2"
 
 # GOOGLE_CLIENT_SECRET ו-ENC_KEY הם סודות. הם לא נכתבים בקובץ הזה, אלא עם:
+# זום (docs/ZOOM-SETUP.md): ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET הם סודות, נכנסים עם wrangler secret put.
+# ZOOM_USER (רשות, תחת [vars]): המשתמש בזום שעל שמו נפתחות הפגישות.
 #   npx wrangler secret put GOOGLE_CLIENT_SECRET
 #   npx wrangler secret put ENC_KEY
 #   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY   (אופציונלי, גיבוי בלבד: קובץ JSON של Service Account)

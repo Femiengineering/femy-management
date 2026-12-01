@@ -97,7 +97,7 @@
       const ext = DOC_MIMES[f.mimeType];
       let it = items.get(key);
       if (!it) {
-        it = { id: f.id, kind: c.kind, label: c.label, title, date: docDate(f.name, f.createdTime || f.modifiedTime), projectId: project ? project.id : '', projectFolder: project ? at : '', clientFolder: project ? '' : top, group, folder: path.join(' / '), files: [], modified: '' };
+        it = { id: f.id, kind: c.kind, label: c.label, title, date: docDate(f.name, f.createdTime || f.modifiedTime), projectId: project ? project.id : '', projectFolder: project ? at : '', clientFolder: project ? '' : top, parent: (f.parents || [])[0] || '', group, folder: path.join(' / '), files: [], modified: '' };
         items.set(key, it);
       }
       it.files.push({ id: f.id, ext, name: clean(f.name) });

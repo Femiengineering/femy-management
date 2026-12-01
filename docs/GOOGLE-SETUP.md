@@ -22,6 +22,7 @@
 - **Google Calendar API**
 - **Gmail API**
 - **Google Drive API**
+- **People API** (בחירת משתתפים לפגישה מאנשי הקשר ב-Google)
 - **Google Docs API** (לדוח הסטטוס ללקוח: האתר עורך את קובץ ה-Docs של הלקוח במקום, בלי לשבור את העיצוב שלו)
 
 ## 3. מסך ההסכמה (OAuth consent screen)
@@ -43,6 +44,8 @@
 | `.../auth/gmail.compose` | הכנת טיוטת תשובה בשרשור של הפרויקט |
 | `.../auth/gmail.modify` | מייל שנקרא באתר (מקטע "מיילים") מסומן כנקרא גם ב-Gmail |
 | `.../auth/drive.readonly` | הצגת הקבצים ב-Drive וחיפוש |
+| `.../auth/contacts.readonly` | חיפוש משתתפים לפגישה באנשי הקשר |
+| `.../auth/contacts.other.readonly` | חיפוש משתתפים לפגישה באנשים שכתבתם להם |
 | `.../auth/drive.file` | העלאת קבצים ושמירת פרוטוקולים וגיבויים, בתיקייה "פמי הנדסה - מערכת ניהול" |
 
 4. **Save**.

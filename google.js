@@ -20,6 +20,8 @@
     'https://www.googleapis.com/auth/drive.readonly', // browse the user's Drive files
     'https://www.googleapis.com/auth/drive.file', // create and update files the site made
     'https://www.googleapis.com/auth/drive', // write the reports into the Google Docs the office opened in the project folders
+    'https://www.googleapis.com/auth/contacts.readonly', // participants for a new meeting, from the user's Google contacts
+    'https://www.googleapis.com/auth/contacts.other.readonly', // ... and from the people they have mailed ("other contacts")
   ];
   const STORE = 'femy-google:';
 
@@ -74,7 +76,7 @@
   // "valid" = the site can call Google now without asking the user for anything.
   const valid = () => fresh() || !!(persistent && !serverDown && rec && rec.device);
   function status() {
-    return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
+    return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, contacts: rec && rec.scope ? /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
   }
   const onChange = (f) => listeners.push(f);
 
@@ -249,7 +251,10 @@
       body.start = { date: ev.date };
       body.end = { date: d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) };
     }
-    if (ev.attendees && ev.attendees.length) body.attendees = ev.attendees.map((email) => ({ email }));
+    // attendees: emails, or the event's own attendee objects (an edit keeps who already answered)
+    if (ev.attendees && ev.attendees.length) body.attendees = ev.attendees.map((a) => (typeof a === 'string' ? { email: a } : a));
+    else if (ev.attendees) body.attendees = [];
+    if (ev.zoomId) body.extendedProperties = { private: { zoomId: String(ev.zoomId) } };
     return body;
   }
   function addMinutes(hhmm, m) {
@@ -257,16 +262,90 @@
     const t = Math.min(h * 60 + mi + m, 23 * 60 + 59);
     return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
   }
-  async function createEvent(ev, eventId) {
+  // notify: 'all' / 'none' — whether Google mails the participants (default: all when there are any).
+  async function createEvent(ev, eventId, notify) {
     const tok = await token();
     const body = JSON.stringify(eventBody(ev));
     const h = { 'Content-Type': 'application/json' };
-    const invite = ev.attendees && ev.attendees.length ? '?sendUpdates=all' : '';
+    const invite = notify ? '?sendUpdates=' + notify : ev.attendees && ev.attendees.length ? '?sendUpdates=all' : '';
     if (eventId) {
       try { return await (await api(tok, CAL + '/' + encodeURIComponent(eventId) + invite, { method: 'PATCH', headers: h, body })).json(); }
       catch (e) { if (e.status !== 404 && e.status !== 410) throw e; }
     }
     return (await api(tok, CAL + invite, { method: 'POST', headers: h, body })).json();
+  }
+
+  // Cancels (deletes) an event; notify 'all' mails the participants a cancellation.
+  async function removeEvent(eventId, notify) {
+    await api(await token(), CAL + '/' + encodeURIComponent(eventId) + '?sendUpdates=' + (notify || 'none'), { method: 'DELETE' });
+  }
+
+  // Answers an invitation (accepted / declined / tentative) as in Google Calendar: the user's own attendee entry
+  // gets the new answer, and Google tells the organizer. Returns the updated event.
+  async function getEvent(eventId, calendarId) {
+    return json('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendarId || 'primary') + '/events/' + encodeURIComponent(eventId));
+  }
+  async function respondEvent(eventId, status, calendarId) {
+    const tok = await token();
+    const url = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendarId || 'primary') + '/events/' + encodeURIComponent(eventId);
+    const e = await (await api(tok, url)).json();
+    const list = e.attendees || [];
+    const me = list.find((a) => a.self);
+    if (!me) throw Object.assign(new Error('not_invited'), { code: 'not_invited' });
+    const attendees = list.map((a) => (a.self ? Object.assign({}, a, { responseStatus: status }) : a));
+    return (await api(tok, url + '?sendUpdates=all', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attendees }) })).json();
+  }
+
+  // ---------- Google contacts (People API): participants for a new meeting ----------
+  // Searches the user's contacts and "other contacts" (people they have mailed). Google asks for one empty
+  // search first to warm its cache, so the first real search does that before.
+  const PEOPLE = 'https://people.googleapis.com/v1/';
+  let peopleWarm = null;
+  async function contactSearch(q) {
+    if (!(rec && rec.scope && /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope))) return [];
+    const tok = await token();
+    const one = (path, mask) => api(tok, PEOPLE + path + '?' + new URLSearchParams({ query: q, readMask: mask, pageSize: '15' })).then((r) => r.json()).catch(() => ({}));
+    if (!peopleWarm) {
+      peopleWarm = Promise.all([
+        api(tok, PEOPLE + 'people:searchContacts?query=&readMask=names').catch(() => null),
+        api(tok, PEOPLE + 'otherContacts:search?query=&readMask=names').catch(() => null),
+      ]);
+    }
+    await peopleWarm;
+    const [a, b] = await Promise.all([one('people:searchContacts', 'names,emailAddresses'), one('otherContacts:search', 'names,emailAddresses')]);
+    const out = [], seen = new Set();
+    [].concat(a.results || [], b.results || []).forEach((x) => {
+      const p = x.person || {};
+      const name = ((p.names || [])[0] || {}).displayName || '';
+      (p.emailAddresses || []).forEach((e) => {
+        const email = String(e.value || '').toLowerCase();
+        if (email && !seen.has(email)) { seen.add(email); out.push({ name, email }); }
+      });
+    });
+    return out;
+  }
+
+  // ---------- Zoom: the company's account, through the connection server (worker/, docs/ZOOM-SETUP.md) ----------
+  let zoomState = null;
+  // { configured } — false when there is no server, or the company's Zoom keys are not set on it.
+  function zoomStatus() {
+    if (!server) return Promise.resolve({ configured: false });
+    if (!zoomState) zoomState = fetch(server + '/zoom/status').then((r) => r.json()).catch(() => { zoomState = null; return { configured: false, down: true }; });
+    return zoomState;
+  }
+  // m: { topic, start: 'YYYY-MM-DDTHH:MM' (local), duration (minutes), agenda } -> { id, join_url, password }
+  async function zoomCreate(m) {
+    return post('/zoom/meeting', Object.assign({ timezone: tz() }, m, { token: await token() }));
+  }
+  // Moves / renames a meeting in the company's account, or deletes it. Older servers lack these: callers ignore errors.
+  async function zoomUpdate(m) {
+    return post('/zoom/update', Object.assign({ timezone: tz() }, m, { token: await token() }));
+  }
+  async function zoomRemove(id) {
+    return post('/zoom/delete', { id, token: await token() });
+  }
+  async function zoomUpcoming() {
+    return (await post('/zoom/upcoming', { token: await token() })).meetings || [];
   }
 
   // ---------- Gmail ----------
@@ -757,7 +836,8 @@
     return out;
   }
   // A copy of a file, in the same folder (a new monthly report from the previous one).
-  async function copy(id, name) { return json(`${DAPI}/${encodeURIComponent(id)}/copy?fields=id,name,webViewLink&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }); }
+  // A copy of a file (with all its design), in parentId when given, else next to the original.
+  async function copy(id, name, parentId) { return json(`${DAPI}/${encodeURIComponent(id)}/copy?fields=id,name,webViewLink,parents&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parentId ? { name, parents: [parentId] } : { name }) }); }
   async function meta(id, fields) { return json(`${DAPI}/${encodeURIComponent(id)}?fields=${encodeURIComponent(fields || 'id,name,parents')}&supportsAllDrives=true`); }
   async function folderName(id) { return (await json(`${DAPI}/${encodeURIComponent(id)}?fields=name&supportsAllDrives=true`)).name || ''; }
   // Downloads a Google file converted to another format (for example a Sheet as .xlsx).
@@ -807,11 +887,13 @@
 
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
-    calendar: { events, create: createEvent },
+    calendar: { events, create: createEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
+    contacts: { search: contactSearch },
+    zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },
-    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME, pdfUpload, pdfList,
+    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME, pdfUpload, pdfList, subfolder: (parentId, name) => childFolder(parentId, name, true),
       shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME } },
   };
 })();
