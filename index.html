@@ -488,6 +488,7 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
   #gArea .g-ev { flex-direction: column; gap: 4px; }
   #gArea .g-ev .time { width: auto; text-align: right; }
 }
+.g-ev .g-place a { color: var(--primary); text-decoration: underline; }
 .g-link { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .g-link .g-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .mt-kind { flex-wrap: wrap; }
@@ -9448,7 +9449,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const place = e.location && !(link && e.location.includes(link)) && !/^https?:\/\//i.test(e.location.trim()) ? e.location : '';
       return head + `<div class="g-ev" data-evid="${esc(e.id)}"><div class="time">${allDay ? 'כל היום' : timeOf(st) + (e.end && e.end.dateTime ? '–' + timeOf(new Date(e.end.dateTime)) : '')}</div>
         <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}
-        ${place ? `<div class="hint">📍 ${esc(place)}</div>` : ''}
+        ${place ? `<div class="hint g-place">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}" target="_blank" rel="noopener">${esc(place)}</a> · <a href="https://waze.com/ul?navigate=yes&q=${encodeURIComponent(place)}" target="_blank" rel="noopener">ניווט ב-Waze</a></div>` : ''}
         ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}</div></div>`;
     }).join('');
   }
@@ -9561,7 +9562,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <input type="hidden" name="kind" value="${esc(e.kind)}"><div class="hint" data-kindhint style="margin-top:6px"></div></div>
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(e.title)}"></div>
       <div class="field"><label>תאריך *</label><input class="input" type="date" name="date" required value="${esc(e.date)}"></div>
-      <div class="field" data-locfield><label>מיקום</label><input class="input" name="location" value="${esc(e.location)}"></div>
+      <div class="field" data-locfield><label>מיקום <a href="#" data-locmap class="hint" target="_blank" rel="noopener" style="display:none">🗺️ במפה</a></label><input class="input" name="location" value="${esc(e.location)}" placeholder="כתובת, פרויקט או מקום" autocomplete="off"><div class="mt-sugg" data-locsugg></div></div>
       <div class="field"><label data-startlbl>שעת התחלה</label><input class="input" type="time" name="start" value="${esc(e.start)}"></div>
       <div class="field"><label>שעת סיום</label><input class="input" type="time" name="end" value="${esc(e.end)}"></div>
       <div class="field full"><label>משתתפים (יקבלו זימון)</label>
@@ -9597,6 +9598,50 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (e.kind === 'zoom') setKind(zoomOk ? 'zoom' : 'meeting');
       if (!zoomOk && e.kind === 'zoom') $('[data-kindhint]', body).textContent = zb.title;
     });
+
+    // ----- place: the projects' sites, earlier meeting places, and addresses from the map (OpenStreetMap) -----
+    const locIn = $('[name=location]', body), locSugg = $('[data-locsugg]', body), locMap = $('[data-locmap]', body);
+    const mapUrl = (a) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
+    const showMap = () => { const v = locIn.value.trim(); locMap.style.display = v ? '' : 'none'; if (v) locMap.href = mapUrl(v); };
+    let places = [], lpick = -1, lseq = 0, ltimer = null;
+    const drawPlaces = () => { locSugg.innerHTML = places.map((p, i) => `<button type="button" data-lpick="${i}" class="${i === lpick ? 'on' : ''}"><b>${esc(p.label)}</b>${p.sub ? `<span class="hint">${esc(p.sub)}</span>` : ''}</button>`).join(''); };
+    const usePlace = (p) => { locIn.value = p.value; places = []; drawPlaces(); showMap(); };
+    const localPlaces = () => {
+      const out = new Map();
+      (db.projects || []).filter((p) => p.location).forEach((p) => out.set(p.location, { label: p.location, value: p.location, sub: 'פרויקט: ' + p.name }));
+      evSeen.forEach((x) => { const l = (x.location || '').trim(); if (l && !/^https?:/i.test(l) && !out.has(l)) out.set(l, { label: l, value: l, sub: 'מפגישה קודמת' }); });
+      return [...out.values()];
+    };
+    const osmLabel = (pr) => {
+      const street = [pr.street, pr.housenumber].filter(Boolean).join(' ');
+      const main = pr.name && pr.name !== street ? pr.name : street || pr.city || '';
+      return [main, pr.name && street && pr.name !== street ? street : '', pr.city && pr.city !== main ? pr.city : ''].filter(Boolean).join(', ');
+    };
+    const searchPlaces = () => {
+      const t = locIn.value.trim(); lpick = -1;
+      if (t.length < 2) { places = []; drawPlaces(); return; }
+      const low = t.toLowerCase();
+      places = localPlaces().filter((p) => (p.label + ' ' + p.sub).toLowerCase().includes(low)).slice(0, 5);
+      drawPlaces();
+      const my = ++lseq; clearTimeout(ltimer);
+      ltimer = setTimeout(() => {
+        fetch('https://photon.komoot.io/api/?' + new URLSearchParams({ q: t, limit: '6', lat: '31.9', lon: '34.9' })).then((r) => r.json()).then((j) => {
+          if (my !== lseq || !body.isConnected) return;
+          const have = new Set(places.map((p) => p.value));
+          (j.features || []).map((f) => osmLabel(f.properties || {})).filter((l) => l && !have.has(l)).forEach((l) => { have.add(l); places.push({ label: l, value: l, sub: '' }); });
+          places = places.slice(0, 10); drawPlaces();
+        }).catch(() => {});
+      }, 350);
+    };
+    locIn.addEventListener('input', () => { searchPlaces(); showMap(); });
+    locIn.addEventListener('blur', () => setTimeout(() => { places = []; drawPlaces(); }, 150));
+    locSugg.addEventListener('mousedown', (x) => x.preventDefault());
+    locSugg.addEventListener('click', (x) => { const b = x.target.closest('[data-lpick]'); if (b) usePlace(places[Number(b.dataset.lpick)]); });
+    locIn.addEventListener('keydown', (x) => {
+      if ((x.key === 'ArrowDown' || x.key === 'ArrowUp') && places.length) { x.preventDefault(); lpick = (lpick + (x.key === 'ArrowDown' ? 1 : places.length - 1)) % places.length; drawPlaces(); }
+      else if (x.key === 'Enter') { x.preventDefault(); if (lpick >= 0 && places[lpick]) usePlace(places[lpick]); else { places = []; drawPlaces(); } }
+    });
+    showMap();
 
     // ----- participants -----
     const box = $('[data-people]', body), q = $('[data-pq]', body), sugg = $('[data-sugg]', body), hidden = $('[name=attendees]', body);
