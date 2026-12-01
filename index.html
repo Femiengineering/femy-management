@@ -9947,22 +9947,26 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     f.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
     f.setAttribute('referrerpolicy', 'no-referrer');
     f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><base target="_blank">
-      <style>html,body{margin:0;padding:0;background:#fff;color:#1c2533}body{display:flow-root;font:14px/1.55 Arial,'Segoe UI',sans-serif;overflow-wrap:anywhere;padding:2px}img{max-width:100%;height:auto}table{max-width:100%!important}pre{white-space:pre-wrap}blockquote{margin:6px 0;padding-inline-start:10px;border-inline-start:3px solid #d5dbe3;color:#55627a}</style></head><body dir="auto">${html}</body></html>`;
+      <style>html,body{margin:0;padding:0;background:#fff;color:#1c2533}html{overflow-y:hidden}body{display:flow-root;font:14px/1.55 Arial,'Segoe UI',sans-serif;overflow-wrap:anywhere;padding:2px}img{max-width:100%;height:auto}table{max-width:100%!important}pre{white-space:pre-wrap}blockquote{margin:6px 0;padding-inline-start:10px;border-inline-start:3px solid #d5dbe3;color:#55627a}</style></head><body dir="auto">${html}</body></html>`;
     box.appendChild(f);
     if (quote) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'mb-quotebtn mail-qbtn'; b.title = full ? 'הסתרת התוכן המצוטט' : 'הצגת התוכן המצוטט'; b.innerHTML = ms('more_horiz');
       b.addEventListener('click', (e) => {
         e.stopPropagation();
-        try { const q = f.contentDocument.getElementById('mailQuote'); q.hidden = !q.hidden; b.title = q.hidden ? 'הצגת התוכן המצוטט' : 'הסתרת התוכן המצוטט'; fit(); } catch (x) {}
+        try { const q = f.contentDocument.getElementById('mailQuote'); q.hidden = !q.hidden; b.title = q.hidden ? 'הצגת התוכן המצוטט' : 'הסתרת התוכן המצוטט'; fit(true); } catch (x) {}
       });
       box.appendChild(b);
     }
-    const fit = () => { try { const d = f.contentDocument; if (d && d.body) f.style.height = Math.max(40, Math.ceil(d.body.getBoundingClientRect().height) + 8) + 'px'; } catch (e) {} };
+    // The frame only grows by itself. Letting it shrink too made the page shake: a taller frame brings up the
+    // page's scrollbar, the mail gets narrower and taller, the scrollbar goes, and so on. It shrinks only
+    // when the quoted part is hidden by hand.
+    let fitH = 0;
+    const fit = (shrink) => { try { const d = f.contentDocument; if (!d || !d.body) return; const h = Math.max(40, Math.ceil(d.body.getBoundingClientRect().height) + 8); if (h > fitH + 1 || (shrink === true && h !== fitH)) { fitH = h; f.style.height = h + 'px'; } } catch (e) {} };
     f.addEventListener('load', () => {
       fit();
-      try { new ResizeObserver(fit).observe(f.contentDocument.body); } catch (e) {}
-      try { $$('img', f.contentDocument).forEach((i) => i.addEventListener('load', fit)); } catch (e) {}
+      try { new ResizeObserver(() => fit()).observe(f.contentDocument.body); } catch (e) {}
+      try { $$('img', f.contentDocument).forEach((i) => i.addEventListener('load', () => fit())); } catch (e) {}
     });
   }
   // The pictures inside a mail (cid:), as local addresses the frame can show.
