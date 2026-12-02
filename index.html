@@ -3939,7 +3939,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (!parent) { try { parent = ((await G.drive.meta(cur.docId, 'parents')).parents || [])[0] || ''; } catch (e) {} }
       const buf = await G.drive.exportFile(cur.docId, 'application/pdf');
       const same = cur.pdfId && cur.pdfFor === cur.docId;
-      const f = await G.drive.save((cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf', new Blob([buf], { type: 'application/pdf' }), same ? cur.pdfId : '', parent);
+      const f = await pdfReplace((cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf', new Blob([buf], { type: 'application/pdf' }), same ? cur.pdfId : '', parent);
       cur.pdfId = f.id; cur.pdfFor = cur.docId; cur.pdfLink = f.webViewLink || ('https://drive.google.com/file/d/' + f.id + '/view'); cur.doneAt = Date.now();
       save(); updateRepView(k);
       toast(same ? '📑 ה-PDF הוחלף בתיקייה' : '📑 ה-PDF נשמר בתיקייה');
@@ -9814,6 +9814,25 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // of the project's reports. Made from the project's Google Doc right after it was written (fromDoc), else
   // through a temporary Google Doc (the Word file on the letterhead, deleted right after).
   const pdfWant = {}; const pdfBusy = {};
+  // Keeps one PDF per document: writes over the PDF saved before (prevId), else over a PDF of the same name in
+  // the folder (one another user of the office saved, or one whose id was not kept), and only when neither can be
+  // written makes a new file. Older copies of the same PDF go to Drive's trash (when Drive allows it).
+  async function pdfReplace(name, blob, prevId, parent) {
+    const ids = [prevId].filter(Boolean);
+    if (parent) {
+      const q = (x) => String(x).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      try { (await G.drive.search(`'${q(parent)}' in parents and name='${q(name)}' and mimeType='application/pdf' and trashed=false`, 'id,modifiedTime', 1))
+        .sort((a, b) => (b.modifiedTime || '').localeCompare(a.modifiedTime || '')).forEach((x) => { if (!ids.includes(x.id)) ids.push(x.id); }); } catch (e) {}
+    }
+    let f = null;
+    for (const id of ids) {
+      try { f = await G.drive.save(name, blob, id, parent, { noFallback: true }); break; } catch (e) { if (e.status !== 404 && e.status !== 403) throw e; }
+    }
+    if (!f) f = await G.drive.save(name, blob, '', parent);
+    if (f && !f.inFolder && parent && ids.includes(f.id)) f.inFolder = true;
+    ids.filter((id) => f && id !== f.id).forEach((id) => G.drive.trash(id).catch(() => {}));
+    return f;
+  }
   async function protoPdfParent(pr, fromDoc) {
     if (pr.pathFolder) return pr.pathFolder; // the report's own "נתיב"
     const pp = byId(db.projects, pr.projectId);
@@ -9840,7 +9859,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
       const cur = byId(db.protocols, id) || pr;
       const parent = await protoPdfParent(cur, fromDoc);
-      const f = await G.drive.save(protoFileName(cur, 'pdf'), new Blob([buf], { type: 'application/pdf' }), cur.pdfId || '', parent);
+      const f = await pdfReplace(protoFileName(cur, 'pdf'), new Blob([buf], { type: 'application/pdf' }), cur.pdfId || '', parent);
       const link = f.webViewLink || ('https://drive.google.com/file/d/' + f.id + '/view');
       if (cur.pdfId !== f.id || cur.pdfLink !== link || (parent && f.inFolder && cur.pdfFolder !== parent)) {
         cur.pdfId = f.id; cur.pdfLink = link;
