@@ -820,6 +820,7 @@ label.ptk-photo { margin: 0; }
 /* Nothing in the form may grow under the preview (it would cover buttons such as "שמירה ושליחה במייל"). */
 .pv-form > * { min-width: 0; }
 .pv-form .input, .pv-form select, .pv-form textarea { max-width: 100%; }
+.pv-form textarea { overflow-y: hidden; }
 .pv-pane { grid-area: pv; position: sticky; top: -28px; z-index: 3; background: var(--surface); padding: 6px 0; min-width: 0; }
 .pv-pane iframe { width: 100%; height: calc(100vh - 70px); border: 1px solid var(--border); border-radius: 8px; background: #9aa1a8; display: block; }
 .pv-pane [data-preview] { display: none; }
@@ -1072,6 +1073,19 @@ label.ptk-photo { margin: 0; }
   .kpi .value { font-size: 21px; }
   .kpi .sub { font-size: 12px; }
   .topbar .btn .lbl { display: none; }
+  /* טלפון: הכותרת העליונה תמיד ברוחב המסך, בלי גלילה הצידה */
+  .main { overflow-x: clip; }
+  .topbar { padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); gap: 8px; }
+  .topbar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .btn { flex-shrink: 0; min-height: 40px; min-width: 40px; justify-content: center; padding: 6px 10px; }
+  .menu-btn { flex-shrink: 0; min-width: 40px; min-height: 40px; padding: 4px; }
+  .top-logo { height: 44px; }
+  .content { padding: 14px 12px 40px; }
+  #taskViews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  #taskViews button { padding: 8px 4px; }
+  .btn { min-height: 38px; }
+  .btn.sm { min-height: 32px; }
+  input.input, select.input, textarea.input { font-size: 16px; } /* בלי זום אוטומטי באייפון בזמן הקלדה */
 }
 
 @media print {
@@ -1181,6 +1195,8 @@ label.ptk-photo { margin: 0; }
 .mr-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .mr-file small { color: var(--muted); }
 .mr-file:hover { border-color: var(--primary); }
+.pd-names { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 12px; }
+.pd-names label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .mr-fileto { margin-inline-start: -6px; padding: 6px 8px; }
 .mr-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 12px 12px; border-top: 1px dashed var(--border); }
 .g-file { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
@@ -1714,6 +1730,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .pv-bar > .hint:not(.pv-gdoc) { display: none; }
   .toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); box-sizing: border-box; text-align: center; }
 }
+/* טלפון: שוליים בטוחים (חריץ ופס הבית באייפון), כפתור העוזר קטן יותר, ומסננים ברוחב מלא */
+@media (max-width: 800px) {
+  .sidebar { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); overflow-y: auto; }
+  .ai-fab { width: 48px; height: 48px; font-size: 21px; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .content { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .toolbar > select.input { flex: 1 1 140px; }
+}
 </style>
 </head>
 <body>
@@ -1748,7 +1771,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <h1 id="pageTitle">דף הבית</h1>
         <button class="btn" id="installTop" style="display:none">📲 <span class="lbl">התקנת אפליקציה</span></button>
         <button class="btn primary" id="addBtn">+ <span class="lbl">משימה חדשה</span></button>
-        <button class="btn" id="logoutTop" style="display:none" title="יציאה מהמערכת">🚪 <span class="lbl" id="logoutName"></span> יציאה</button>
+        <button class="btn" id="logoutTop" style="display:none" title="יציאה מהמערכת" aria-label="יציאה מהמערכת">🚪 <span class="lbl"><span id="logoutName"></span> יציאה</span></button>
       </header>
       <main class="content" id="content"></main>
     </div>
@@ -2231,7 +2254,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'project', protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'projects', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -3126,7 +3149,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     bg.id = 'pathDlg'; bg.className = 'modal-bg show pd-bg';
     bg.innerHTML = `<div class="modal pd"><div class="modal-head"><h3>📂 ${esc(o.title || 'נתיב')}</h3><button type="button" class="icon-btn" data-pdclose aria-label="סגירה">✕</button></div>
       <div class="pd-steps"><button type="button" data-pdstep="folder">1. תיקייה</button>${o.noDoc ? '' : '<button type="button" data-pdstep="doc">2. קובץ Docs</button>'}</div>
-      <div class="pd-body" data-pdbody></div>
+      <div class="pd-body" data-pdbody></div>${o.extraHtml || ''}
       <div class="modal-foot"><button type="button" class="btn primary" data-pdsave>${esc(o.saveLabel || 'שמירה')}</button><button type="button" class="btn" data-pdclose>ביטול</button><span class="spacer"></span><span class="hint" data-pdsum></span></div></div>`;
     document.body.appendChild(bg);
     const body = $('[data-pdbody]', bg);
@@ -3138,7 +3161,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       // pickHere: the folder being looked at is the one chosen (filing a file: "תייק כאן" files it where you are).
       if (o.pickHere && st.step === 'folder' && st.at) st.folder = st.at;
       if (!st.folder) { toast('צריך לבחור תיקייה'); return; }
-      close(); o.onSave({ folder: st.folder, docId: o.noDoc ? '' : st.docId, docName: st.docName });
+      close(); o.onSave({ folder: st.folder, docId: o.noDoc ? '' : st.docId, docName: st.docName, el: bg });
     });
     const sum = async () => { const el = $('[data-pdsum]', bg); if (!el) return; const fn = st.folder ? await pdFolderName(st.folder) : ''; el.textContent = [fn ? '📁 ' + fn : '', !o.noDoc && st.docId ? '📝 ' + (st.docName || 'קובץ Docs') : ''].filter(Boolean).join('  ·  '); };
     const need = () => (GOOGLE ? '' : '<div class="hint">החיבור ל-Google לא הוגדר באתר.</div>');
@@ -4096,6 +4119,44 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (r.blocks && !CDoc.isClean(r.blocks)) return '<span>✎ שינויים ממתינים, ייכתבו לקובץ בעוד רגע</span>';
     return r.syncedAt ? `<span>✓ מסונכרן עם הקובץ · ${esc(fmtStamp(r.syncedAt))}</span>` : '';
   }
+  // ---------- Bullets while typing, as in Word (reports, meeting summaries, the client's status report) ----------
+  // A line that starts with "- " is a list line (a "* " or "• " typed at its start turns into "- "). Enter on it starts the next one;
+  // Enter on an empty bullet ends the list; Backspace right after the bullet takes it away; Shift+Enter: a plain new line.
+  const BUL = '- ';
+  const bulTa = (t) => !!(t && t.tagName === 'TEXTAREA' && t.matches('.pv-form textarea, textarea.crep-in') && !t.matches('[name=participants], [name=subject], [name=copies], [name=emailTo]'));
+  // Through the browser's own typing, so Ctrl+Z undoes it like any other typing and the usual saving runs.
+  function taReplace(ta, s, e, text) {
+    ta.setSelectionRange(s, e);
+    let ok = false;
+    try { ok = document.execCommand(text ? 'insertText' : 'delete', false, text); } catch (x) {}
+    if (!ok || ta.value.slice(s, s + text.length) !== text) { ta.setRangeText(text, s, e, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  document.addEventListener('input', (e) => {
+    const ta = e.target;
+    if (!bulTa(ta) || (e.inputType && !/^insert/.test(e.inputType))) return;
+    const p = ta.selectionStart; if (p !== ta.selectionEnd || ta.value[p - 1] !== ' ') return;
+    const ls = ta.value.lastIndexOf('\n', p - 1) + 1;
+    const m = /^([ \t]*)[*•] $/.exec(ta.value.slice(ls, p));
+    if (m) taReplace(ta, ls + m[1].length, p, BUL);
+  });
+  document.addEventListener('keydown', (e) => {
+    const ta = e.target;
+    if ((e.key !== 'Enter' && e.key !== 'Backspace') || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !bulTa(ta)) return;
+    const v = ta.value, p = ta.selectionStart, q = ta.selectionEnd;
+    const ls = v.lastIndexOf('\n', p - 1) + 1;
+    const m = /^([ \t]*)[-–•][ \t]/.exec(v.slice(ls));
+    if (!m) return;
+    const bs = ls + m[0].length; // where the text after the bullet starts
+    if (e.key === 'Backspace') {
+      if (p === q && p === bs) { e.preventDefault(); taReplace(ta, ls + m[1].length, bs, ''); }
+      return;
+    }
+    if (e.shiftKey || p < bs) return;
+    let le = v.indexOf('\n', q); if (le < 0) le = v.length;
+    e.preventDefault();
+    if (p === q && !v.slice(bs, le).trim()) taReplace(ta, ls + m[1].length, le, ''); // an empty bullet: the list ends
+    else taReplace(ta, p, q, '\n' + m[1] + BUL);
+  });
   const growTa = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
   function renderClientRep(el, name) {
     if (ensureClientRep(name)) save();
@@ -5618,9 +5679,24 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const what = files.length === 1 ? files[0].name : files.length + ' קבצים';
     openPathDialog({ title: (extract ? 'חילוץ ותיוק ב-Drive: ' : 'תיוק ב-Drive: ') + what, noDoc: true, pickHere: true, start,
       saveLabel: extract ? '📦 חלץ ותייק כאן' : '📥 תייק כאן',
-      onSave: ({ folder }) => { try { localStorage.setItem(FILE_TO_KEY, folder); } catch (e) {} fileMailAttachmentsTo(m, files, folder, extract); } });
+      // The name each file is saved under can be changed here (the extension is kept when it is left out).
+      extraHtml: `<div class="pd-names">${files.map((f, i) => extract && isZipFile(f)
+        ? `<label><span>📦 ${esc(f.name)}: הקבצים שבתוכו יישמרו בשמות שלהם</span><input class="input" data-fzdir="${i}" placeholder="שם תיקייה חדשה לקבצים (לא חובה: בלי שם, ישירות בתיקייה שנבחרה)"></label>`
+        : `<label><span>${files.length > 1 ? 'שם הקובץ ' + (i + 1) : 'שם הקובץ'}</span><input class="input" data-fname="${i}" value="${esc(f.name)}"></label>`).join('')}</div>`,
+      onSave: ({ folder, el }) => {
+        try { localStorage.setItem(FILE_TO_KEY, folder); } catch (e) {}
+        const names = files.map((f, i) => {
+          const inp = $(`[data-fname="${i}"]`, el); let n = inp ? inp.value.replace(/[\\/:*?"<>|]+/g, ' ').trim() : '';
+          if (!n) return f.name;
+          const ext = (f.name.match(/\.[a-z0-9]{1,6}$/i) || [''])[0];
+          if (ext && !/\.[a-z0-9]{1,6}$/i.test(n)) n += ext;
+          return n;
+        });
+        const dirs = files.map((f, i) => { const d = $(`[data-fzdir="${i}"]`, el); return d ? d.value.replace(/[\\/:*?"<>|]+/g, ' ').trim() : ''; });
+        fileMailAttachmentsTo(m, files, folder, extract, names, dirs);
+      } });
   }
-  async function fileMailAttachmentsTo(m, files, folder, extract) {
+  async function fileMailAttachmentsTo(m, files, folder, extract, names, dirs) {
     try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
     catch (x) { toast('החיבור ל-Google נכשל: ' + gErr(x)); return; }
     const fname = (await pdFolderName(folder)) || 'התיקייה שנבחרה';
@@ -5631,22 +5707,23 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (!r.inFolder) outside++;
       done++; toast(`מתייק ב-"${fname}"... (${done})`);
     };
-    for (const f of files) {
+    for (const [fi, f] of files.entries()) {
       try {
         toast(`מתייק את "${f.name}"...`);
         const blob = await G.gmail.attachment(m.id, f);
-        if (!(extract && isZipFile(f))) { await put(f.name, blob, folder); continue; }
+        if (!(extract && isZipFile(f))) { await put((names && names[fi]) || f.name, blob, folder); continue; }
         const JSZip = await loadJSZip();
         let zip;
         try { zip = await JSZip.loadAsync(await blob.arrayBuffer(), { decodeFileName: zipEntryName }); }
         catch (x) { failed.push(f.name + ' (לא ניתן לפתוח את ה-ZIP' + (/encrypt/i.test(String(x && x.message)) ? ', הוא מוגן בסיסמה' : '') + ')'); continue; }
         const entries = Object.values(zip.files).filter((z) => !z.dir && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i.test(z.name));
         if (!entries.length) { failed.push(f.name + ' (ריק)'); continue; }
-        const dirs = {};
+        const made = {};
+        const top = dirs && dirs[fi] ? await G.drive.subfolder(folder, dirs[fi]) : folder;
         for (const z of entries) {
           const parts = z.name.replace(/\\/g, '/').split('/').filter(Boolean);
-          let parent = folder, key = '';
-          for (const d of parts.slice(0, -1)) { key += '/' + d; parent = dirs[key] || (dirs[key] = await G.drive.subfolder(parent, d)); }
+          let parent = top, key = '';
+          for (const d of parts.slice(0, -1)) { key += '/' + d; parent = made[key] || (made[key] = await G.drive.subfolder(parent, d)); }
           try { await put(parts[parts.length - 1], await z.async('blob'), parent); } catch (x) { failed.push(parts.join('/')); }
         }
       } catch (x) { failed.push(f.name + ' (' + gErr(x) + ')'); }
@@ -7059,6 +7136,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const RED_RE = /\{\{([\s\S]*?)\}\}/g;
   const redParts = (t) => { const out = []; let at = 0; String(t || '').replace(RED_RE, (m, x, i) => { if (i > at) out.push([t.slice(at, i), false]); if (x) out.push([x, true]); at = i + m.length; return m; }); if (at < String(t || '').length) out.push([String(t).slice(at), false]); return out; };
   const noRed = (t) => String(t || '').replace(RED_RE, '$1');
+  // A list line: "- " at its start (also "– " and "• " from before). In the document the dash stands at a fixed
+  // distance from the right edge and the text after it starts at one fixed line, wrapped lines too, as in Word.
+  const BUL_RE = /^\s*[-–•]\s+/;
   const cellOf = (s, bold, flags) => (s || '').split('\n').map((x) => x.replace(/\s+$/, '')).filter((x, i, a) => x || (i && i < a.length - 1)).map((t) => Object.assign({ t, b: !!bold }, flags));
   // Columns that a split topic shares: one number and one topic cell over all its rows.
   const PROTO_MERGED = ['num', 'topic'];
@@ -7094,9 +7174,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const subject = (pr.subject || '').trim() || protoAutoSubject(pr);
     const date = fmtDate(pr.date).replace(/\/\d{2}(\d{2})$/, '/$1'); // 15/11/26, as on the documents sent so far
     let meta;
-    if (pr.template === 'tour') meta = [['שם הפרויקט', [proj && proj.name, pr.title].filter(Boolean).join(' - ')], ['תאריך', date], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
-    else if (pr.template === 'supervision') meta = [['תאריך', date], ['הנדון', subject], ['סטטוס פרויקט', pr.status], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
-    else meta = [['תאריך', date], ['הנדון', subject], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
+    if (pr.template === 'tour') meta = [['שם הפרויקט', [proj && proj.name, pr.title].filter(Boolean).join(' - ')], ['תאריך', date], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
+    else if (pr.template === 'supervision') meta = [['תאריך', date], ['הנדון', subject], ['סטטוס פרויקט', pr.status], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
+    else meta = [['תאריך', date], ['הנדון', subject], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
     // The header table, as on the documents sent so far: the date row grey, the subject row light blue.
     blocks.push({ kind: 'kv', head: true, rows: meta.filter((m) => m[1]).map((m) => [m[0],
       cellOf(m[1], m[0] === 'הנדון' || m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
@@ -7183,7 +7263,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     .fdoc .pd-split-i img.pd-img { max-height: 200px; margin: 0 0 4px; }
     .fdoc .pd-title { font-weight: bold; margin: 14px 0 6px; break-after: avoid; }
     .fdoc .pd-note { text-align: center; font-weight: bold; margin-top: 14px; }
-    .fdoc p { margin: 0 0 6px; white-space: pre-wrap; } .fdoc ol { margin: 0; padding-inline-start: 22px; } .fdoc li { margin-bottom: 3px; }`;
+    .fdoc p { margin: 0 0 6px; white-space: pre-wrap; }
+    .fdoc .pd-li { padding-inline-start: 1.5em; text-indent: -1.5em; } .fdoc .pd-li .pd-bul { display: inline-block; width: 1.5em; text-indent: 0; }
+    .fdoc td.c-topic .pd-li, .fdoc td.c-owner .pd-li, .fdoc td.c-due .pd-li, .fdoc td.c-num .pd-li { text-align: right; } .fdoc ol { margin: 0; padding-inline-start: 22px; } .fdoc li { margin-bottom: 3px; }`;
   document.head.insertAdjacentHTML('beforeend', '<style>' + PROTO_DOC_CSS + '</style>');
 
   // HTML for the card and for the PDF print view.
@@ -7193,12 +7275,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return cellLinesHtml(cell);
   };
   const cellLinesHtml = (cell) => cell.map((l) => {
-    if (l.img) return photoImg(l.img, 'pd-img', l.sc);
-    let h = l.r ? esc(noRed(l.t)) : redParts(l.t).map(([x, r]) => (r ? `<span class="red">${esc(x)}</span>` : esc(x))).join('');
+    if (l.img) return { h: photoImg(l.img, 'pd-img', l.sc) };
+    const bul = BUL_RE.test(l.t); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
+    let h = l.r ? esc(noRed(t)) : redParts(t).map(([x, r]) => (r ? `<span class="red">${esc(x)}</span>` : esc(x))).join('');
     if (l.u) h = `<u>${h}</u>`;
     if (l.b) h = `<b>${h}</b>`;
-    return l.r ? `<span class="red">${h}</span>` : h;
-  }).join('<br>');
+    if (l.r) h = `<span class="red">${h}</span>`;
+    // A list line ("- "): the dash hangs at the side, wrapped lines start under the text, as in Word.
+    return bul ? { h: `<div class="pd-li"><span class="pd-bul">-</span>${h}</div>`, block: true } : { h };
+  }).reduce((a, x, i, arr) => a + (i && !x.block && !arr[i - 1].block ? '<br>' : '') + x.h, '');
   // How many rows the merged cells of row j cover: the row and the split rows after it.
   const protoSpan = (rows, j) => { let k = j + 1; while (k < rows.length && rows[k].cont) k++; return k - j; };
   function protoDocHtml(doc) {
@@ -7215,7 +7300,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
               : `<td class="c-${bl.cols[i][2]}"${PROTO_MERGED.includes(bl.cols[i][2]) && protoSpan(bl.rows, j) > 1 ? ` rowspan="${protoSpan(bl.rows, j)}"` : ''}${r.spanLast > 1 && i === r.length - 1 ? ` colspan="${r.spanLast}"` : ''}>${cellHtml(c)}</td>`)).join('')}</tr>`)).join('')}</tbody></table>`;
       }
       if (bl.kind === 'note') return `<p class="pd-note">${esc(bl.text)}</p>`;
-      return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => `<p>${esc(x)}</p>`).join('')}`;
+      return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => (BUL_RE.test(x) ? `<p class="pd-li"><span class="pd-bul">-</span>${esc(x.replace(BUL_RE, ''))}</p>` : `<p>${esc(x)}</p>`)).join('')}`;
     }).join('')}</div>`;
   }
 
@@ -7255,7 +7340,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const t = protoTpl(pr);
     const d = new Date((pr.date || todayStr()) + 'T00:00:00');
     const canTasks = t ? protoTaskRows(pr).length : protoLines(pr.actions).length;
-    const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
+    const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
     return `<div class="card proto ${lv || (pr.draft && !protoSent(pr)) ? 'st-edit' : 'st-done'} ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
@@ -7442,14 +7527,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function driveProtoHtml(it, opts) {
     const o = opts || {};
     const p = dpProject(it);
-    const d = new Date((it.date || todayStr()) + 'T00:00:00');
+    // o.date: the date it is listed by (a living document with no date in its name: its last update).
+    const upd = o.date && it.date && o.date > it.date;
+    const d = new Date(((upd ? o.date : it.date) || todayStr()) + 'T00:00:00');
     const main = it.files[0];
-    const sub = [p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
+    const sub = [o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
     return `<div class="card dproto st-done">
       <a class="proto-head" href="${esc(dpUrl(main))}" target="_blank" rel="noopener" title="פתיחת המסמך ב-Google Drive">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
-          <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
+          <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener">${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
@@ -7593,6 +7680,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const cname = ui.protoClient && (clients.includes(ui.protoClient) || ui.protoClient === '_none') ? ui.protoClient : '';
     const openP = ui.protoOpenGroup && byId(db.projects, ui.protoOpenGroup);
     const openS = !openP && String(ui.protoOpenGroup || '').indexOf('slot:') === 0 ? ui.protoOpenGroup.slice(5) : '';
+    const byDate = ui.protoGroup === 'date';
+    // By date: the documents newest first, a section per month (more of them on "עוד").
+    const dateList = (list, opts) => {
+      const shown = list.slice(0, ui.protoDateN || 80);
+      const sm = new Map();
+      shown.forEach((e) => { const k = (e.date || '').slice(0, 7); if (!sm.has(k)) sm.set(k, []); sm.get(k).push(e); });
+      return (Array.from(sm.entries()).map(([k, es]) => `<div class="group-head"><h2>${esc(k ? new Date(k + '-01T00:00:00').toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }) : 'ללא תאריך')}</h2><span class="count">${es.length} מסמכים</span></div>`
+        + es.map((e) => cardHtml(e, Object.assign({ date: e.date }, opts))).join('')).join('')
+        + (list.length > shown.length ? `<div style="text-align:center;margin:14px 0"><button class="btn" data-datemore>עוד מסמכים (${list.length - shown.length})</button></div>` : ''))
+        || '<div class="card empty">אין עדיין מסמכים</div>';
+    };
+    // A client's documents: of its projects and its general ones (status reports, meeting summaries).
+    const clientEntries = (name) => {
+      if (name === '_none') return all.filter((e) => e.p && !clientKey(e.p));
+      const gen = new Set(slotHist(name).concat(slotHist(SLOT_MEET + name)));
+      return all.filter((e) => (e.p ? clientKey(e.p) === name : !!e.drive && gen.has(e.drive)));
+    };
     let body = '';
     if (q) {
       // A search: every matching document, by project.
@@ -7621,6 +7725,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <button class="btn sm primary" data-pcedit="${esc(openP.id)}">${projDraft(openP, kind) ? '✏️ המשך עריכה' : '+ ' + KIND_LABEL[kind] + ' חדש'}</button>
           <button class="btn sm" data-pcmore="${esc(openP.id)}">⋯</button></div>
         ${items.map((e) => cardHtml(e, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
+    } else if (cname && byDate) {
+      // One client by date: all of its documents (general and of its projects), newest first.
+      body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
+        <div class="pc-client">${cname === '_none' ? '' : `<span class="cl-logo">${clientLogoHtml(cname, clientLogo(cname), '', 'cl-av')}</span>`}<h2>${esc(cname === '_none' ? 'ללא לקוח' : cname)}</h2>
+          ${cname === '_none' ? '' : clientFolderLink(cname, 'btn sm', '📁 תיקיית הלקוח')}</div>
+        ${dateList(clientEntries(cname))}`;
+    } else if (byDate) {
+      // All the documents of all the clients by date.
+      body = dateList(all, { showClient: true });
     } else if (cname) {
       // One client: its general documents, then its projects (those with documents first, finished projects last).
       const projects = (cname === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === cname));
@@ -7656,9 +7769,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         + (clients.length || noClient.length ? '' : '<div class="card empty">אין עדיין פרויקטים</div>');
     }
     el.innerHTML = `
-      <div class="toolbar"><input class="input search" id="pq" placeholder="חיפוש בכל הסיכומים והדוחות..." value="${esc(ui.protoQ)}"></div>
+      <div class="toolbar">
+        <div class="seg" title="חלוקת הסיכומים והדוחות"><span class="seg-lbl">מיון:</span>${[['client', '👥 לפי לקוח'], ['date', '📅 לפי תאריך']].map(([k, l]) => `<button data-pg="${k}" class="${(byDate ? 'date' : 'client') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <input class="input search" id="pq" placeholder="חיפוש בכל הסיכומים והדוחות..." value="${esc(ui.protoQ)}"></div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
       <div id="protoList">${body}</div>`;
+    $$('[data-pg]', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.pg; ui.protoOpenGroup = ''; ui.protoDateN = 80; renderProtocols(el); }));
+    const dm = $('[data-datemore]', el); if (dm) dm.addEventListener('click', () => { ui.protoDateN = (ui.protoDateN || 80) + 80; renderProtocols(el); });
     $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); window.scrollTo(0, 0); }));
     const cb = $('[data-clback]', el); if (cb) cb.addEventListener('click', () => { ui.protoClient = ''; renderProtocols(el); });
     const back = $('[data-tilesback]', el);
@@ -8145,7 +8262,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else p.items = protoAskSetup(p.template, prev, p.items || [], askDone0);
     }
     let rec = proto; // the saved record: a new one is created by the first save while typing
-    if (!proto && prev) ['participants', 'location', 'status'].forEach((k) => { if (!p[k] && prev[k]) p[k] = prev[k]; });
+    if (!proto && prev) ['participants', 'status'].forEach((k) => { if (!p[k] && prev[k]) p[k] = prev[k]; });
     if (!proto && prev && prev.copies && !p.copies) p.copies = prev.copies;
     let autoNo = '';
     let autoMail = '';
@@ -8169,7 +8286,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
         <span class="hint">ריק = נבנה אוטומטית משם הפרויקט, השם והמספר. אפשר לכתוב כאן כל נושא, ולשנות אותו בכל עת.</span></div>
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
-      <div class="field"><label>מיקום</label><input class="input" name="location" value="${esc(p.location)}" placeholder="משרד / זום / שטח הפרויקט"></div>
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
       <div class="field full"><label>העתקים</label><input class="input" name="copies" value="${esc(p.copies)}"></div>
       <div class="field full" ${vis('supervision')}><label>סטטוס כללי</label><textarea class="input" name="generalStatus" style="min-height:120px" placeholder="הסטטוס הכללי כולו, כמו שהוא ייכתב בדוח: עבודות שבוצעו, הספקים לשבוע הקרוב, עבודות שלא בוצעו...">${esc(protoGenStatus(p))}</textarea><div data-fask="generalStatus"></div>
@@ -8201,6 +8317,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     () => {});
     $('#modalForm').classList.add('wide', 'with-pv');
     const body = $('#modalBody');
+    // Every text box grows to show all of its text, with no scrolling inside it.
+    const fitTa = (ta) => { if (!ta.offsetParent) return; ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+    const fitAll = () => $$('.pv-form textarea', body).forEach(fitTa);
+    body.addEventListener('input', (e) => { if (e.target.matches('textarea')) fitTa(e.target); });
+    new MutationObserver((ms) => { if (ms.some((m) => m.target.tagName !== 'TEXTAREA')) requestAnimationFrame(fitAll); })
+      .observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    body.addEventListener('focusin', (e) => { if (e.target.matches('textarea')) fitTa(e.target); });
+    window.addEventListener('resize', () => { if (body.isConnected) fitAll(); });
+    requestAnimationFrame(fitAll);
     const tplSel = $('[name="template"]', body);
     const projSel = $('[name="projectId"]', body);
     let curTpl = p.template;
@@ -9029,6 +9154,74 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!w) { toast('הדפדפן חסם את החלון. אפשרו חלונות קופצים ונסו שוב'); return; }
     ensurePhotos(pr).then(() => { w.document.write(protoPrintHtml(pr)); w.document.close(); });
   }
+  // On screen the document is shown page by page, as it will print: A4 sheets on the letterhead, with the same
+  // margins as the print (61 mm at the top, 27 mm at the bottom), each one with a shadow and a gap between them.
+  // Runs inside the print view / preview window (it is injected there as source, so it uses nothing from outside).
+  // The blocks are laid on the pages in order; a table or a list that does not fit continues on the next page,
+  // a row (with the rows its merged cells cover) is never cut, and a heading does not stay alone at a page's foot.
+  // The print itself still uses the original sheet (the browser splits it into the same pages).
+  function protoPager(preview) {
+    var src = document.querySelector('.sheet'); var fd = src && src.querySelector('.fdoc'); if (!fd) return;
+    var old = document.querySelector('.pages'); if (old) old.parentNode.removeChild(old);
+    var wrap = document.createElement('div'); wrap.className = 'pages'; src.parentNode.insertBefore(wrap, src);
+    var bgImg = src.querySelector('.bg img'); var bg = bgImg ? bgImg.src : '';
+    var pages = [], page = null, area = null, box = null;
+    var fits = function () { var l = box.lastElementChild; return !l || l.getBoundingClientRect().bottom <= area.getBoundingClientRect().bottom + 1; };
+    var close = function () { if (page && !fits()) page.classList.add('grow'); };
+    var newPage = function () {
+      close();
+      page = document.createElement('div'); page.className = 'pg';
+      if (bg) { var im = document.createElement('img'); im.className = 'pg-bg'; im.src = bg; im.alt = ''; page.appendChild(im); }
+      area = document.createElement('div'); area.className = 'pg-area'; page.appendChild(area);
+      box = fd.cloneNode(false); area.appendChild(box); wrap.appendChild(page); pages.push(page);
+    };
+    // A heading left last on the page goes with what follows it.
+    var takeTitle = function () { var l = box.lastElementChild; if (l && box.children.length > 1 && l.classList.contains('pd-title')) { box.removeChild(l); return l; } return null; };
+    var toNext = function (el) { box.removeChild(el); var t = takeTitle(); newPage(); if (t) box.appendChild(t); box.appendChild(el); };
+    // Rows in groups: a row together with the rows its merged (rowspan) cells cover.
+    var rowGroups = function (tb) {
+      var rows = []; [].forEach.call(tb.tBodies, function (b) { [].push.apply(rows, b.rows); });
+      if (!tb.tBodies.length) rows = [].slice.call(tb.rows);
+      var out = [], i = 0;
+      while (i < rows.length) {
+        var end = i + 1, j = i;
+        while (j < end && j < rows.length) { [].forEach.call(rows[j].cells, function (c) { end = Math.max(end, j + (c.rowSpan || 1)); }); j++; }
+        end = Math.min(end, rows.length); out.push(rows.slice(i, end)); i = end;
+      }
+      return out;
+    };
+    var placeParts = function (el, shell, groups, add) {
+      if (!groups.length) { var c0 = el.cloneNode(true); box.appendChild(c0); if (!fits() && box.children.length > 1) toNext(c0); return; }
+      var cur = shell(true); box.appendChild(cur); var n = 0;
+      groups.forEach(function (g) {
+        var nodes = g.map(function (r) { return r.cloneNode(true); });
+        nodes.forEach(function (x) { add(cur, x); });
+        if (fits()) { n++; return; }
+        if (!n) { if (box.children.length > 1) toNext(cur); n++; return; }
+        nodes.forEach(function (x) { x.parentNode.removeChild(x); });
+        newPage(); cur = shell(false, n); box.appendChild(cur); nodes.forEach(function (x) { add(cur, x); }); n++;
+      });
+    };
+    [].slice.call(fd.children).forEach(function (el) {
+      if (!box) newPage();
+      if (el.tagName === 'TABLE') {
+        var th = el.tHead, cg = el.querySelector('colgroup');
+        placeParts(el, function (first) {
+          var t = el.cloneNode(false); if (cg) t.appendChild(cg.cloneNode(true)); if (first && th) t.appendChild(th.cloneNode(true));
+          t.appendChild(document.createElement('tbody')); return t;
+        }, rowGroups(el), function (t, r) { t.tBodies[0].appendChild(r); });
+      } else if (el.tagName === 'OL') {
+        var start = el.start || 1;
+        placeParts(el, function (first, done) { var o = el.cloneNode(false); if (!first) o.start = start + done; return o; },
+          [].map.call(el.children, function (li) { return [li]; }), function (o, li) { o.appendChild(li); });
+      } else { var c = el.cloneNode(true); box.appendChild(c); if (!fits() && box.children.length > 1) toNext(c); }
+    });
+    close();
+    pages.forEach(function (pg, i) { var no = document.createElement('div'); no.className = 'pg-no'; no.textContent = 'עמוד ' + (i + 1) + ' מתוך ' + pages.length; pg.parentNode.insertBefore(no, pg.nextSibling); });
+    document.body.classList.add('paged');
+    var fit = function () { wrap.style.zoom = 1; wrap.style.zoom = Math.min(1, (innerWidth - 24) / wrap.offsetWidth); };
+    if (preview || innerWidth < 820) { fit(); addEventListener('resize', fit); }
+  }
   // The protocol on the company letterhead, as printed. preview: no print bar, scaled to fit the frame.
   function protoPrintHtml(pr, preview) {
     const doc = protoDoc(pr);
@@ -9051,14 +9244,22 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         .bar button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 0; background: #52bd76; color: #fff; font-weight: bold; cursor: pointer; }
         @media screen { body { background: #888; padding-top: 52px; } table.page { margin: 16px auto; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.3); position: relative; } .bg { position: absolute; } .sheet { position: relative; width: 210mm; margin: 0 auto; } }
         @media print { .bar { display: none; } }
-        ${preview ? 'body { padding-top: 0 !important; background: #9aa1a8 !important; } .sheet { margin: 10px auto; background: #fff; isolation: isolate; box-shadow: 0 2px 10px rgba(0,0,0,.3); } .bg { z-index: 0 !important; height: 100%; min-height: 297mm; } .bg img { object-fit: fill; height: 297mm !important; } table.page { margin: 0 !important; background: transparent !important; box-shadow: none !important; position: relative; z-index: 1; }' : '@media screen and (max-width: 800px) { .sheet { zoom: .45; } }'}
+        @media screen { .pages { width: 210mm; margin: 0 auto; padding: 12px 0 4px; } body.paged .sheet { display: none; }
+          .pg { position: relative; width: 210mm; height: 297mm; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); overflow: hidden; }
+          .pg-bg { position: absolute; top: 0; left: 0; width: 210mm; height: 297mm; display: block; }
+          .pg-area { position: absolute; top: 61mm; left: 11mm; right: 11mm; height: 209mm; }
+          .pg.grow { height: auto; min-height: 297mm; padding: 61mm 11mm 27mm; }
+          .pg.grow .pg-area { position: relative; top: 0; left: 0; right: 0; height: auto; }
+          .pg-no { text-align: center; font: 12px Arial, sans-serif; color: #f2f2f2; margin: 5px 0 14px; } }
+        @media print { .pages { display: none !important; } }
+        ${preview ? 'body { padding-top: 0 !important; background: #9aa1a8 !important; } .sheet { margin: 10px auto; background: #fff; isolation: isolate; box-shadow: 0 2px 10px rgba(0,0,0,.3); } .bg { z-index: 0 !important; height: 100%; min-height: 297mm; } .bg img { object-fit: fill; height: 297mm !important; } table.page { margin: 0 !important; background: transparent !important; box-shadow: none !important; position: relative; z-index: 1; }' : ''}
       </style></head><body>
       ${preview ? '' : '<div class="bar"><button onclick="window.print()">שמירה כ-PDF / הדפסה</button><span>בחלון ההדפסה בחרו "שמירה כ-PDF"</span></div>'}
       <div class="sheet"><div class="bg"><img src="${bg}" alt=""></div>
       <table class="page"><thead><tr><td class="pad"></td></tr></thead><tfoot><tr><td class="pad"></td></tr></tfoot>
       <tbody><tr><td class="content">${body}</td></tr></tbody></table></div>
-      ${preview ? '<script>function fit(){var s=document.querySelector(".sheet");s.style.zoom=Math.min(1,(innerWidth-24)/s.offsetWidth)}fit();addEventListener("resize",fit)<\/script>'
-        : '<script>var i=document.querySelector(\'.bg img\');function go(){setTimeout(function(){window.print()},300)}if(i.complete)go();else{i.onload=go;i.onerror=go}<\/script>'}
+      <script>(function(){var go=function(){(${protoPager.toString()})(${preview ? 'true' : 'false'})};if(document.readyState==='complete')go();else addEventListener('load',go)})()<\/script>
+      ${preview ? '' : '<script>var i=document.querySelector(\'.bg img\');function go(){setTimeout(function(){window.print()},300)}if(i.complete)go();else{i.onload=go;i.onerror=go}<\/script>'}
       </body></html>`;
     return html;
   }
@@ -9086,7 +9287,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function wPara(runs, o) {
     o = o || {};
     const bdr = o.border ? '<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="1" w:color="52BD76"/></w:pBdr>' : '';
-    const ind = o.indent ? '<w:ind w:start="360" w:hanging="360"/>' : '';
+    const ind = o.indent ? '<w:ind w:start="425" w:hanging="425"/>' : '';
     const jc = o.center ? '<w:jc w:val="center"/>' : '';
     return `<w:p><w:pPr>${o.keepNext ? '<w:keepNext/>' : ''}${bdr}<w:bidi/><w:spacing w:before="${o.before || 0}" w:after="${o.after == null ? 100 : o.after}"/>${ind}${jc}</w:pPr>${runs}</w:p>`;
   }
@@ -9108,8 +9309,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       + `<pic:nvPicPr><pic:cNvPr id="${1000 + n}" name="photo${n}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
       + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   }
-  const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => l.img ? wImgPara(l.img, w, l.sc)
-    : wPara((l.r ? [[noRed(l.t), true]] : redParts(l.t).length ? redParts(l.t) : [['', false]]).map(([x, r]) => wRun(x, { bold: l.b || o.bold, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) })).join(''), { after: 20, center: o.center })).join('');
+  const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => {
+    if (l.img) return wImgPara(l.img, w, l.sc);
+    // A bullet line: the bullet, a tab, and the text, with a hanging indent (wrapped lines start under the text).
+    const bul = BUL_RE.test(l.t || ''); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
+    const ro = (r) => ({ bold: l.b || o.bold, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) });
+    const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r]) => wRun(x, ro(r))).join('');
+    return wPara((bul ? wRun('-', Object.assign(ro(l.r), { u: false })) + '<w:r><w:tab/></w:r>' : '') + runs, { after: 20, center: o.center && !bul, indent: bul });
+  }).join('');
   // Photos at the left of the text: a borderless table of two cells inside the cell (the text at the right).
   function wSplit(w, text, imgs, o) {
     const inner = Math.max(1200, w - 160); const iw = Math.round(inner * 0.42), tw = inner - iw;
@@ -9235,7 +9442,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           body += wTbl(widths, rows);
         } else if (bl.kind === 'note') body += wPara(wRun(bl.text, { bold: true }), { before: 200, center: true });
         else if (bl.list) bl.list.forEach((x, i) => { body += wPara(wRun((i + 1) + '.\t' + x), { indent: true, after: 60 }); });
-        else bl.paras.forEach((x) => { body += wPara(wRun(x)); });
+        else bl.paras.forEach((x) => { body += BUL_RE.test(x) ? wPara(wRun('-') + '<w:r><w:tab/></w:r>' + wRun(x.replace(BUL_RE, '')), { indent: true, after: 60 }) : wPara(wRun(x)); });
       });
       const i1 = docXml.indexOf('<w:body>') + '<w:body>'.length;
       const i2 = docXml.lastIndexOf('<w:sectPr');
@@ -9279,6 +9486,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const q = [cc && 'cc=' + encodeURIComponent(cc), 'subject=' + encodeURIComponent(subject), 'body=' + encodeURIComponent(body)].filter(Boolean).join('&');
       url = 'mailto:' + to + '?' + q;
       location.href = url;
+      return;
+    }
+    // With Google connected: the site's own mail window, with the Word file attached.
+    if (GOOGLE && G.silent()) {
+      (async () => {
+        let files = [];
+        try { await G.token(); const blob = await buildProtocolDocx(pr); files = [{ name: protoFileName(pr, 'docx'), blob, size: blob.size }]; } catch (e) { /* the mail opens without the file */ }
+        mbCompose({ to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, text: protocolText(pr), fwdFiles: files });
+      })();
       return;
     }
     const params = new URLSearchParams({ view: 'cm', fs: '1', su: subject, body });
@@ -9813,56 +10029,56 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const f0 = fieldsFor(th);
     openModal('שליחה במייל', `
       <div class="field full hint" style="background:var(--primary-soft);padding:8px 10px;border-radius:8px"><div data-thbox>${fixed ? fixedHtml() : pickerHtml()}</div>
-        ${G.status().gmailCompose === false ? '<div>כדי להכין את התשובה בתוך Gmail צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a></div>' : ''}</div>
+</div>
       <div class="field full"><label>אל</label><input class="input" name="to" dir="ltr" value="${esc(f0.to)}" required></div>
       <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(f0.cc)}"></div>
       <div class="field full"><label>נושא</label><input class="input" name="subject" value="${esc(f0.subject)}"></div>
       <div class="field full"><label data-bodylbl></label><textarea class="input" name="body" rows="9">${esc(f0.body)}</textarea></div>
       <div class="field full hint">📎 יצורף: ${esc(protoFileName(pr, 'pdf'))}</div>
-      <div class="field full"><button type="button" class="btn" data-direct>📤 שליחה ישירה מכאן, בלי לעבור ל-Gmail</button></div>`,
+      <div class="field full"><button type="button" class="btn" data-direct>📤 שליחה ישירה מכאן, בלי לפתוח את חלון המייל</button></div>`,
     async (data) => {
       const toList = cleanEmails(data.to);
       if (!toList) { toast('הוסיפו לפחות כתובת מייל אחת'); return; }
-      // Default: the reply waits in the thread in Gmail (opened in a new tab, from the click), to send from there.
-      const inGmail = !direct;
-      const w = inGmail ? window.open('', '_blank') : null;
+      // Default: the mail opens in the site's own mail window (as in the mail page), with the PDF attached, to
+      // check and send from there. "Direct" sends it from here at once.
+      const inSite = !direct;
+      // The project's fixed thread: set the first time (or when the user changed it), kept after that.
+      const keepThread = (r) => {
+        const tid = (r && (r.threadId || (r.message && r.message.threadId))) || (th && th.id);
+        const first = !!(pj && tid && !fixed);
+        if (pj && tid) {
+          const pcur = byId(db.projects, pj.id) || pj;
+          const mt = Object.assign({}, pcur.mailThreads);
+          if (first) { mt[protoKind(pr)] = tid; if (!mt.any || mt.any === known) mt.any = tid; }
+          else if (!mt[protoKind(pr)]) mt[protoKind(pr)] = tid;
+          pcur.mailThreads = mt;
+        }
+        return first;
+      };
       try {
-        toast(inGmail ? (th ? 'מכין את התשובה בשרשור ב-Gmail...' : 'מכין את המייל ב-Gmail...') : 'שולח...');
+        toast(inSite ? 'מכין את המייל עם ה-PDF...' : 'שולח...');
         const att = await protoMailAttachment(pr);
         const mail = { to: toList, cc: cleanEmails(data.cc), subject: data.subject, text: data.body, attachment: att,
           threadId: th && th.id, inReplyTo: th && th.messageId, references: th && th.references };
-        let r; let fellBack = false;
-        if (inGmail) {
-          try { r = await G.gmail.draft(mail); }
-          catch (e) {
-            // No permission yet to prepare a draft: the mail (already checked in this window) is sent from here.
-            if (e && (e.status === 403 || e.status === 401)) { r = await G.gmail.send(mail); fellBack = true; } else throw e;
-          }
-        } else r = await G.gmail.send(mail);
-        const tid = (r && (r.threadId || (r.message && r.message.threadId))) || (th && th.id);
-        if (inGmail) {
-          const url = tid ? G.gmail.link({ threadId: tid }) : 'https://mail.google.com/mail/u/#drafts';
-          if (w) w.location.href = url; else location.href = url;
-        }
-        // The project's fixed thread: set the first time (or when the user changed it), kept after that.
-        const first = !!(pj && tid && !fixed);
-        if (pj && tid) {
-          const mt = Object.assign({}, pj.mailThreads);
-          if (first) { mt[protoKind(pr)] = tid; if (!mt.any || mt.any === known) mt.any = tid; }
-          else if (!mt[protoKind(pr)]) mt[protoKind(pr)] = tid;
-          pj.mailThreads = mt;
-        }
-        // The PDF that went out joins the project's list of reports sent (ניהול ובקרה / דוחות PDF).
+        // The PDF that goes out joins the project's list of reports sent (ניהול ובקרה / דוחות PDF).
         if (pj && pj.driveFolder && att && att.blob) G.drive.pdfUpload(pj.driveFolder, att.name, att.blob).then((f) => recordProjPdf(pj, f, pr.gdocId || '')).catch(() => {});
         const cur = byId(db.protocols, pr.id) || pr;
         cur.emailTo = toList.split(',').join(', ');
+        if (inSite) {
+          protoMarkSent(cur); save(); render();
+          mbCompose({ to: toList.split(',').join(', '), cc: mail.cc.split(',').filter(Boolean).join(', '), subject: data.subject, text: data.body,
+            fwdFiles: [{ name: att.name, blob: att.blob, size: att.blob.size }],
+            threadId: mail.threadId, inReplyTo: mail.inReplyTo, references: mail.references,
+            onSent: (r) => { if (keepThread(r)) { save(); toast('המייל נשלח. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט'); } else save(); } });
+          return;
+        }
+        const r = await G.gmail.send(mail);
+        const first = keepThread(r);
         protoMarkSent(cur); save(); render();
-        const kept = first ? '. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט' : '';
-        toast((fellBack ? 'המייל נשלח בשרשור של הפרויקט (אין עדיין הרשאה להכין טיוטה ב-Gmail)' : inGmail ? (th ? 'התשובה מוכנה בשרשור ב-Gmail, עם ה-PDF. בדקו ושלחו משם' : 'המייל מוכן ב-Gmail, עם ה-PDF. בדקו ושלחו משם') : th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח') + kept);
+        toast((th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח') + (first ? '. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט' : ''));
       } catch (e) {
-        if (w) w.close();
         const reconnect = e && (e.status === 401 || e.code === 'reconnect');
-        mailProblem((inGmail ? 'הכנת המייל ב-Gmail נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
+        mailProblem((inSite ? 'הכנת המייל נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
       }
     });
     let direct = false;
@@ -9872,7 +10088,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const f = fieldsFor(th);
       ['to', 'cc', 'subject', 'body'].forEach((k) => { $(`[name="${k}"]`, body).value = f[k]; });
       $('[data-bodylbl]', body).textContent = th && th.text ? 'תוכן (הטקסט הקבוע מהמייל הקודם בשרשור, עם התאריך והמספר של המסמך הזה)' : th ? 'תוכן (עדכון בשרשור הקיים)' : 'תוכן (מייל ראשון בשרשור הפרויקט)';
-      submit.textContent = th ? '✉️ פתיחה בשרשור ב-Gmail' : '✉️ פתיחה כמייל חדש ב-Gmail';
+      submit.textContent = th ? '✉️ פתיחת התשובה בשרשור' : '✉️ פתיחה כמייל חדש';
       const info = $('[data-thinfo]', body);
       if (info) info.innerHTML = th ? `נבחר: <b>${esc(th.subject || '')}</b> (${th.count} הודעות). ${thLink(th)}` : 'ייפתח מייל חדש, והוא יהיה שרשור הדוחות של הפרויקט.';
     };
@@ -12379,6 +12595,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           if (tid) delete M.convs[tid];
           Object.keys(M.cache).forEach((k) => delete M.cache[k]);
           mbSnack('ההודעה נשלחה.', tid ? 'הצגת ההודעה' : '', tid ? () => mbGo('sent', '', tid) : null);
+          if (o.onSent) try { o.onSent(r); } catch (e) { /* the mail went anyway */ }
           mbRefreshCounts();
           if (currentView() === 'mail') render();
         } catch (e) { mbSnack('השליחה נכשלה: ' + gErr(e)); mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId })); }
@@ -12588,7 +12805,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <div class="field full"><label>נמענים קבועים (אל)</label><input class="input" id="setTo" dir="ltr" placeholder="name@example.com, name2@example.com" value="${esc(st.emailTo || '')}"></div>
           <div class="field full"><label>רשימת תפוצה (העתק)</label><textarea class="input" id="setCc" dir="ltr" placeholder="כתובת בכל שורה או מופרדות בפסיק">${esc(st.emailCc || '')}</textarea></div>
           <div class="field full"><label>לפתוח את המייל ב</label><select class="input" id="setApp">
-            <option value="gmail" ${!st.mailApp || st.mailApp === 'gmail' ? 'selected' : ''}>Gmail (פתיחת טיוטה)</option>
+            <option value="gmail" ${!st.mailApp || st.mailApp === 'gmail' ? 'selected' : ''}>חלון המייל באתר (דרך ה-Gmail שלך)</option>
             <option value="mailto" ${st.mailApp === 'mailto' ? 'selected' : ''}>אפליקציית המייל של המכשיר (Outlook, Mail)</option>
             ${GOOGLE ? `<option value="gmailApi" ${st.mailApp === 'gmailApi' ? 'selected' : ''}>Gmail: שליחה ישירה עם Word מצורף</option>` : ''}</select></div>
         </div>
