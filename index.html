@@ -7472,6 +7472,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const o = opts || {};
     const p = dpProject(it);
     // o.date: the date it is listed by (a living document with no date in its name: its last update).
+    // The Google Docs file being edited (pinned): dated by the latest summary written into it on the site, with its name.
+    const inDoc = o.pinned && gdocOf(it) ? db.protocols.filter((x) => x.gdocId === gdocOf(it).id && x.date).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
+    if (inDoc && (!o.date || inDoc.date > o.date)) o.date = inDoc.date;
     const upd = o.date && it.date && o.date > it.date;
     const d = new Date(((upd ? o.date : it.date) || todayStr()) + 'T00:00:00');
     const main = it.files[0];
@@ -7491,7 +7494,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <a class="proto-head" ${headAttrs}>
         <div class="proto-date">${protoDateStr(d)}</div>
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
-          <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
+          <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
