@@ -1778,7 +1778,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="modal-foot">
         <button type="submit" class="btn primary">שמירה</button>
         <button type="button" class="btn" data-close>ביטול</button>
-        <span id="modalGdoc" style="display:none;align-items:center;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-gdocfoot>📝 עדכון קובץ ה-Google Docs</button><span class="hint" data-gdocst></span></span>
+        <span id="modalGdoc" style="display:none;align-items:center;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-gdocfoot>📝 עדכון קובץ ה-Google Docs</button><button type="button" class="btn" data-mailfoot title="שמירה ושליחה במייל, כתשובה בשרשור המיילים הקבוע של הפרויקט, עם ה-PDF">✉️ שליחה במייל</button><span class="hint" data-gdocst></span></span>
         <span class="spacer"></span>
         <button type="button" class="btn danger" id="modalDelete">מחיקה</button>
       </div>
@@ -8621,6 +8621,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     $('[data-gdocfoot]', gFoot).textContent = '✓ סיום עריכה';
     $('[data-gdocfoot]', gFoot).title = 'שמירה, עדכון קובץ ה-Docs ושמירת PDF בתיקייה. סיום נוסף מחליף את ה-PDF';
+    // Always at the bottom too: save and send by mail (a reply in the project's fixed mail thread, with the PDF).
+    $('[data-mailfoot]', gFoot).onclick = () => {
+      persist(modalData(), false); dirty = false;
+      const r = rec && (db.protocols.includes(rec) ? rec : byId(db.protocols, rec.id));
+      closeModal(true); render();
+      if (r) emailProtocol(r);
+    };
     $('[data-gdocfoot]', gFoot).onclick = () => {
       persist(modalData(), false); dirty = false;
       protoFinish(rec);
