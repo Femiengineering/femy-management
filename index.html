@@ -7454,6 +7454,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (p) copyProjectPath(p, sub); else copyPath(sub);
   }, true);
   const DP_EXT = { pdf: 'PDF', gdoc: 'Google Docs', docx: 'Word', doc: 'Word' };
+  function dpSiteOwner(it) {
+    const ids = new Set((it.files || []).map((f) => f.id));
+    const own = db.protocols.find((x) => (x.pdfId && ids.has(x.pdfId)) || (x.gdocId && !x.gdocShared && ids.has(x.gdocId)));
+    if (own) return own;
+    // Only PDFs in Drive (no Google Doc of its own): the site's report / summary of the same project, kind and day.
+    const p = dpProject(it);
+    if (!p || !it.date || (it.files || []).some((f) => f.ext !== 'pdf')) return null;
+    return db.protocols.find((x) => x.projectId === p.id && protoTpl(x) && protoKind(x) === it.kind && x.date === it.date) || null;
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[data-protoedit]'); if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    const pr = byId(db.protocols, a.dataset.protoedit); if (pr) openProtocolForm(pr);
+  }, true);
   function driveProtoHtml(it, opts) {
     const o = opts || {};
     const p = dpProject(it);
@@ -7463,10 +7477,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const main = it.files[0];
     const sub = [o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
     const pinMain = o.pinned ? (it.files.find((f) => f.ext === 'gdoc') || main) : main;
-    if (!o.edit) { const g = gdocOf(it); const sk = g && slotOfDoc(g.id); if (sk) { o.edit = `href="${slotHref(sk)}"`; o.pinned = o.pinned || false; } }
+    // A document written on the site (its PDF / its own Google Doc, or the PDF of the same day in the project):
+    // the click opens it again in the site's edit panel.
+    const owner = dpSiteOwner(it);
+    if (owner) o.edit = `href="#" data-protoedit="${esc(owner.id)}"`;
+    if (!o.edit) { const g = gdocOf(it); const sk = g && slotOfDoc(g.id); if (sk) o.edit = `href="${slotHref(sk)}"`; }
     const pv = (f) => (f.ext === 'pdf' ? pdfPvAttrs(f.id, f.name) : '');
     // The one being edited: back to the site's edit panel (o.edit: the link's attributes), else the file itself.
-    const editHere = o.edit && (o.pinned || (gdocOf(it) && slotOfDoc(gdocOf(it).id)));
+    const editHere = o.edit && (o.pinned || owner || (gdocOf(it) && slotOfDoc(gdocOf(it).id)));
     const headAttrs = editHere ? `${o.edit} title="פתיחה שוב לעריכה באתר"`
       : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
     return `<div class="card dproto ${o.pinned ? 'dp-pinned' : 'st-done'}">
