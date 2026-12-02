@@ -805,6 +805,7 @@ label.ptk-photo { margin: 0; }
 /* Nothing in the form may grow under the preview (it would cover buttons such as "שמירה ושליחה במייל"). */
 .pv-form > * { min-width: 0; }
 .pv-form .input, .pv-form select, .pv-form textarea { max-width: 100%; }
+.pv-form textarea { overflow-y: hidden; }
 .pv-pane { grid-area: pv; position: sticky; top: -28px; z-index: 3; background: var(--surface); padding: 6px 0; min-width: 0; }
 .pv-pane iframe { width: 100%; height: calc(100vh - 70px); border: 1px solid var(--border); border-radius: 8px; background: #9aa1a8; display: block; }
 .pv-pane [data-preview] { display: none; }
@@ -7051,9 +7052,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const subject = (pr.subject || '').trim() || protoAutoSubject(pr);
     const date = fmtDate(pr.date).replace(/\/\d{2}(\d{2})$/, '/$1'); // 15/11/26, as on the documents sent so far
     let meta;
-    if (pr.template === 'tour') meta = [['שם הפרויקט', [proj && proj.name, pr.title].filter(Boolean).join(' - ')], ['תאריך', date], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
-    else if (pr.template === 'supervision') meta = [['תאריך', date], ['הנדון', subject], ['סטטוס פרויקט', pr.status], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
-    else meta = [['תאריך', date], ['הנדון', subject], ['מיקום', pr.location], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
+    if (pr.template === 'tour') meta = [['שם הפרויקט', [proj && proj.name, pr.title].filter(Boolean).join(' - ')], ['תאריך', date], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
+    else if (pr.template === 'supervision') meta = [['תאריך', date], ['הנדון', subject], ['סטטוס פרויקט', pr.status], ['משתתפים', pr.participants], ['העתקי הדוח', pr.copies]];
+    else meta = [['תאריך', date], ['הנדון', subject], ['משתתפים', pr.participants], ['העתקים', pr.copies]];
     // The header table, as on the documents sent so far: the date row grey, the subject row light blue.
     blocks.push({ kind: 'kv', head: true, rows: meta.filter((m) => m[1]).map((m) => [m[0],
       cellOf(m[1], m[0] === 'הנדון' || m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
@@ -8139,7 +8140,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else p.items = protoAskSetup(p.template, prev, p.items || [], askDone0);
     }
     let rec = proto; // the saved record: a new one is created by the first save while typing
-    if (!proto && prev) ['participants', 'location', 'status'].forEach((k) => { if (!p[k] && prev[k]) p[k] = prev[k]; });
+    if (!proto && prev) ['participants', 'status'].forEach((k) => { if (!p[k] && prev[k]) p[k] = prev[k]; });
     if (!proto && prev && prev.copies && !p.copies) p.copies = prev.copies;
     let autoNo = '';
     let autoMail = '';
@@ -8163,7 +8164,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
         <span class="hint">ריק = נבנה אוטומטית משם הפרויקט, השם והמספר. אפשר לכתוב כאן כל נושא, ולשנות אותו בכל עת.</span></div>
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
-      <div class="field"><label>מיקום</label><input class="input" name="location" value="${esc(p.location)}" placeholder="משרד / זום / שטח הפרויקט"></div>
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
       <div class="field full"><label>העתקים</label><input class="input" name="copies" value="${esc(p.copies)}"></div>
       <div class="field full" ${vis('supervision')}><label>סטטוס כללי</label><textarea class="input" name="generalStatus" style="min-height:120px" placeholder="הסטטוס הכללי כולו, כמו שהוא ייכתב בדוח: עבודות שבוצעו, הספקים לשבוע הקרוב, עבודות שלא בוצעו...">${esc(protoGenStatus(p))}</textarea><div data-fask="generalStatus"></div>
@@ -8195,6 +8195,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     () => {});
     $('#modalForm').classList.add('wide', 'with-pv');
     const body = $('#modalBody');
+    // Every text box grows to show all of its text, with no scrolling inside it.
+    const fitTa = (ta) => { if (!ta.offsetParent) return; ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+    const fitAll = () => $$('.pv-form textarea', body).forEach(fitTa);
+    body.addEventListener('input', (e) => { if (e.target.matches('textarea')) fitTa(e.target); });
+    new MutationObserver((ms) => { if (ms.some((m) => m.target.tagName !== 'TEXTAREA')) requestAnimationFrame(fitAll); })
+      .observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    body.addEventListener('focusin', (e) => { if (e.target.matches('textarea')) fitTa(e.target); });
+    window.addEventListener('resize', () => { if (body.isConnected) fitAll(); });
+    requestAnimationFrame(fitAll);
     const tplSel = $('[name="template"]', body);
     const projSel = $('[name="projectId"]', body);
     let curTpl = p.template;
