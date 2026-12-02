@@ -8977,6 +8977,74 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!w) { toast('הדפדפן חסם את החלון. אפשרו חלונות קופצים ונסו שוב'); return; }
     ensurePhotos(pr).then(() => { w.document.write(protoPrintHtml(pr)); w.document.close(); });
   }
+  // On screen the document is shown page by page, as it will print: A4 sheets on the letterhead, with the same
+  // margins as the print (61 mm at the top, 27 mm at the bottom), each one with a shadow and a gap between them.
+  // Runs inside the print view / preview window (it is injected there as source, so it uses nothing from outside).
+  // The blocks are laid on the pages in order; a table or a list that does not fit continues on the next page,
+  // a row (with the rows its merged cells cover) is never cut, and a heading does not stay alone at a page's foot.
+  // The print itself still uses the original sheet (the browser splits it into the same pages).
+  function protoPager(preview) {
+    var src = document.querySelector('.sheet'); var fd = src && src.querySelector('.fdoc'); if (!fd) return;
+    var old = document.querySelector('.pages'); if (old) old.parentNode.removeChild(old);
+    var wrap = document.createElement('div'); wrap.className = 'pages'; src.parentNode.insertBefore(wrap, src);
+    var bgImg = src.querySelector('.bg img'); var bg = bgImg ? bgImg.src : '';
+    var pages = [], page = null, area = null, box = null;
+    var fits = function () { var l = box.lastElementChild; return !l || l.getBoundingClientRect().bottom <= area.getBoundingClientRect().bottom + 1; };
+    var close = function () { if (page && !fits()) page.classList.add('grow'); };
+    var newPage = function () {
+      close();
+      page = document.createElement('div'); page.className = 'pg';
+      if (bg) { var im = document.createElement('img'); im.className = 'pg-bg'; im.src = bg; im.alt = ''; page.appendChild(im); }
+      area = document.createElement('div'); area.className = 'pg-area'; page.appendChild(area);
+      box = fd.cloneNode(false); area.appendChild(box); wrap.appendChild(page); pages.push(page);
+    };
+    // A heading left last on the page goes with what follows it.
+    var takeTitle = function () { var l = box.lastElementChild; if (l && box.children.length > 1 && l.classList.contains('pd-title')) { box.removeChild(l); return l; } return null; };
+    var toNext = function (el) { box.removeChild(el); var t = takeTitle(); newPage(); if (t) box.appendChild(t); box.appendChild(el); };
+    // Rows in groups: a row together with the rows its merged (rowspan) cells cover.
+    var rowGroups = function (tb) {
+      var rows = []; [].forEach.call(tb.tBodies, function (b) { [].push.apply(rows, b.rows); });
+      if (!tb.tBodies.length) rows = [].slice.call(tb.rows);
+      var out = [], i = 0;
+      while (i < rows.length) {
+        var end = i + 1, j = i;
+        while (j < end && j < rows.length) { [].forEach.call(rows[j].cells, function (c) { end = Math.max(end, j + (c.rowSpan || 1)); }); j++; }
+        end = Math.min(end, rows.length); out.push(rows.slice(i, end)); i = end;
+      }
+      return out;
+    };
+    var placeParts = function (el, shell, groups, add) {
+      if (!groups.length) { var c0 = el.cloneNode(true); box.appendChild(c0); if (!fits() && box.children.length > 1) toNext(c0); return; }
+      var cur = shell(true); box.appendChild(cur); var n = 0;
+      groups.forEach(function (g) {
+        var nodes = g.map(function (r) { return r.cloneNode(true); });
+        nodes.forEach(function (x) { add(cur, x); });
+        if (fits()) { n++; return; }
+        if (!n) { if (box.children.length > 1) toNext(cur); n++; return; }
+        nodes.forEach(function (x) { x.parentNode.removeChild(x); });
+        newPage(); cur = shell(false, n); box.appendChild(cur); nodes.forEach(function (x) { add(cur, x); }); n++;
+      });
+    };
+    [].slice.call(fd.children).forEach(function (el) {
+      if (!box) newPage();
+      if (el.tagName === 'TABLE') {
+        var th = el.tHead, cg = el.querySelector('colgroup');
+        placeParts(el, function (first) {
+          var t = el.cloneNode(false); if (cg) t.appendChild(cg.cloneNode(true)); if (first && th) t.appendChild(th.cloneNode(true));
+          t.appendChild(document.createElement('tbody')); return t;
+        }, rowGroups(el), function (t, r) { t.tBodies[0].appendChild(r); });
+      } else if (el.tagName === 'OL') {
+        var start = el.start || 1;
+        placeParts(el, function (first, done) { var o = el.cloneNode(false); if (!first) o.start = start + done; return o; },
+          [].map.call(el.children, function (li) { return [li]; }), function (o, li) { o.appendChild(li); });
+      } else { var c = el.cloneNode(true); box.appendChild(c); if (!fits() && box.children.length > 1) toNext(c); }
+    });
+    close();
+    pages.forEach(function (pg, i) { var no = document.createElement('div'); no.className = 'pg-no'; no.textContent = 'עמוד ' + (i + 1) + ' מתוך ' + pages.length; pg.parentNode.insertBefore(no, pg.nextSibling); });
+    document.body.classList.add('paged');
+    var fit = function () { wrap.style.zoom = 1; wrap.style.zoom = Math.min(1, (innerWidth - 24) / wrap.offsetWidth); };
+    if (preview || innerWidth < 820) { fit(); addEventListener('resize', fit); }
+  }
   // The protocol on the company letterhead, as printed. preview: no print bar, scaled to fit the frame.
   function protoPrintHtml(pr, preview) {
     const doc = protoDoc(pr);
@@ -8999,14 +9067,22 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         .bar button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 0; background: #52bd76; color: #fff; font-weight: bold; cursor: pointer; }
         @media screen { body { background: #888; padding-top: 52px; } table.page { margin: 16px auto; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.3); position: relative; } .bg { position: absolute; } .sheet { position: relative; width: 210mm; margin: 0 auto; } }
         @media print { .bar { display: none; } }
-        ${preview ? 'body { padding-top: 0 !important; background: #9aa1a8 !important; } .sheet { margin: 10px auto; background: #fff; isolation: isolate; box-shadow: 0 2px 10px rgba(0,0,0,.3); } .bg { z-index: 0 !important; height: 100%; min-height: 297mm; } .bg img { object-fit: fill; height: 297mm !important; } table.page { margin: 0 !important; background: transparent !important; box-shadow: none !important; position: relative; z-index: 1; }' : '@media screen and (max-width: 800px) { .sheet { zoom: .45; } }'}
+        @media screen { .pages { width: 210mm; margin: 0 auto; padding: 12px 0 4px; } body.paged .sheet { display: none; }
+          .pg { position: relative; width: 210mm; height: 297mm; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); overflow: hidden; }
+          .pg-bg { position: absolute; top: 0; left: 0; width: 210mm; height: 297mm; display: block; }
+          .pg-area { position: absolute; top: 61mm; left: 11mm; right: 11mm; height: 209mm; }
+          .pg.grow { height: auto; min-height: 297mm; padding: 61mm 11mm 27mm; }
+          .pg.grow .pg-area { position: relative; top: 0; left: 0; right: 0; height: auto; }
+          .pg-no { text-align: center; font: 12px Arial, sans-serif; color: #f2f2f2; margin: 5px 0 14px; } }
+        @media print { .pages { display: none !important; } }
+        ${preview ? 'body { padding-top: 0 !important; background: #9aa1a8 !important; } .sheet { margin: 10px auto; background: #fff; isolation: isolate; box-shadow: 0 2px 10px rgba(0,0,0,.3); } .bg { z-index: 0 !important; height: 100%; min-height: 297mm; } .bg img { object-fit: fill; height: 297mm !important; } table.page { margin: 0 !important; background: transparent !important; box-shadow: none !important; position: relative; z-index: 1; }' : ''}
       </style></head><body>
       ${preview ? '' : '<div class="bar"><button onclick="window.print()">שמירה כ-PDF / הדפסה</button><span>בחלון ההדפסה בחרו "שמירה כ-PDF"</span></div>'}
       <div class="sheet"><div class="bg"><img src="${bg}" alt=""></div>
       <table class="page"><thead><tr><td class="pad"></td></tr></thead><tfoot><tr><td class="pad"></td></tr></tfoot>
       <tbody><tr><td class="content">${body}</td></tr></tbody></table></div>
-      ${preview ? '<script>function fit(){var s=document.querySelector(".sheet");s.style.zoom=Math.min(1,(innerWidth-24)/s.offsetWidth)}fit();addEventListener("resize",fit)<\/script>'
-        : '<script>var i=document.querySelector(\'.bg img\');function go(){setTimeout(function(){window.print()},300)}if(i.complete)go();else{i.onload=go;i.onerror=go}<\/script>'}
+      <script>(function(){var go=function(){(${protoPager.toString()})(${preview ? 'true' : 'false'})};if(document.readyState==='complete')go();else addEventListener('load',go)})()<\/script>
+      ${preview ? '' : '<script>var i=document.querySelector(\'.bg img\');function go(){setTimeout(function(){window.print()},300)}if(i.complete)go();else{i.onload=go;i.onerror=go}<\/script>'}
       </body></html>`;
     return html;
   }
