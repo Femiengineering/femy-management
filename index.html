@@ -4178,7 +4178,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="acts">
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repsync ${st.busy ? 'disabled' : ''} title="כתיבת השינויים לקובץ ה-Docs (וטעינת מה שהשתנה בו)">💾 שמירה</button>
           ${r.blocks ? `<button type="button" class="btn sm primary" data-repfinish title="${r.pdfId && r.pdfFor === id ? 'שמירה, ו-PDF בתיקייה במקום הקודם' : 'שמירה, ו-PDF בתיקייה'}">✓ סיום עריכה</button>` : ''}` : ''}
-          ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
+          ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
           <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
           ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
@@ -5160,7 +5160,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             const docId = projGdoc(p, projDocKind(p));
             const live = docId ? dpDocs.find((it) => (gdocOf(it) || {}).id === docId) : null;
             const list = (live ? [{ drive: live }] : []).concat(st.protos.map((pr) => ({ site: pr, date: pr.date || '' })));
-            return pinnedDocList(list, docId, (e) => (e.drive && (gdocOf(e.drive) || {}).id) || '', (e, pin) => (e.site ? protoCardHtml(e.site, { hideProject: true }) : driveProtoHtml(e.drive, { hideProject: true, pinned: pin })), (e) => e.date);
+            const edit = `href="#" data-pcreopen="${esc(p.id)}"`;
+            return pinnedDocList(list, docId, (e) => (e.drive && (gdocOf(e.drive) || {}).id) || '', (e, pin) => (e.site ? protoCardHtml(e.site, { hideProject: true }) : driveProtoHtml(e.drive, { hideProject: true, pinned: pin, edit })), (e) => e.date, edit);
           })() || '<div class="hint">עדיין אין דוחות או סיכומים שנכתבו באתר לפרויקט הזה</div>'}</div>
         </div>
         ${dpDocs.length ? `<div class="card card-pad" style="margin-bottom:18px">
@@ -5216,6 +5217,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $('[data-addproto]', el).addEventListener('click', () => openProtocolForm(null, { projectId: p.id }));
       $('[data-addphoto]', el).addEventListener('click', (e) => protoPhotoMenu(e.currentTarget, p));
       bindProtoCards($('#projProtos', el));
+      $$('#projProtos [data-pcreopen]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); projEditDoc(p, true); }));
       const dpa = $('[data-dpall]', el);
       if (dpa) dpa.addEventListener('click', () => { ui.protoOpenGroup = p.id; ui.protoQ = ''; });
       const op = ui.openProto && $(`#projProtos .proto[data-id="${ui.openProto}"]`, el);
@@ -5572,7 +5574,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // and on windows and messages opened from the panel: a new mail, a dialog, a toast).
     document.addEventListener('pointerdown', (e) => {
       if (!el.classList.contains('show') || el.contains(e.target)) return;
-      if (e.target.closest && e.target.closest('[data-file],[data-fpv],[data-fi],.mr-file,.mb-file,.mb-cw,.mb-dlg,.mb-menu,.modal,.modal-bg,.toast')) return;
+      if (e.target.closest && e.target.closest('[data-file],[data-fpv],[data-pdfpv],[data-fi],.mr-file,.mb-file,.mb-cw,.mb-dlg,.mb-menu,.modal,.modal-bg,.toast')) return;
       closeFilePreview();
     }, true);
     return el;
@@ -5590,6 +5592,17 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // (a promise or an array, or null when unknown); row: the list row to highlight.
   // A phone or tablet: no programs to open files in and no inline PDF viewer, but a share sheet with WhatsApp.
   const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+  // A PDF saved at the end of editing (a summary / report): shown in the site's preview panel, not in a new tab.
+  // The link stays a normal link (Ctrl+click still opens it in Drive).
+  const pdfIdOf = (id, link) => id || (String(link || '').match(/\/d\/([\w-]+)/) || [])[1] || '';
+  const pdfPvAttrs = (id, name, link) => { const x = pdfIdOf(id, link); return x ? ` data-pdfpv="${esc(x)}" data-pdfname="${esc(name || 'PDF')}"` : ''; };
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[data-pdfpv]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    const name = /\.pdf$/i.test(a.dataset.pdfname || '') ? a.dataset.pdfname : (a.dataset.pdfname || 'PDF') + '.pdf';
+    openFilePreview({ id: a.dataset.pdfpv, name, mimeType: 'application/pdf' });
+  }, true);
   function openFilePreview(f, parts, row) {
     const el = filePreviewEl();
     el.classList.remove('fpv-half');
@@ -7233,7 +7246,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}</div></div>
-        <span class="chev">◀</span>
+        <span class="chev" title="הצגת הסיכום כאן">◀</span>
       </div>
       <div class="proto-body">
         <div class="proto-doc">${protoDocHtml(protoDoc(pr))}</div>
@@ -7243,7 +7256,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           ${t && GOOGLE ? `<button class="btn sm" data-finish title="${protoSent(pr) ? 'שומר שוב את ה-PDF בתיקייה, במקום הקודם' : 'מעדכן את קובץ ה-Docs ושומר PDF בתיקייה'}">✓ סיום עריכה</button>`
             : pr.draft && !protoSent(pr) ? '<button class="btn sm" data-finish>✓ סיום עריכה</button>' : ''}
           <button class="btn sm" data-mail>✉️ שליחה</button>
-          ${pr.pdfLink ? `<a class="btn sm" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
+          ${pr.pdfLink ? `<a class="btn sm" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(pr.pdfId, protoFileName(pr, 'pdf'), pr.pdfLink)} title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
           <button class="btn sm" data-more title="עוד פעולות">⋯</button>
         </div>
       </div></div>`;
@@ -7260,7 +7273,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     fillPhotos(root);
     $$('.proto', root).forEach((c) => {
       const pr = byId(db.protocols, c.dataset.id);
-      $('.proto-head', c).addEventListener('click', () => { ui.openProto = ui.openProto === pr.id ? null : pr.id; c.classList.toggle('open'); });
+      // A click on the card opens it again in the edit panel (also after "סיום עריכה"); the arrow shows it in place.
+      $('.proto-head', c).addEventListener('click', (e) => {
+        if (e.target.closest('.chev')) { ui.openProto = ui.openProto === pr.id ? null : pr.id; c.classList.toggle('open'); return; }
+        openProtocolForm(pr);
+      });
       $('[data-edit]', c).addEventListener('click', () => openProtocolForm(pr));
       const aph = $('[data-addph]', c);
       if (aph) aph.addEventListener('click', () => pickPhotos((files) => addPhotosToProto(pr, files)));
@@ -7420,28 +7437,33 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const main = it.files[0];
     const sub = [o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
     const pinMain = o.pinned ? (it.files.find((f) => f.ext === 'gdoc') || main) : main;
+    const pv = (f) => (f.ext === 'pdf' ? pdfPvAttrs(f.id, f.name) : '');
+    // The one being edited: back to the site's edit panel (o.edit: the link's attributes), else the file itself.
+    const headAttrs = o.pinned && o.edit ? `${o.edit} title="פתיחה שוב לעריכה באתר"`
+      : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
     return `<div class="card dproto ${o.pinned ? 'dp-pinned' : 'st-done'}">
-      <a class="proto-head" href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener" title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : 'פתיחת המסמך ב-Google Drive'}">
+      <a class="proto-head" ${headAttrs}>
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
-      <div class="dp-acts">${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener">${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
+      <div class="dp-acts">${o.pinned && o.edit ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
     </div>`;
   }
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
   // A list of summaries / reports: the Google Docs file being edited (the one every new one is written into) always
   // first, pinned, then a separator, then all the others newest first. docId: that file; gid(x): the Google Doc of x.
-  function pinnedDocList(items, docId, gid, cardFn, dateOf) {
+  // edit: the attributes of a link back to the site's edit panel (the placeholder card below uses it too).
+  function pinnedDocList(items, docId, gid, cardFn, dateOf, edit) {
     const pin = docId ? items.find((x) => gid(x) === docId) : null;
     const rest = items.filter((x) => x !== pin).sort((a, b) => (dateOf(b) || '').localeCompare(dateOf(a) || ''));
     if (!docId) return rest.map(cardFn).join('');
     const top = pin ? cardFn(pin, true)
-      : `<div class="card dproto dp-pinned"><a class="proto-head" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener" title="פתיחת קובץ ה-Google Docs לעריכה">
+      : `<div class="card dproto dp-pinned"><a class="proto-head" ${edit || `href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener"`} title="${edit ? 'פתיחה לעריכה באתר' : 'פתיחת קובץ ה-Google Docs לעריכה'}">
           <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>קובץ ה-Google Docs של הסיכומים</div>
           <div class="proto-sub">כל סיכום חדש נכתב בקובץ הזה</div></div></a>
-        <div class="dp-acts"><a class="btn sm primary" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">✏️ עריכה</a></div></div>`;
+        <div class="dp-acts">${edit ? `<a class="btn sm primary" ${edit}>✏️ עריכה</a><a class="btn sm" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">Google Docs</a>` : `<a class="btn sm primary" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">✏️ עריכה</a>`}</div></div>`;
     return top + (rest.length ? `<div class="pin-sep"><span>כל הסיכומים, מהאחרון לראשון (${rest.length})</span></div>` + rest.map((x) => cardFn(x, false)).join('') : '');
   }
 
@@ -7536,6 +7558,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const entryTitle = (e) => (e.site ? ((e.site.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || e.site.title || protoHeading(e.site)) : (e.drive.title || e.drive.label));
   const shortDate = (dt) => (dt ? dt.slice(8, 10) + '.' + dt.slice(5, 7) + '.' + dt.slice(2, 4) : '');
   // The report / summary of a project still being written (of its kind), if any.
+  // The project's edit panel: the report / summary in editing, else a new one. reopen: else its latest one,
+  // opened again for editing after "סיום עריכה" (a click on the document being edited, at the top of the list).
+  function projEditDoc(p, reopen) {
+    if (!p) return;
+    const kind = projDocKind(p);
+    const d = projDraft(p, kind) || (reopen ? db.protocols.filter((x) => x.projectId === p.id && protoKind(x) === kind && protoTpl(x))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.reportNo) || 0) - (Number(a.reportNo) || 0))[0] : null);
+    if (d) openProtocolForm(d); else openProtocolForm(null, { projectId: p.id, template: kindTpl(kind) });
+  }
   const projDraft = (p, kind) => db.protocols.filter((x) => x.projectId === p.id && protoKind(x) === kind && protoTpl(x) && x.draft && !protoSent(x))
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0] || null;
   function projProtoCard(p, entries) {
@@ -7567,7 +7598,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${last ? `<a class="prtile-last" href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
       <div class="pc-acts"><a class="btn sm primary" href="${slotHref(k)}">✏️ עריכה</a>
         <button type="button" class="btn sm" data-slotnew="${esc(k)}" title="${slotIsMeet(k) ? 'סיכום חדש' : 'דוח חדש'}: עותק של האחרון, עם כל העיצוב והתמונות, בתאריך של היום">➕</button>
-        ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener" title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
+        ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
         <button type="button" class="btn sm" data-slotmore="${esc(k)}" title="נתיב, תיקייה וקובץ Docs">⋯</button></div>
     </div>`;
   }
@@ -7614,9 +7645,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div class="group-head"><h2>${slotIcon(openS)} ${esc(slotLabel(openS))} · ${esc(slotClient(openS))}</h2><span class="count">${items.length} מסמכים${r && r.title ? ' · נערך: ' + esc(r.title) : ''}</span>
           <a class="btn sm primary" href="${slotHref(openS)}">✏️ עריכה</a>
           <button class="btn sm" data-slotnew="${esc(openS)}">➕ ${slotIsMeet(openS) ? 'סיכום חדש' : 'דוח חדש'}</button>
-          ${r && r.pdfLink && r.pdfFor === r.docId ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener">📑 PDF</a>` : ''}
+          ${r && r.pdfLink && r.pdfFor === r.docId ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)}>📑 PDF</a>` : ''}
           <button class="btn sm" data-slotmore="${esc(openS)}">⋯</button></div>
-        ${pinnedDocList(items, (r && r.docId) || ((items.length ? dpWhere(items).doc : null) || {}).id || '', (it) => (gdocOf(it) || {}).id, (it, pin) => driveProtoHtml(it, { hideProject: true, pinned: pin }), dpListDate) || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
+        ${pinnedDocList(items, (r && r.docId) || ((items.length ? dpWhere(items).doc : null) || {}).id || '', (it) => (gdocOf(it) || {}).id, (it, pin) => driveProtoHtml(it, { hideProject: true, pinned: pin, edit: `href="${slotHref(openS)}"` }), dpListDate, `href="${slotHref(openS)}"`) || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
     } else if (openP) {
       // One project: all of its documents.
       const items = all.filter((e) => e.p === openP);
@@ -7625,7 +7656,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div class="group-head"><h2><a href="${projectHref(openP)}">${esc(openP.name)}</a></h2><span class="count">${items.length} מסמכים · ${KIND_LABEL[kind]}</span>
           <button class="btn sm primary" data-pcedit="${esc(openP.id)}">${projDraft(openP, kind) ? '✏️ המשך עריכה' : '+ ' + KIND_LABEL[kind] + ' חדש'}</button>
           <button class="btn sm" data-pcmore="${esc(openP.id)}">⋯</button></div>
-        ${pinnedDocList(items, projGdoc(openP, kind), (e) => (e.drive && (gdocOf(e.drive) || {}).id) || '', (e, pin) => cardHtml(e, { hideProject: true, pinned: pin }), (e) => e.date) || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
+        ${pinnedDocList(items, projGdoc(openP, kind), (e) => (e.drive && (gdocOf(e.drive) || {}).id) || '', (e, pin) => cardHtml(e, { hideProject: true, pinned: pin, edit: `href="#" data-pcreopen="${esc(openP.id)}"` }), (e) => e.date, `href="#" data-pcreopen="${esc(openP.id)}"`) || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
     } else if (cname && byDate) {
       // One client by date: all of its documents (general and of its projects), newest first.
       body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
@@ -7689,10 +7720,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       renderProtocols(el); window.scrollTo(0, 0);
     }));
     $$('[data-pcedit]', el).forEach((b) => b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const p = byId(db.projects, b.dataset.pcedit); if (!p) return;
-      const kind = projDocKind(p); const d = projDraft(p, kind);
-      if (d) openProtocolForm(d); else openProtocolForm(null, { projectId: p.id, template: kindTpl(kind) });
+      e.stopPropagation(); e.preventDefault();
+      projEditDoc(byId(db.projects, b.dataset.pcedit));
+    }));
+    $$('[data-pcreopen]', el).forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      projEditDoc(byId(db.projects, b.dataset.pcreopen), true);
     }));
     $$('[data-pcmore]', el).forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation(); e.preventDefault();
@@ -9226,11 +9259,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="${inner}" w:type="dxa"/><w:tblBorders>${nil}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>`
       + `<w:tblGrid><w:gridCol w:w="${tw}"/><w:gridCol w:w="${iw}"/></w:tblGrid><w:tr>${tc(tw, wLines(text, tw, o))}${tc(iw, imgs.map((l) => wImgPara(l.img, iw, l.sc)).join('') || wPara(''))}</w:tr></w:tbl>` + wPara('', { after: 0 });
   }
+  // o.blank: the empty filler cell at the left of the header table. Only its top, bottom and outer (left) side are
+  // hidden: the side it shares with the header's cells keeps the line, otherwise Google Docs drops the header box's
+  // left border (in a right-to-left table "start" / "left" is the right side, "end" / "right" the left side).
   function wCell(w, lines, o) {
     o = o || {};
     const side = (lines || []).filter((l) => l.img && l.side);
     const paras = side.length ? wSplit(w, lines.filter((l) => !(l.img && l.side)), side, o) : wLines(lines, w, o);
-    return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o.vmerge ? `<w:vMerge${o.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${o.blank ? '<w:tcBorders><w:top w:val="nil"/><w:start w:val="nil"/><w:bottom w:val="nil"/><w:end w:val="nil"/><w:left w:val="nil"/><w:right w:val="nil"/></w:tcBorders>' : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}${o.vcenter ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>${paras}</w:tc>`;
+    return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o.vmerge ? `<w:vMerge${o.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${o.blank ? `<w:tcBorders><w:top w:val="nil"/><w:start w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/><w:bottom w:val="nil"/><w:end w:val="nil"/><w:right w:val="nil"/></w:tcBorders>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}${o.vcenter ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>${paras}</w:tc>`;
   }
   const wRow = (cells) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
   // The template's margins hold the letterhead in place, so wide tables reach past them (W_IND) instead.
@@ -10353,7 +10389,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       return head + `<div class="g-ev" data-evid="${esc(e.id)}"><div class="time">${allDay ? 'כל היום' : timeOf(st) + (e.end && e.end.dateTime ? '–' + timeOf(new Date(e.end.dateTime)) : '')}</div>
         <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}${evMe(e) && e.organizer ? ` <span class="hint">· הזמנה מ${esc(e.organizer.displayName || e.organizer.email || '')}</span>` : ''}
         ${place ? `<div class="hint g-place">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}" target="_blank" rel="noopener">${esc(place)}</a> · <a href="https://waze.com/ul?navigate=yes&q=${encodeURIComponent(place)}" target="_blank" rel="noopener">ניווט ב-Waze</a></div>` : ''}
-        ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}${rsvpHtml(e)}</div></div>`;
+        ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}</div></div>`;
     }).join('');
   }
   // The video link of a meeting: Google Meet / a conference the calendar knows, or a Zoom / Meet / Teams link
