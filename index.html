@@ -7718,6 +7718,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (p) copyProjectPath(p, sub); else copyPath(sub);
   }, true);
   const DP_EXT = { pdf: 'PDF', gdoc: 'Google Docs', docx: 'Word', doc: 'Word' };
+  // The Google Docs file a project's summaries are all written into (shown pinned in the project, not as one more
+  // document in the lists by date: the summaries in it are listed themselves).
+  function dpLiving(e) {
+    const g = e && e.drive && gdocOf(e.drive); if (!g) return false;
+    return db.projects.some((p) => p.gdocId === g.id || Object.values(p.gdocs || {}).includes(g.id)) || db.protocols.some((x) => x.gdocShared && x.gdocId === g.id);
+  }
   function dpSiteOwner(it) {
     const ids = new Set((it.files || []).map((f) => f.id));
     const own = db.protocols.find((x) => (x.pdfId && ids.has(x.pdfId)) || (x.gdocId && !x.gdocShared && ids.has(x.gdocId)));
@@ -7865,7 +7871,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const kindTpl = (k) => (k === 'report' ? 'supervision' : 'meeting');
   function protoEntries() {
     const site = db.protocols.map((pr) => ({ site: pr, p: byId(db.projects, pr.projectId), kind: protoKind(pr), date: pr.date || '', text: protoSearchText(pr) }));
-    const drive = dprot.items.map((it) => { const p = dpProject(it); return { drive: it, p, kind: it.kind, date: dpListDate(it), text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
+    // A Drive file of a summary written on the site (its PDF) is not listed again: the site's card is that summary.
+    const drive = dprot.items.filter((it) => !dpSiteOwner(it)).map((it) => { const p = dpProject(it); return { drive: it, p, kind: it.kind, date: dpListDate(it), text: [it.title, it.label, it.folder, it.group, p ? p.name : '', p ? p.client : ''].join(' ').toLowerCase() }; });
     return site.concat(drive).sort((a, b) => b.date.localeCompare(a.date));
   }
   const entryTitle = (e) => (e.site ? ((e.site.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || e.site.title || protoHeading(e.site)) : (e.drive.title || e.drive.label));
@@ -7945,7 +7952,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let body = '';
     if (q) {
       // A search: every matching document, by project.
-      const list = all.filter((e) => e.text.includes(q));
+      const list = all.filter((e) => e.text.includes(q) && !dpLiving(e));
       const map = new Map();
       list.forEach((e) => { const k = e.p ? e.p.id : e.drive && e.drive.group ? 'g:' + e.drive.group : '_none'; if (!map.has(k)) map.set(k, { p: e.p, label: e.p ? e.p.name : e.drive && e.drive.group ? e.drive.group : 'כללי', items: [] }); map.get(k).items.push(e); });
       body = Array.from(map.values()).map((g) => `<div class="group-head"><h2>${g.p ? `<a href="${projectHref(g.p)}">${esc(g.label)}</a>` : esc(g.label)}</h2><span class="count">${g.items.length}</span></div>`
@@ -7975,10 +7982,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
         <div class="pc-client">${cname === '_none' ? '' : `<span class="cl-logo">${clientLogoHtml(cname, clientLogo(cname), '', 'cl-av')}</span>`}<h2>${esc(cname === '_none' ? 'ללא לקוח' : cname)}</h2>
           ${cname === '_none' ? '' : clientFolderLink(cname, 'btn sm', '📁 תיקיית הלקוח')}</div>
-        ${dateList(clientEntries(cname))}`;
+        ${dateList(clientEntries(cname).filter((e) => !dpLiving(e)))}`;
     } else if (byDate) {
       // All the documents of all the clients by date.
-      body = dateList(all, { showClient: true });
+      body = dateList(all.filter((e) => !dpLiving(e)), { showClient: true });
     } else if (cname) {
       // One client: its general documents, then its projects (those with documents first, finished projects last).
       const projects = (cname === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === cname));
