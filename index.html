@@ -9366,6 +9366,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       location.href = url;
       return;
     }
+    // With Google connected: the site's own mail window, with the Word file attached.
+    if (GOOGLE && G.silent()) {
+      (async () => {
+        let files = [];
+        try { await G.token(); const blob = await buildProtocolDocx(pr); files = [{ name: protoFileName(pr, 'docx'), blob, size: blob.size }]; } catch (e) { /* the mail opens without the file */ }
+        mbCompose({ to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, text: protocolText(pr), fwdFiles: files });
+      })();
+      return;
+    }
     const params = new URLSearchParams({ view: 'cm', fs: '1', su: subject, body });
     if (to) params.set('to', to);
     if (cc) params.set('cc', cc);
@@ -9898,61 +9907,54 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const f0 = fieldsFor(th);
     openModal('שליחה במייל', `
       <div class="field full hint" style="background:var(--primary-soft);padding:8px 10px;border-radius:8px"><div data-thbox>${fixed ? fixedHtml() : pickerHtml()}</div>
-        ${G.status().gmailCompose === false ? '<div>כדי להכין את התשובה בתוך Gmail צריך לאשר הרשאה נוספת: <a href="#" data-gdocauth>אישור עכשיו</a></div>' : ''}</div>
+</div>
       <div class="field full"><label>אל</label><input class="input" name="to" dir="ltr" value="${esc(f0.to)}" required></div>
       <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(f0.cc)}"></div>
       <div class="field full"><label>נושא</label><input class="input" name="subject" value="${esc(f0.subject)}"></div>
       <div class="field full"><label data-bodylbl></label><textarea class="input" name="body" rows="9">${esc(f0.body)}</textarea></div>
       <div class="field full hint">📎 יצורף: ${esc(protoFileName(pr, 'pdf'))}</div>
-      <div class="field full"><button type="button" class="btn" data-direct>📤 שליחה ישירה מכאן, בלי לעבור ל-Gmail</button></div>`,
+      <div class="field full"><button type="button" class="btn" data-direct>📤 שליחה ישירה מכאן, בלי לפתוח את חלון המייל</button></div>`,
     async (data) => {
       const toList = cleanEmails(data.to);
       if (!toList) { toast('הוסיפו לפחות כתובת מייל אחת'); return; }
-      // Default: the reply waits in the thread in Gmail (opened in a new tab, from the click), to send from there.
-      const inGmail = !direct;
-      const w = inGmail ? window.open('', '_blank') : null;
-      // The new tab is shown at once, while the PDF and the draft are prepared (it can take a few seconds):
-      // a page that says so, not an empty white tab that looks as if nothing happened.
-      if (w) { try { w.document.write('<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>מכין את המייל...</title></head><body style="font:18px Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;color:#444">✉️ מכין את המייל ב-Gmail עם ה-PDF, עוד רגע הוא ייפתח כאן...</body></html>'); w.document.close(); w.opener = null; } catch (e) { /* the tab still gets the mail */ } }
+      // Default: the mail opens in the site's own mail window (as in the mail page), with the PDF attached, to
+      // check and send from there. "Direct" sends it from here at once.
+      const inSite = !direct;
+      // The project's fixed thread: set the first time (or when the user changed it), kept after that.
+      const keepThread = (r) => {
+        const tid = (r && (r.threadId || (r.message && r.message.threadId))) || (th && th.id);
+        const first = !!(pj && tid && !fixed);
+        if (pj && tid) {
+          const pcur = byId(db.projects, pj.id) || pj;
+          const mt = Object.assign({}, pcur.mailThreads);
+          if (first) { mt[protoKind(pr)] = tid; if (!mt.any || mt.any === known) mt.any = tid; }
+          else if (!mt[protoKind(pr)]) mt[protoKind(pr)] = tid;
+          pcur.mailThreads = mt;
+        }
+        return first;
+      };
       try {
-        toast(inGmail ? (th ? 'מכין את התשובה בשרשור ב-Gmail...' : 'מכין את המייל ב-Gmail...') : 'שולח...');
+        toast(inSite ? 'מכין את המייל עם ה-PDF...' : 'שולח...');
         const att = await protoMailAttachment(pr);
         const mail = { to: toList, cc: cleanEmails(data.cc), subject: data.subject, text: data.body, attachment: att,
           threadId: th && th.id, inReplyTo: th && th.messageId, references: th && th.references };
-        let r; let fellBack = false;
-        if (inGmail) {
-          try { r = await G.gmail.draft(mail); }
-          catch (e) {
-            // No permission yet to prepare a draft: the mail (already checked in this window) is sent from here.
-            if (e && (e.status === 403 || e.status === 401)) { r = await G.gmail.send(mail); fellBack = true; } else throw e;
-          }
-        } else r = await G.gmail.send(mail);
-        const tid = (r && (r.threadId || (r.message && r.message.threadId))) || (th && th.id);
-        if (inGmail) {
-          // A reply opens its thread (the draft waits at its bottom). A new mail is only a draft, which Gmail does not
-          // show under "all mail": it opens from the drafts, in the compose window.
-          const mid = r && r.message && r.message.id;
-          const url = !fellBack && !th && mid ? G.gmail.link({ threadId: tid }).replace(/#all\/.*$/, '#drafts?compose=' + encodeURIComponent(mid))
-            : tid ? G.gmail.link({ threadId: tid }) : G.gmail.link({ threadId: '' }).replace(/#all\/.*$/, '#drafts');
-          if (w) w.location.href = url; else location.href = url;
-        }
-        // The project's fixed thread: set the first time (or when the user changed it), kept after that.
-        const first = !!(pj && tid && !fixed);
-        if (pj && tid) {
-          const mt = Object.assign({}, pj.mailThreads);
-          if (first) { mt[protoKind(pr)] = tid; if (!mt.any || mt.any === known) mt.any = tid; }
-          else if (!mt[protoKind(pr)]) mt[protoKind(pr)] = tid;
-          pj.mailThreads = mt;
-        }
         const cur = byId(db.protocols, pr.id) || pr;
         cur.emailTo = toList.split(',').join(', ');
+        if (inSite) {
+          protoMarkSent(cur); save(); render();
+          mbCompose({ to: toList.split(',').join(', '), cc: mail.cc.split(',').filter(Boolean).join(', '), subject: data.subject, text: data.body,
+            fwdFiles: [{ name: att.name, blob: att.blob, size: att.blob.size }],
+            threadId: mail.threadId, inReplyTo: mail.inReplyTo, references: mail.references,
+            onSent: (r) => { if (keepThread(r)) { save(); toast('המייל נשלח. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט'); } else save(); } });
+          return;
+        }
+        const r = await G.gmail.send(mail);
+        const first = keepThread(r);
         protoMarkSent(cur); save(); render();
-        const kept = first ? '. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט' : '';
-        toast((fellBack ? 'המייל נשלח בשרשור של הפרויקט (אין עדיין הרשאה להכין טיוטה ב-Gmail)' : inGmail ? (th ? 'התשובה מוכנה בשרשור ב-Gmail, עם ה-PDF. בדקו ושלחו משם' : 'המייל מוכן ב-Gmail, עם ה-PDF. בדקו ושלחו משם') : th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח') + kept);
+        toast((th ? 'המייל נשלח בשרשור של הפרויקט' : 'המייל נשלח') + (first ? '. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט' : ''));
       } catch (e) {
-        if (w) w.close();
         const reconnect = e && (e.status === 401 || e.code === 'reconnect');
-        mailProblem((inGmail ? 'הכנת המייל ב-Gmail נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
+        mailProblem((inSite ? 'הכנת המייל נכשלה: ' : 'השליחה נכשלה: ') + esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : ''), reconnect || (e && e.status === 403) ? () => openProtoMail(pr) : null);
       }
     });
     let direct = false;
@@ -9962,7 +9964,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const f = fieldsFor(th);
       ['to', 'cc', 'subject', 'body'].forEach((k) => { $(`[name="${k}"]`, body).value = f[k]; });
       $('[data-bodylbl]', body).textContent = th && th.text ? 'תוכן (הטקסט הקבוע מהמייל הקודם בשרשור, עם התאריך והמספר של המסמך הזה)' : th ? 'תוכן (עדכון בשרשור הקיים)' : 'תוכן (מייל ראשון בשרשור הפרויקט)';
-      submit.textContent = th ? '✉️ פתיחה בשרשור ב-Gmail' : '✉️ פתיחה כמייל חדש ב-Gmail';
+      submit.textContent = th ? '✉️ פתיחת התשובה בשרשור' : '✉️ פתיחה כמייל חדש';
       const info = $('[data-thinfo]', body);
       if (info) info.innerHTML = th ? `נבחר: <b>${esc(th.subject || '')}</b> (${th.count} הודעות). ${thLink(th)}` : 'ייפתח מייל חדש, והוא יהיה שרשור הדוחות של הפרויקט.';
     };
@@ -12469,6 +12471,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           if (tid) delete M.convs[tid];
           Object.keys(M.cache).forEach((k) => delete M.cache[k]);
           mbSnack('ההודעה נשלחה.', tid ? 'הצגת ההודעה' : '', tid ? () => mbGo('sent', '', tid) : null);
+          if (o.onSent) try { o.onSent(r); } catch (e) { /* the mail went anyway */ }
           mbRefreshCounts();
           if (currentView() === 'mail') render();
         } catch (e) { mbSnack('השליחה נכשלה: ' + gErr(e)); mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId })); }
@@ -12678,7 +12681,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <div class="field full"><label>נמענים קבועים (אל)</label><input class="input" id="setTo" dir="ltr" placeholder="name@example.com, name2@example.com" value="${esc(st.emailTo || '')}"></div>
           <div class="field full"><label>רשימת תפוצה (העתק)</label><textarea class="input" id="setCc" dir="ltr" placeholder="כתובת בכל שורה או מופרדות בפסיק">${esc(st.emailCc || '')}</textarea></div>
           <div class="field full"><label>לפתוח את המייל ב</label><select class="input" id="setApp">
-            <option value="gmail" ${!st.mailApp || st.mailApp === 'gmail' ? 'selected' : ''}>Gmail (פתיחת טיוטה)</option>
+            <option value="gmail" ${!st.mailApp || st.mailApp === 'gmail' ? 'selected' : ''}>חלון המייל באתר (דרך ה-Gmail שלך)</option>
             <option value="mailto" ${st.mailApp === 'mailto' ? 'selected' : ''}>אפליקציית המייל של המכשיר (Outlook, Mail)</option>
             ${GOOGLE ? `<option value="gmailApi" ${st.mailApp === 'gmailApi' ? 'selected' : ''}>Gmail: שליחה ישירה עם Word מצורף</option>` : ''}</select></div>
         </div>
