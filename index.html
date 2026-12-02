@@ -6891,6 +6891,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : pr.template === 'meeting' && protoDateTag(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום פגישה ' + protoDateTag(pr) : pr.title].filter(Boolean).join('\n');
   }
   const protoFileName = (pr, ext) => {
+    // A name typed in the edit window for the PDF (and the Word copy) wins over the automatic one.
+    const own = String((pr && pr.pdfName) || '').replace(/\.(pdf|docx?)$/i, '').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
+    if (own && (ext === 'pdf' || ext === 'docx')) return own + '.' + ext;
     const t = protoTpl(pr);
     const parts = t ? [protoProjName(pr), t.short + (protoNo(pr) ? ' ' + protoNo(pr) : ''), pr.template === 'supervision' ? '' : pr.title]
       : ['פרוטוקול', pr.title];
@@ -8285,6 +8288,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
       ${GOOGLE ? `<div class="field"><label>📂 נתיב</label><div class="pf-path" data-pfpath></div>
         <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span></div>` : ''}
+      <div class="field"><label>📑 שם קובץ ה-PDF</label><input class="input" name="pdfName" value="${esc(p.pdfName || '')}" placeholder="${esc(protoFileName(Object.assign({}, p, { pdfName: '' }), 'pdf').replace(/\.pdf$/, ''))}">
+        <span class="hint">ריק: השם האוטומטי (שמופיע באפור). שם שנכתב כאן נשמר לקובץ ה-PDF בדרייב בסיום העריכה, ובמייל.</span></div>
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
         <div class="pf-mail-row"><input class="input" name="emailTo" dir="ltr" value="${esc(p.emailTo)}" placeholder="name@example.com, ...">
         <button type="button" class="btn primary" data-savemail>שמירה ושליחה במייל</button></div>
