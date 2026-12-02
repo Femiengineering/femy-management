@@ -92,6 +92,7 @@ export default {
         return new Response(out, { headers: Object.assign({ 'Content-Type': DOCX, 'Cache-Control': 'no-store' }, cors) });
       }
       if (req.method === 'GET' && path === '/data/protocols') return reply(...(await readProtocols(env, new URL(req.url).searchParams.get('mod') || '')));
+      if (req.method === 'GET' && path === '/data/settings') return reply(...(await readProtocols(env, new URL(req.url).searchParams.get('mod') || '', SS_FILE)));
       if (req.method === 'GET' && path === '/data/photo') {
         const [st, out] = await readPhoto(env, new URL(req.url).searchParams.get('id') || '');
         if (st !== 200) return reply(st, out);
@@ -458,6 +459,8 @@ async function readDoc(env, id) {
 // connected (a phone, usually) reads it here instead, with the sync account, so it still sees the latest protocols
 // and reports. Read only. mod: the file's modifiedTime the device already has; when it is the same, only that is sent.
 const PS_FOLDER = 'נתוני מערכת הניהול', PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
+// The settings and the projects are shared the same way, in settings.json beside it (GET /data/settings).
+const SS_FILE = 'settings.json';
 const qs = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 async function childId(tok, parent, name, folder) {
   const q = `'${qs(parent)}' in parents and name='${qs(name)}' and trashed=false` + (folder ? ` and mimeType='${FOLDER_MIME}'` : '');
@@ -475,11 +478,11 @@ async function sharedFolderId(env, tok, sub) {
   await env.TOKENS.put(key, f.id, { expirationTtl: 86400 });
   return f.id;
 }
-async function readProtocols(env, mod) {
+async function readProtocols(env, mod, name) {
   if (!env.PROJECTS_FOLDER_ID) return [404, { error: 'no_data' }];
   const tok = await syncToken(env);
   const folder = await sharedFolderId(env, tok);
-  const file = folder ? await childId(tok, folder, PS_FILE) : null;
+  const file = folder ? await childId(tok, folder, name || PS_FILE) : null;
   if (!file) return [404, { error: 'no_file' }];
   if (mod && file.modifiedTime === mod) return [200, { fileId: file.id, modifiedTime: file.modifiedTime, same: true }];
   const txt = await (await gfetch(tok, `${DRIVE}/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`)).text();

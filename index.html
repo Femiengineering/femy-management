@@ -1939,7 +1939,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function save() {
     scheduleDocAutoSync();
     if (CLOUD) { if (cloud && me) cloud.push(db).catch(() => {}); return; }
-    psStamp();
+    psStamp(); ssStamp();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
     catch (e) { toast('שמירה נכשלה: האחסון בדפדפן אינו זמין'); }
   }
@@ -2191,6 +2191,265 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); });
     window.addEventListener('online', () => psSync());
     G.onChange(() => { if (G.silent()) psSync(); });
+  }
+
+  // ---------- Shared settings and projects (local mode) ----------
+  // Like the protocols, the settings and the projects are kept in one file in the company's Drive ("נתוני מערכת
+  // הניהול/settings.json" beside protocols.json), so every user sees the same settings: the mail recipients and how
+  // mail opens, the clients' logos, Drive folders, linked Docs and status reports, the edits to contacts and the
+  // contacts added on the site, and every project with its configuration (report template, mail threads, Drive
+  // folder, team, gantt, ledger...). Each setting is one entry (a setting kept by client, like the logos, is one
+  // entry per client), and so is each project; every entry carries the time and the user of its last change, and
+  // when two users changed the same entry the later change wins. A removed entry leaves a mark (deleted: key ->
+  // time), so it is removed for everyone. A device without a Google account connected reads the file through the
+  // sync server, like the protocols. Kept in each browser only: the bookkeeping of that browser's own imports and
+  // syncs (SS_LOCAL), the Google Drive drive letter of the computer, the Claude key and the mailbox's layout.
+  const SS_FILE = 'settings.json';
+  const SS_LOCAL = { sheetSync: 1, sheetMap: 1, driveImport: 1, ledgerImport: 1, mgmtSync: 1 };
+  const SS_SEP = '\u0001';
+  const ss = { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false, busy: false, again: false, timer: null, since: 0, last: 0, err: '', via: '', serverDown: false, photoMore: false };
+  const ssKey = () => STORE_KEY + '-sshare';
+  const ssObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  function ssSig(v) {
+    if (Array.isArray(v)) return '[' + v.map(ssSig).join(',') + ']';
+    if (ssObj(v)) return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + ssSig(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  // Everything shared, as entries: "s:<setting>", "o:<setting>\u0001<client>" (a setting kept by name), "p:<project id>".
+  function ssEntries() {
+    const out = new Map(); const st = db.settings || {};
+    Object.keys(st).forEach((k) => {
+      if (SS_LOCAL[k] || st[k] === undefined) return;
+      if (ssObj(st[k])) Object.keys(st[k]).forEach((s) => { if (st[k][s] !== undefined) out.set('o:' + k + SS_SEP + s, st[k][s]); });
+      else out.set('s:' + k, st[k]);
+    });
+    (db.projects || []).forEach((p) => { if (p && p.id) out.set('p:' + p.id, p); });
+    return out;
+  }
+  function ssStore() {
+    try { localStorage.setItem(ssKey(), JSON.stringify({ snap: Object.fromEntries(ss.snap), at: ss.at, del: ss.del, fileId: ss.fileId, mod: ss.mod, ahead: ss.ahead, synced: ss.synced, last: ss.last })); } catch (e) { /* ignore */ }
+  }
+  // The state of the last sync, kept in this browser. Until this browser has synced once, what it has counts as
+  // older than the shared file (no time), so a new user or device takes the company's settings rather than
+  // overwriting them with its own defaults; only what the file lacks is added from it.
+  function ssInit() {
+    if (ss.ready || !PSHARE || db.demo) return ss.ready;
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(ssKey()) || 'null'); } catch (e) { /* ignore */ }
+    if (s && s.snap) {
+      ss.snap = new Map(Object.entries(s.snap)); ss.at = s.at || {}; ss.del = s.del || {};
+      ss.fileId = s.fileId || ''; ss.mod = s.mod || ''; ss.ahead = !!s.ahead; ss.synced = !!s.synced; ss.last = s.last || 0;
+    } else {
+      ss.snap = new Map(Array.from(ssEntries(), ([k, v]) => [k, ssSig(v)])); ss.at = {}; ss.del = {}; ss.ahead = ss.snap.size > 0; ss.synced = false;
+    }
+    ss.ready = true; ssStore();
+    return true;
+  }
+  // Called on every save: stamps the settings and projects that changed, marks the removed ones, and writes them soon.
+  function ssStamp() {
+    if (db.demo || !ssInit()) return;
+    const now = new Date().toISOString(); const cur = ssEntries(); let changed = false;
+    cur.forEach((v, k) => {
+      const sig = ssSig(v);
+      if (ss.snap.get(k) === sig) return;
+      ss.snap.set(k, sig); changed = true;
+      if (ss.synced) { ss.at[k] = now; delete ss.del[k]; }
+    });
+    for (const k of Array.from(ss.snap.keys())) {
+      if (cur.has(k)) continue;
+      ss.snap.delete(k); delete ss.at[k]; changed = true;
+      if (ss.synced) ss.del[k] = now;
+    }
+    if (changed) { ss.ahead = true; ssStore(); ssSchedule(2500); }
+  }
+  function ssSchedule(delay) {
+    if (!PSHARE) return;
+    if (ss.timer && Date.now() - ss.since > 10000) return;
+    clearTimeout(ss.timer); if (!ss.timer) ss.since = Date.now();
+    ss.timer = setTimeout(() => { ss.timer = null; ssSync(); }, delay);
+  }
+  const ssServerOn = () => PSHARE && !db.demo && !!SYNC && !ss.serverDown && !G.silent();
+  async function ssServerRead(mod) {
+    let r;
+    try { r = await fetch(SYNC + '/data/settings' + (mod ? '?mod=' + encodeURIComponent(mod) : ''), { cache: 'no-store' }); }
+    catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    if (r.status === 404) {
+      let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
+      if (j.error === 'no_file') return null; // nobody shared settings yet
+      ss.serverDown = true; throw new Error('server_old');
+    }
+    if (r.status === 405) { ss.serverDown = true; throw new Error('server_old'); }
+    if (!r.ok) throw new Error('שרת הסנכרון: HTTP ' + r.status);
+    return r.json();
+  }
+  // Puts a shared entry's value into this browser's data (undefined removes it).
+  function ssApply(changes) {
+    const st = settings(); const copy = (v) => JSON.parse(JSON.stringify(v));
+    changes.forEach((v, k) => {
+      const t = k.slice(0, 2), name = k.slice(2);
+      if (t === 's:') {
+        if (SS_LOCAL[name]) return;
+        if (v === undefined) delete st[name]; else st[name] = copy(v);
+      } else if (t === 'o:') {
+        const i = name.indexOf(SS_SEP); const a = name.slice(0, i), b = name.slice(i + 1);
+        if (SS_LOCAL[a]) return;
+        if (v === undefined) { if (ssObj(st[a])) delete st[a][b]; return; }
+        if (!ssObj(st[a])) st[a] = {};
+        st[a][b] = copy(v);
+      } else if (t === 'p:') {
+        const i = db.projects.findIndex((p) => p && p.id === name);
+        if (v === undefined) { if (i >= 0) db.projects.splice(i, 1); return; }
+        const r = copy(v);
+        if (i < 0) { db.projects.push(r); return; }
+        const l = db.projects[i];
+        Object.keys(l).forEach((x) => { if (!(x in r)) delete l[x]; });
+        Object.assign(l, r);
+      }
+    });
+  }
+  async function ssSync(manual) {
+    const viaServer = !psOn(manual) && ssServerOn();
+    if (!(psOn(manual) || viaServer) || !ssInit()) return;
+    if (ss.busy) { ss.again = true; return; }
+    ss.busy = true;
+    const v0 = currentView();
+    let localChanged = false;
+    try {
+      let file = null, remote = {};
+      if (viaServer) {
+        const r = await ssServerRead(manual || !ss.synced ? '' : ss.mod);
+        ss.via = 'server';
+        if (r && r.same) { ss.last = Date.now(); ss.err = ''; return; }
+        file = r ? { id: r.fileId, modifiedTime: r.modifiedTime } : null;
+        remote = (r && r.data) || {};
+      } else {
+        ss.via = 'google';
+        file = ss.fileId ? await G.drive.shared.meta(ss.fileId).catch(() => null) : null;
+        if (!file || file.trashed) { file = await G.drive.shared.find(SS_FILE); ss.mod = ''; }
+        if (file && file.modifiedTime === ss.mod && !ss.ahead && !manual) {
+          if (ss.photoMore) await ssPhotosUp(ssEntries());
+          ss.last = Date.now(); ss.err = ''; return;
+        }
+        if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
+      }
+      const R = remote.entries || {};
+      const D = Object.assign({}, remote.deleted || {});
+      let push = !file && !viaServer;
+      const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+      Object.keys(ss.del).forEach((k) => {
+        if (ss.del[k] < weekAgo) { delete ss.del[k]; return; }
+        if (!D[k] || D[k] < ss.del[k]) { D[k] = ss.del[k]; push = true; }
+      });
+      const L = ssEntries();
+      const out = {}; const changes = new Map();
+      new Set(Object.keys(R).concat(Array.from(L.keys()))).forEach((k) => {
+        const r = R[k] && typeof R[k] === 'object' ? R[k] : null, has = L.has(k), l = L.get(k);
+        const rt = (r && r.at) || '', lt = ss.at[k] || '';
+        const mine = has && (!r || lt > rt);
+        const wt = mine ? lt : rt;
+        if (D[k] && D[k] >= wt) { if (has) changes.set(k, undefined); if (r) push = true; delete ss.at[k]; return; }
+        if (mine) {
+          if (r && ssSig(r.v) === ssSig(l)) { out[k] = r; ss.at[k] = rt; return; }
+          out[k] = { v: l, at: lt, by: psWho() }; push = true;
+          return;
+        }
+        out[k] = r; ss.at[k] = rt;
+        if (!has || ssSig(l) !== ssSig(r.v)) changes.set(k, r.v);
+      });
+      if (changes.size) {
+        ssApply(changes); localChanged = true;
+        const now = ssEntries();
+        changes.forEach((v, k) => { if (now.has(k)) ss.snap.set(k, ssSig(now.get(k))); else ss.snap.delete(k); });
+      }
+      if (push && !viaServer) {
+        const old = new Date(Date.now() - 183 * 86400000).toISOString();
+        Object.keys(D).forEach((k) => { if (D[k] < old) delete D[k]; });
+        const body = JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), entries: out, deleted: D });
+        file = await G.drive.shared.write(SS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
+        await ssPhotosUp(ssEntries());
+      }
+      ss.fileId = file ? file.id : ''; ss.mod = file ? file.modifiedTime || '' : '';
+      ss.ahead = viaServer ? push : false;
+      ss.synced = true; ss.last = Date.now(); ss.err = '';
+    } catch (e) {
+      if (viaServer) {
+        ss.err = e && e.message === 'server_old' ? '' : (e && e.message) || 'שרת הסנכרון לא זמין';
+        if (manual && ss.err) toast('עדכון ההגדרות מהשרת נכשל: ' + ss.err);
+        return;
+      }
+      ss.err = e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
+      if (manual) toast('סנכרון ההגדרות בין המשתמשים נכשל: ' + ss.err);
+    } finally {
+      ss.busy = false; ssStore();
+      if (localChanged) {
+        mergeContacts();
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
+        ssRedraw(v0);
+      } else if (currentView() === 'settings') { const e = $('#ssStatus'); if (e) e.innerHTML = ssStatusHtml(); }
+      if (ss.again) { ss.again = false; ssSchedule(500); }
+    }
+  }
+  // Another user's change shows right away, unless a form is open or the user is typing on the page.
+  let ssPending = false;
+  function ssRedraw(v0) {
+    const v = currentView();
+    if (v !== v0 || v === 'mail' || v === 'google') return;
+    if ($('#modalBg') && $('#modalBg').classList.contains('show')) { updateBadge(); return; }
+    const a = document.activeElement;
+    if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
+      if (!ssPending) { ssPending = true; a.addEventListener('blur', () => { ssPending = false; render(); }, { once: true }); }
+    } else render();
+  }
+  // The photos the shared settings and projects point to (clients' logos and the like), so the other users see them too.
+  async function ssPhotosUp(entries) {
+    if (!ps.ready) return;
+    const need = [];
+    entries.forEach((v) => { (JSON.stringify(v).match(/\bph[a-z0-9]+-\d+x\d+\b/g) || []).forEach((id) => { if (!ps.up.has(id) && !need.includes(id)) need.push(id); }); });
+    let failed = false;
+    for (const id of need.slice(0, 12)) {
+      try {
+        const data = await photoGet(id, true);
+        if (!data) { ps.up.add(id); continue; } // not in this browser: another user shared it
+        const blob = await (await fetch(data)).blob();
+        if (!(await G.drive.shared.find(id + '.jpg', PS_PHOTOS))) await G.drive.shared.write(id + '.jpg', blob, '', PS_PHOTOS);
+        ps.up.add(id);
+      } catch (e) { failed = true; /* tried again on the next sync */ }
+    }
+    psStore();
+    ss.photoMore = failed || need.length > 12;
+    if (need.length > 12) ss.again = true;
+  }
+  function ssStatusHtml() {
+    if (!PSHARE) return '';
+    const when = ss.last ? ', נבדק ' + esc(agoText(ss.last)) : '';
+    if (!G.silent() && ss.via === 'server' && !ss.err && ss.last) {
+      return '👥 ההגדרות והפרויקטים משותפים לכל המשתמשים ומתעדכנים מהשרת' + when
+        + (ss.ahead ? ' · <span class="overdue">שינויים שנעשו במכשיר הזה יישלחו לשאר המשתמשים אחרי חיבור חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>' : '');
+    }
+    if (!G.silent()) return '👥 <span class="overdue">כדי שההגדרות והפרויקטים יהיו משותפים לכל המשתמשים, חברו את חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>';
+    if (ss.err) return `👥 <span class="overdue">שיתוף ההגדרות עם המשתמשים: ${esc(ss.err)}</span>`;
+    return '👥 ההגדרות והפרויקטים משותפים לכל המשתמשים' + when;
+  }
+  function ssStart() {
+    if (!PSHARE) return;
+    ssSync();
+    let last = Date.now();
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - last >= (ss.via === 'server' && !G.silent() ? 60000 : 30000)) { last = Date.now(); ssSync(); }
+    }, 5000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ssSync(); });
+    window.addEventListener('online', () => ssSync());
+    G.onChange(() => { if (G.silent()) ssSync(); });
+  }
+  // Wiping or loading the sample data on this device is not a change for everyone: the sharing state starts over,
+  // so the next sync brings back the shared protocols, settings and projects instead of deleting them.
+  function shareReset() {
+    if (!PSHARE) return;
+    clearTimeout(ps.timer); ps.timer = null; clearTimeout(ss.timer); ss.timer = null;
+    try { localStorage.removeItem(psKey()); localStorage.removeItem(ssKey()); } catch (e) { /* ignore */ }
+    Object.assign(ps, { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false });
+    Object.assign(ss, { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false });
   }
 
   function demoData() {
@@ -12818,7 +13077,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function renderSettings(el) {
     const st = settings();
     const ld = localDrive();
-    el.innerHTML = cloudSettingsHtml() + googleSettingsHtml() + (GOOGLE ? `
+    el.innerHTML = (PSHARE ? `<div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
+        <h2>הגדרות משותפות</h2>
+        <p>ההגדרות בעמוד הזה ובכל האתר (נמענים קבועים, לוגו, תיקיות וקובצי Docs של לקוחות, דוחות סטטוס, אנשי קשר) וכל הפרויקטים עם ההגדרות שלהם (תבנית, שרשור מייל, תיקייה ב-Drive, צוות, גאנט) משותפים לכל המשתמשים באתר: הם נשמרים גם בקובץ ${esc(SS_FILE)} בתיקייה "נתוני מערכת הניהול" ב-Drive, ושינוי של משתמש אחד מגיע לכולם תוך כחצי דקה. נשארים רק במכשיר הזה: נתיב ה-Drive במחשב, מפתח Claude ותצוגת תיבת המייל.</p>
+        <div class="row"><button class="btn" id="ssNow">סנכרון עכשיו</button></div>
+        <div class="hint" id="ssStatus">${ssStatusHtml()}</div>
+      </div>` : '') + cloudSettingsHtml() + googleSettingsHtml() + (GOOGLE ? `
       <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
         <h2>נתיב Google Drive במחשב הזה</h2>
         <p>כפתורי "📋 העתק נתיב" מעתיקים את נתיב התיקייה ב-Google Drive למחשב, כדי להדביק בסייר הקבצים (Ctrl+L). ההגדרה נשמרת רק בדפדפן הזה, כי אות הכונן יכולה להיות שונה בכל מחשב.</p>
@@ -12849,7 +13113,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       </div>
       <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
         <h2>גיבוי ושחזור</h2>
-        <p>${CLOUD ? 'הנתונים נשמרים בענן ומסונכרנים בין כל המשתמשים והמכשירים, וזמינים גם בלי רשת (השינויים נשלחים כשהחיבור חוזר). אפשר גם להוריד קובץ גיבוי למחשב.' : 'הנתונים נשמרים רק בדפדפן ובמכשיר הזה. כדי לא לאבד אותם, או כדי להעביר אותם למכשיר אחר, הורידו קובץ גיבוי מדי פעם וטענו אותו במכשיר השני.'}</p>
+        <p>${CLOUD ? 'הנתונים נשמרים בענן ומסונכרנים בין כל המשתמשים והמכשירים, וזמינים גם בלי רשת (השינויים נשלחים כשהחיבור חוזר). אפשר גם להוריד קובץ גיבוי למחשב.' : (PSHARE ? 'ההגדרות, הפרויקטים והפרוטוקולים משותפים לכל המשתמשים דרך ה-Drive. שאר הנתונים (משימות וחשבונות) נשמרים בדפדפן ובמכשיר הזה, ומתעדכנים מגיליון המשימות ומקובצי החשבונות. ' : 'הנתונים נשמרים רק בדפדפן ובמכשיר הזה. ') + 'כדי לא לאבד אותם, או כדי להעביר אותם למכשיר אחר, הורידו קובץ גיבוי מדי פעם וטענו אותו במכשיר השני.'}</p>
         <div class="row"><button class="btn primary" id="expBtn">הורדת קובץ גיבוי</button>
         ${isAdmin() ? '<label class="btn">טעינת קובץ גיבוי<input type="file" id="impFile" accept=".json,application/json" hidden></label>' : ''}</div>
         <div class="hint">במערכת כרגע: ${db.projects.length} פרויקטים, ${db.tasks.length} משימות, ${db.invoices.length} חשבונות, ${db.protocols.length} פרוטוקולים.</div>
@@ -12896,12 +13160,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       r.readAsText(file);
     });
     const wipe = $('#wipeBtn', el);
-    if (wipe) wipe.addEventListener('click', () => { if (confirm(CLOUD ? 'למחוק את כל נתוני החברה בענן, אצל כל המשתמשים? לא ניתן לבטל.' : 'למחוק את כל הנתונים? לא ניתן לבטל.')) { db = emptyDb(); save(); render(); toast('כל הנתונים נמחקו'); } });
+    if (wipe) wipe.addEventListener('click', () => { if (confirm(CLOUD ? 'למחוק את כל נתוני החברה בענן, אצל כל המשתמשים? לא ניתן לבטל.' : 'למחוק את כל הנתונים? לא ניתן לבטל.')) { if (!CLOUD) shareReset(); db = emptyDb(); save(); render(); toast('כל הנתונים נמחקו'); } });
     const demo = $('#demoBtn', el);
-    if (demo) demo.addEventListener('click', () => { if (confirm('נתוני הדוגמה יחליפו את הנתונים הנוכחיים. להמשיך?')) { db = demoData(); save(); render(); } });
+    if (demo) demo.addEventListener('click', () => { if (confirm('נתוני הדוגמה יחליפו את הנתונים הנוכחיים. להמשיך?')) { shareReset(); db = demoData(); save(); render(); } });
     bindCloudSettings(el);
     bindGoogleSettings(el);
     bindLocalDriveSettings(el);
+    const ssb = $('#ssNow', el);
+    if (ssb) ssb.addEventListener('click', async () => {
+      try { if (!G.silent() && !SYNC) await G.token(); } catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
+      ss.serverDown = false; await ssSync(true); psSync(true);
+      const e = $('#ssStatus'); if (e) e.innerHTML = ssStatusHtml();
+      if (!ss.err) toast('ההגדרות סונכרנו עם כל המשתמשים');
+    });
     const ib = $('#installBtn', el);
     if (ib && deferredInstall) { ib.style.display = ''; ib.addEventListener('click', promptInstall); }
   }
@@ -13071,12 +13342,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       window.addEventListener('storage', (e) => {
         if (e.key === STORE_KEY) { db = load(); mergeContacts(); render(); }
         if (e.key === psKey()) { ps.ready = false; psInit(); } // another tab synced the protocols
+        if (e.key === ssKey()) { ss.ready = false; ssInit(); } // another tab synced the settings
       });
       if (!localStorage.getItem(STORE_KEY)) save();
       psInit();
       mergeContacts();
       render();
-      importDriveProjects(false).then(() => psStart()).then(() => importLedgers(false)).then(() => syncTaskSheet(false));
+      importDriveProjects(false).then(() => { psStart(); ssStart(); }).then(() => importLedgers(false)).then(() => syncTaskSheet(false));
       setInterval(() => syncTaskSheet(false), 10 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         const st = settings().sheetSync;
