@@ -9902,6 +9902,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // Default: the reply waits in the thread in Gmail (opened in a new tab, from the click), to send from there.
       const inGmail = !direct;
       const w = inGmail ? window.open('', '_blank') : null;
+      // The new tab is shown at once, while the PDF and the draft are prepared (it can take a few seconds):
+      // a page that says so, not an empty white tab that looks as if nothing happened.
+      if (w) { try { w.document.write('<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>מכין את המייל...</title></head><body style="font:18px Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;color:#444">✉️ מכין את המייל ב-Gmail עם ה-PDF, עוד רגע הוא ייפתח כאן...</body></html>'); w.document.close(); w.opener = null; } catch (e) { /* the tab still gets the mail */ } }
       try {
         toast(inGmail ? (th ? 'מכין את התשובה בשרשור ב-Gmail...' : 'מכין את המייל ב-Gmail...') : 'שולח...');
         const att = await protoMailAttachment(pr);
@@ -9917,7 +9920,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         } else r = await G.gmail.send(mail);
         const tid = (r && (r.threadId || (r.message && r.message.threadId))) || (th && th.id);
         if (inGmail) {
-          const url = tid ? G.gmail.link({ threadId: tid }) : 'https://mail.google.com/mail/u/#drafts';
+          // A reply opens its thread (the draft waits at its bottom). A new mail is only a draft, which Gmail does not
+          // show under "all mail": it opens from the drafts, in the compose window.
+          const mid = r && r.message && r.message.id;
+          const url = !fellBack && !th && mid ? G.gmail.link({ threadId: tid }).replace(/#all\/.*$/, '#drafts?compose=' + encodeURIComponent(mid))
+            : tid ? G.gmail.link({ threadId: tid }) : G.gmail.link({ threadId: '' }).replace(/#all\/.*$/, '#drafts');
           if (w) w.location.href = url; else location.href = url;
         }
         // The project's fixed thread: set the first time (or when the user changed it), kept after that.
