@@ -3802,6 +3802,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // into the Doc, in place, keeping its design, images and colors (client-doc.js). Changes made directly in the Doc
   // are read back into the site.
   const CDoc = window.FemyClientDoc;
+  // The client slot (general status report / meeting summary) whose current Google Doc is id, if any.
+  const slotOfDoc = (id) => { if (!id) return ''; const all = (db.settings && db.settings.clientReports) || {}; return Object.keys(all).find((k) => all[k] && all[k].docId === id) || ''; };
   const clientReps = () => (settings().clientReports = settings().clientReports || {});
   const clientRep = (name) => ((db.settings && db.settings.clientReports) || {})[name] || null;
   const docUrlOf = (id) => 'https://docs.google.com/document/d/' + encodeURIComponent(id) + '/edit';
@@ -3944,6 +3946,24 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       save(); updateRepView(k);
       toast(same ? '📑 ה-PDF הוחלף בתיקייה' : '📑 ה-PDF נשמר בתיקייה');
     } catch (e) { toast('ה-PDF לא נשמר: ' + gErr(e)); }
+  }
+  // By mail: the site's mail window, with the document as PDF attached (made now from the Google Doc, after the
+  // changes typed on the site were written to it). The recipients of the last time are filled in.
+  async function mailClientRep(k) {
+    const r = clientRep(k); if (!r || !r.docId) return;
+    try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
+    catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
+    if (r.blocks && !CDoc.isClean(r.blocks)) { await syncClientRep(k, { interactive: true }); const st = repSt(k); if (st.err) { toast('המייל לא נפתח: ' + st.err); return; } }
+    toast('מכין את ה-PDF למייל...');
+    const cur = clientRep(k) || r;
+    const nm = (cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf';
+    let files = [];
+    try { const buf = await G.drive.exportFile(cur.docId, 'application/pdf'); const blob = new Blob([buf], { type: 'application/pdf' }); files = [{ name: nm, blob, size: blob.size }]; }
+    catch (e) { toast('ה-PDF לא צורף: ' + gErr(e)); }
+    const st = settings();
+    const list = (x) => cleanEmails(x || '').split(',').filter(Boolean).join(', ');
+    mbCompose({ to: list(cur.emailTo || st.emailTo), cc: list(st.emailCc), subject: cur.title || slotLabel(k) + ' - ' + slotClient(k),
+      text: 'שלום,\n\nמצורף ' + (slotIsMeet(k) ? 'סיכום הפגישה' : 'דוח הסטטוס') + (cur.title ? ': ' + cur.title : '') + '.\n\nבברכה,\n', fwdFiles: files });
   }
   // A new report: a copy of the current one in the same Drive folder, named with today's date in the same format.
   function nextRepName(title) {
@@ -4179,6 +4199,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repsync ${st.busy ? 'disabled' : ''} title="כתיבת השינויים לקובץ ה-Docs (וטעינת מה שהשתנה בו)">💾 שמירה</button>
           ${r.blocks ? `<button type="button" class="btn sm primary" data-repfinish title="${r.pdfId && r.pdfFor === id ? 'שמירה, ו-PDF בתיקייה במקום הקודם' : 'שמירה, ו-PDF בתיקייה'}">✓ סיום עריכה</button>` : ''}` : ''}
           ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
+          ${id && GOOGLE ? `<button type="button" class="btn sm" data-repmail title="שליחה במייל מחלון המייל של האתר, עם ה-PDF מצורף">✉️ שליחה</button>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
           <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
           ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
@@ -4212,6 +4233,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const pvb = $('[data-reppv]', page);
     if (pvb) pvb.addEventListener('click', () => { const sp = pvb.closest('.crep-split'); const off = sp.classList.toggle('pv-off'); pvb.textContent = off ? 'הצגה' : 'הסתרה'; });
     const fb = $('[data-repfinish]', page); if (fb) fb.addEventListener('click', () => finishClientRep(name));
+    const rm = $('[data-repmail]', page); if (rm) rm.addEventListener('click', () => mailClientRep(name));
     const mb = $('[data-repmore]', page);
     if (mb) mb.addEventListener('click', (e) => {
       e.preventDefault();
@@ -7441,9 +7463,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const main = it.files[0];
     const sub = [o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
     const pinMain = o.pinned ? (it.files.find((f) => f.ext === 'gdoc') || main) : main;
+    if (!o.edit) { const g = gdocOf(it); const sk = g && slotOfDoc(g.id); if (sk) { o.edit = `href="${slotHref(sk)}"`; o.pinned = o.pinned || false; } }
     const pv = (f) => (f.ext === 'pdf' ? pdfPvAttrs(f.id, f.name) : '');
     // The one being edited: back to the site's edit panel (o.edit: the link's attributes), else the file itself.
-    const headAttrs = o.pinned && o.edit ? `${o.edit} title="פתיחה שוב לעריכה באתר"`
+    const editHere = o.edit && (o.pinned || (gdocOf(it) && slotOfDoc(gdocOf(it).id)));
+    const headAttrs = editHere ? `${o.edit} title="פתיחה שוב לעריכה באתר"`
       : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
     return `<div class="card dproto ${o.pinned ? 'dp-pinned' : 'st-done'}">
       <a class="proto-head" ${headAttrs}>
@@ -7451,7 +7475,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
-      <div class="dp-acts">${o.pinned && o.edit ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
+      <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
     </div>`;
   }
@@ -7599,7 +7623,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<div class="card prtile pc ${r && r.blocks && CDoc && !CDoc.isClean(r.blocks) ? 'st-edit' : r && r.docId ? 'st-done' : ''}" data-tile="${esc('slot:' + k)}" title="כל המסמכים של ${esc(slotLabel(k))}">
       <div class="prtile-head"><b>${slotIcon(k)} ${slotLabel(k)}</b>${hist.length ? `<span class="n">${hist.length}</span>` : ''}</div>
       <div class="pc-kind">${clientRepSub(k)}</div>
-      ${last ? `<a class="prtile-last" href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
+      ${last ? `<a class="prtile-last" ${r && r.docId && (gdocOf(last) || {}).id === r.docId ? `href="${slotHref(k)}"` : `href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"`}><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
       <div class="pc-acts"><a class="btn sm primary" href="${slotHref(k)}">✏️ עריכה</a>
         <button type="button" class="btn sm" data-slotnew="${esc(k)}" title="${slotIsMeet(k) ? 'סיכום חדש' : 'דוח חדש'}: עותק של האחרון, עם כל העיצוב והתמונות, בתאריך של היום">➕</button>
         ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
