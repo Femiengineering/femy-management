@@ -10137,6 +10137,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('[data-direct]', body).addEventListener('click', () => {
       direct = true; const f = $('#modalForm'); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
     });
+    // The project's thread is already set and the recipients are known: straight into the draft (the reply in the
+    // thread, with the PDF attached) in the site's mail window. This window stays for the first time, to pick the thread.
+    if (fixed && cleanEmails($('[name="to"]', body).value)) {
+      $('#modalBg').style.visibility = 'hidden';
+      const f = $('#modalForm'); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
+      setTimeout(() => { $('#modalBg').style.visibility = ''; }, 0);
+    }
   }
   async function sendProtocolGmail(pr, to, cc, subject, text) {
     if (!to) { toast('אין נמענים. הגדירו נמענים בעמוד ההגדרות'); location.hash = 'settings'; return; }
