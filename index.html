@@ -6890,6 +6890,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : pr.template === 'meeting' && protoNo(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום מס\' ' + protoNo(pr)
       : pr.template === 'meeting' && protoDateTag(pr) ? (pr.title ? pr.title + ' - ' : '') + 'סיכום פגישה ' + protoDateTag(pr) : pr.title].filter(Boolean).join('\n');
   }
+  // The automatic name of a report's PDF (the fixed naming of the PDFs in Drive), without ".pdf".
+  const protoAutoPdfName = (pr) => protoFileName(Object.assign({}, pr, { pdfName: '' }), 'pdf').replace(/\.pdf$/, '');
   const protoFileName = (pr, ext) => {
     // A name typed in the edit window for the PDF (and the Word copy) wins over the automatic one.
     const own = String((pr && pr.pdfName) || '').replace(/\.(pdf|docx?)$/i, '').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
@@ -8288,8 +8290,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
       ${GOOGLE ? `<div class="field"><label>📂 נתיב</label><div class="pf-path" data-pfpath></div>
         <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span></div>` : ''}
-      <div class="field"><label>📑 שם קובץ ה-PDF</label><input class="input" name="pdfName" value="${esc(p.pdfName || '')}" placeholder="${esc(protoFileName(Object.assign({}, p, { pdfName: '' }), 'pdf').replace(/\.pdf$/, ''))}">
-        <span class="hint">ריק: השם האוטומטי (שמופיע באפור). שם שנכתב כאן נשמר לקובץ ה-PDF בדרייב בסיום העריכה, ובמייל.</span></div>
+      <div class="field"><label>📑 שם קובץ ה-PDF</label><input class="input" name="pdfName" value="${esc(p.pdfName || protoAutoPdfName(p))}">
+        <span class="hint">השם הקבוע של קובצי ה-PDF בדרייב. אפשר לערוך אותו; השם נשמר לקובץ ה-PDF בדרייב בסיום העריכה, ובמייל.</span></div>
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
         <div class="pf-mail-row"><input class="input" name="emailTo" dir="ltr" value="${esc(p.emailTo)}" placeholder="name@example.com, ...">
         <button type="button" class="btn primary" data-savemail>שמירה ושליחה במייל</button></div>
@@ -8439,6 +8441,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       return s ? { s, date: prev.date || '', no: prev.reportNo || '' } : null;
     };
     const persist = (data, auto) => {
+      if (data.pdfName != null && (!String(data.pdfName).trim() || String(data.pdfName).trim() === protoAutoPdfName(Object.assign({}, p, data)))) data.pdfName = '';
       const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const raw = readProtoItems();
       const pick = gpTouched ? data.gdocPick : undefined; delete data.gdocPick; delete data.tplFrom; delete data.tplDoc;
@@ -8643,6 +8646,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let dirty = false;
     const markDirty = () => { dirty = true; };
     body.addEventListener('input', markDirty);
+    // The PDF name shows the automatic one, and follows the date / subject / number while it was not edited by hand.
+    const pdfInp = $('[name="pdfName"]', body);
+    if (pdfInp) {
+      let pdfOwn = !!p.pdfName;
+      pdfInp.addEventListener('input', () => { pdfOwn = !!pdfInp.value.trim(); });
+      const pdfFollow = (e) => { if (pdfOwn || e.target === pdfInp) return; const data = {}; new FormData($('#modalForm')).forEach((v, k) => { if (typeof v === 'string') data[k] = v; }); delete data.pdfName; pdfInp.value = protoAutoPdfName(Object.assign({}, p, data)); };
+      body.addEventListener('input', pdfFollow); body.addEventListener('change', pdfFollow);
+    }
     body.addEventListener('change', markDirty);
     modalBeforeClose = () => !dirty || confirm('יש שינויים שלא נשמרו. לסגור בלי לשמור?');
     // What is being typed reaches the other users while it is typed (rec.live), before "שמירה": they see the
