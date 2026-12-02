@@ -3963,7 +3963,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const st = settings();
     const list = (x) => cleanEmails(x || '').split(',').filter(Boolean).join(', ');
     mbCompose({ to: list(cur.emailTo || st.emailTo), cc: list(st.emailCc), subject: cur.title || slotLabel(k) + ' - ' + slotClient(k),
-      text: 'שלום,\n\nמצורף ' + (slotIsMeet(k) ? 'סיכום הפגישה' : 'דוח הסטטוס') + (cur.title ? ': ' + cur.title : '') + '.\n\nבברכה,\n', fwdFiles: files });
+      text: 'שלום,\n\nמצורף ' + (slotIsMeet(k) ? 'סיכום הפגישה' : 'דוח הסטטוס') + (cur.title ? ': ' + cur.title : '') + '.\n\nבברכה,\n', fwdFiles: files, draftNow: true });
   }
   // A new report: a copy of the current one in the same Drive folder, named with today's date in the same format.
   function nextRepName(title) {
@@ -9486,7 +9486,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       (async () => {
         let files = [];
         try { await G.token(); const blob = await buildProtocolDocx(pr); files = [{ name: protoFileName(pr, 'docx'), blob, size: blob.size }]; } catch (e) { /* the mail opens without the file */ }
-        mbCompose({ to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, text: protocolText(pr), fwdFiles: files });
+        mbCompose({ to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, text: protocolText(pr), fwdFiles: files, draftNow: true });
       })();
       return;
     }
@@ -10078,7 +10078,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           protoMarkSent(cur); save(); render();
           mbCompose({ to: toList.split(',').join(', '), cc: mail.cc.split(',').filter(Boolean).join(', '), subject: data.subject, text: data.body,
             fwdFiles: [{ name: att.name, blob: att.blob, size: att.blob.size }],
-            threadId: mail.threadId, inReplyTo: mail.inReplyTo, references: mail.references,
+            threadId: mail.threadId, inReplyTo: mail.inReplyTo, references: mail.references, draftNow: true,
             onSent: (r) => { if (keepThread(r)) { save(); toast('המייל נשלח. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט'); } else save(); } });
           return;
         }
@@ -12675,6 +12675,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       setTimeout(() => (o.to ? (subjInp && !subjInp.value ? subjInp : ed) : null) ? (subjInp && !subjInp.value ? subjInp.focus() : ed.focus()) : to.focus(), 50);
     }
     if (o.quote && !inline) { ed.innerHTML += o.quote; o.quote = ''; const q = $('[data-showquote]', el); if (q) q.remove(); }
+    // A mail the site prepared (a summary / report with its PDF): saved at once as a Gmail draft, in its thread,
+    // so it is in "טיוטות" in Gmail too, before anything is typed in it.
+    if (o.draftNow && !S.draftId) { S.dirty = true; save(); }
     return api;
   }
 
