@@ -775,9 +775,9 @@ label.ptk-photo { margin: 0; }
 
 /* Protocols */
 .proto { margin-bottom: 12px; }
-.proto-head { display: flex; gap: 14px; align-items: center; padding: 14px 18px; cursor: pointer; }
-.proto-date { background: var(--primary-soft); color: var(--primary); border-radius: 8px; padding: 6px 10px; text-align: center; min-width: 64px; font-weight: 700; line-height: 1.2; }
-.proto-date small { display: block; font-weight: 500; font-size: 11.5px; }
+.proto-head { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; }
+.proto-date { background: var(--primary-soft); color: var(--primary); border-radius: 8px; padding: 4px 8px; text-align: center; font-weight: 700; font-size: 13px; line-height: 1.3; white-space: nowrap; flex-shrink: 0; direction: ltr; }
+.proto-head .ph-pdf { flex-shrink: 0; }
 .proto-title { font-weight: 700; }
 .proto-sub { font-size: 13px; color: var(--muted); }
 .proto-body { padding: 0 18px 16px; border-top: 1px solid var(--border); display: none; }
@@ -864,21 +864,21 @@ label.ptk-photo { margin: 0; }
 .pc-client h2 { margin: 0; font-size: 20px; }
 .seg .seg-lbl { align-self: center; font-size: 12.5px; color: var(--muted); padding: 0 8px; }
 .prtile-more { margin-top: auto; padding-top: 4px; font-size: 12px; color: var(--primary); }
-.dproto { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.dproto { display: flex; align-items: center; flex-wrap: nowrap; margin-bottom: 12px; }
 .dproto.dp-pinned { border-inline-start: 4px solid var(--primary); background: var(--primary-soft); }
 .tpl-tag.tpl-pin { background: var(--primary); color: #fff; }
 .pin-sep { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: var(--muted, #6b7280); font-size: 13px; font-weight: 600; }
 .pin-sep::before, .pin-sep::after { content: ''; flex: 1; border-top: 2px solid var(--border, #e5e7eb); }
-.dproto .proto-head { flex: 1; min-width: 240px; text-decoration: none; color: inherit; }
+.dproto .proto-head { flex: 1; min-width: 0; text-decoration: none; color: inherit; }
 .dproto .proto-head:hover .proto-title { text-decoration: underline; }
-.dp-acts { display: flex; gap: 6px; padding: 0 14px 0 18px; flex-wrap: wrap; }
+.dp-acts { display: flex; gap: 6px; padding: 0 14px 0 14px; flex-wrap: nowrap; flex-shrink: 0; }
 .dp-src { color: var(--primary); }
 .dp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .dp-cols h3 { font-size: 15px; margin: 0 0 8px; }
 .dp-line { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .dp-line small { color: var(--muted); white-space: nowrap; }
 .dp-line a { flex: 1; min-width: 0; }
-@media (max-width: 760px) { .dp-cols { grid-template-columns: 1fr; } .dp-acts { padding: 0 14px 12px; } }
+@media (max-width: 760px) { .dp-cols { grid-template-columns: 1fr; } .dproto { flex-wrap: wrap; } .dproto .proto-head { min-width: 240px; } .dp-acts { padding: 0 14px 10px; flex-wrap: wrap; } }
 .proto-doc { padding-top: 12px; overflow-x: auto; }
 .proto-doc .fdoc { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 14px 12px 2px; min-width: 560px; font-size: 13px; }
 .modal.wide { max-width: 940px; }
@@ -7232,6 +7232,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // One protocol as an expandable card, with its actions. Used on the protocols page and on a project page.
   const protoTaskRows = (pr) => protoTpl(pr) ? (pr.items || []).filter((i) => (i.owner || '').trim() && (i.details || i.instructions || '').trim()) : [];
+  // The date of a summary row on one line: "25.11.26".
+  const protoDateStr = (d) => [d.getDate(), d.getMonth() + 1].map((n) => String(n).padStart(2, '0')).join('.') + '.' + String(d.getFullYear()).slice(2);
   function protoCardHtml(pr0, opts) {
     const o = opts || {};
     const lv = liveOf(pr0);
@@ -7243,9 +7245,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const sub = [t ? t.label + (protoNo(pr) ? ' ' + protoNo(pr) : '') : pr.type, o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : '', (pr.participants || '').split('\n')[0]].filter(Boolean);
     return `<div class="card proto ${lv || (pr.draft && !protoSent(pr)) ? 'st-edit' : 'st-done'} ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
-        <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
+        <div class="proto-date">${protoDateStr(d)}</div>
         <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}</div></div>
+        ${pr.pdfLink ? `<a class="btn sm ph-pdf" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(pr.pdfId, protoFileName(pr, 'pdf'), pr.pdfLink)} title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
         <span class="chev" title="הצגת הסיכום כאן">◀</span>
       </div>
       <div class="proto-body">
@@ -7275,6 +7278,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const pr = byId(db.protocols, c.dataset.id);
       // A click on the card opens it again in the edit panel (also after "סיום עריכה"); the arrow shows it in place.
       $('.proto-head', c).addEventListener('click', (e) => {
+        if (e.target.closest('a')) return; // the PDF button on the side of the row
         if (e.target.closest('.chev')) { ui.openProto = ui.openProto === pr.id ? null : pr.id; c.classList.toggle('open'); return; }
         openProtocolForm(pr);
       });
@@ -7443,7 +7447,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
     return `<div class="card dproto ${o.pinned ? 'dp-pinned' : 'st-done'}">
       <a class="proto-head" ${headAttrs}>
-        <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
+        <div class="proto-date">${protoDateStr(d)}</div>
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
