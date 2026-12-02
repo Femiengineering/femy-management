@@ -865,6 +865,10 @@ label.ptk-photo { margin: 0; }
 .seg .seg-lbl { align-self: center; font-size: 12.5px; color: var(--muted); padding: 0 8px; }
 .prtile-more { margin-top: auto; padding-top: 4px; font-size: 12px; color: var(--primary); }
 .dproto { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.dproto.dp-pinned { border-inline-start: 4px solid var(--primary); background: var(--primary-soft); }
+.tpl-tag.tpl-pin { background: var(--primary); color: #fff; }
+.pin-sep { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: var(--muted, #6b7280); font-size: 13px; font-weight: 600; }
+.pin-sep::before, .pin-sep::after { content: ''; flex: 1; border-top: 2px solid var(--border, #e5e7eb); }
 .dproto .proto-head { flex: 1; min-width: 240px; text-decoration: none; color: inherit; }
 .dproto .proto-head:hover .proto-title { text-decoration: underline; }
 .dp-acts { display: flex; gap: 6px; padding: 0 14px 0 18px; flex-wrap: wrap; }
@@ -5152,11 +5156,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     } else if (sec === 'reports') {
       body = `<div class="card card-pad" style="margin-bottom:18px">
           <div class="card-head"><h2>דוחות וסיכומים (${st.protos.length})</h2><span class="doc-acts"><button class="btn sm" data-addphoto title="הוספת תמונה לדוח או לסיכום">📷 הוספת תמונה</button><button class="btn sm primary" data-addproto>+ דוח / סיכום</button></span></div>
-          <div id="projProtos">${st.protos.map((pr) => protoCardHtml(pr, { hideProject: true })).join('') || '<div class="hint">עדיין אין דוחות או סיכומים שנכתבו באתר לפרויקט הזה</div>'}</div>
+          <div id="projProtos">${(() => {
+            const docId = projGdoc(p, projDocKind(p));
+            const live = docId ? dpDocs.find((it) => (gdocOf(it) || {}).id === docId) : null;
+            const list = (live ? [{ drive: live }] : []).concat(st.protos.map((pr) => ({ site: pr, date: pr.date || '' })));
+            return pinnedDocList(list, docId, (e) => (e.drive && (gdocOf(e.drive) || {}).id) || '', (e, pin) => (e.site ? protoCardHtml(e.site, { hideProject: true }) : driveProtoHtml(e.drive, { hideProject: true, pinned: pin })), (e) => e.date);
+          })() || '<div class="hint">עדיין אין דוחות או סיכומים שנכתבו באתר לפרויקט הזה</div>'}</div>
         </div>
         ${dpDocs.length ? `<div class="card card-pad" style="margin-bottom:18px">
           <div class="card-head"><h2>סיכומי פגישות ודוחות מה-Drive (${dpDocs.length})</h2><a href="#protocols" data-dpall>לסיכומים ודוחות</a></div>
-          <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
+          <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k).sort((x, y) => dpListDate(y).localeCompare(dpListDate(x))); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
           <div class="dp-status hint" style="margin:10px 0 0">${driveProtoStatusHtml()}</div>
         </div>` : ''}`;
     } else {
@@ -7410,10 +7419,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const d = new Date(((upd ? o.date : it.date) || todayStr()) + 'T00:00:00');
     const main = it.files[0];
     const sub = [o.showClient && p ? clientKey(p) : '', p && !o.hideProject ? p.name : (!p ? it.group : ''), it.folder && p ? it.folder : ''].filter(Boolean);
-    return `<div class="card dproto st-done">
-      <a class="proto-head" href="${esc(dpUrl(main))}" target="_blank" rel="noopener" title="פתיחת המסמך ב-Google Drive">
+    const pinMain = o.pinned ? (it.files.find((f) => f.ext === 'gdoc') || main) : main;
+    return `<div class="card dproto ${o.pinned ? 'dp-pinned' : 'st-done'}">
+      <a class="proto-head" href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener" title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : 'פתיחת המסמך ב-Google Drive'}">
         <div class="proto-date">${d.getDate()}<small>${d.toLocaleDateString('he-IL', { month: 'short', year: '2-digit' })}</small></div>
-        <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
+        <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener">${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
@@ -7421,6 +7431,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     </div>`;
   }
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
+  // A list of summaries / reports: the Google Docs file being edited (the one every new one is written into) always
+  // first, pinned, then a separator, then all the others newest first. docId: that file; gid(x): the Google Doc of x.
+  function pinnedDocList(items, docId, gid, cardFn, dateOf) {
+    const pin = docId ? items.find((x) => gid(x) === docId) : null;
+    const rest = items.filter((x) => x !== pin).sort((a, b) => (dateOf(b) || '').localeCompare(dateOf(a) || ''));
+    if (!docId) return rest.map(cardFn).join('');
+    const top = pin ? cardFn(pin, true)
+      : `<div class="card dproto dp-pinned"><a class="proto-head" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener" title="פתיחת קובץ ה-Google Docs לעריכה">
+          <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>קובץ ה-Google Docs של הסיכומים</div>
+          <div class="proto-sub">כל סיכום חדש נכתב בקובץ הזה</div></div></a>
+        <div class="dp-acts"><a class="btn sm primary" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">✏️ עריכה</a></div></div>`;
+    return top + (rest.length ? `<div class="pin-sep"><span>כל הסיכומים, מהאחרון לראשון (${rest.length})</span></div>` + rest.map((x) => cardFn(x, false)).join('') : '');
+  }
 
   // ---------- Where the summaries sit in Drive: the folder and the Google Doc of a project / client ----------
   const dpNorm = (s) => String(s || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
@@ -7593,7 +7616,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <button class="btn sm" data-slotnew="${esc(openS)}">➕ ${slotIsMeet(openS) ? 'סיכום חדש' : 'דוח חדש'}</button>
           ${r && r.pdfLink && r.pdfFor === r.docId ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener">📑 PDF</a>` : ''}
           <button class="btn sm" data-slotmore="${esc(openS)}">⋯</button></div>
-        ${items.map((it) => driveProtoHtml(it, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
+        ${pinnedDocList(items, (r && r.docId) || ((items.length ? dpWhere(items).doc : null) || {}).id || '', (it) => (gdocOf(it) || {}).id, (it, pin) => driveProtoHtml(it, { hideProject: true, pinned: pin }), dpListDate) || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
     } else if (openP) {
       // One project: all of its documents.
       const items = all.filter((e) => e.p === openP);
@@ -7602,7 +7625,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div class="group-head"><h2><a href="${projectHref(openP)}">${esc(openP.name)}</a></h2><span class="count">${items.length} מסמכים · ${KIND_LABEL[kind]}</span>
           <button class="btn sm primary" data-pcedit="${esc(openP.id)}">${projDraft(openP, kind) ? '✏️ המשך עריכה' : '+ ' + KIND_LABEL[kind] + ' חדש'}</button>
           <button class="btn sm" data-pcmore="${esc(openP.id)}">⋯</button></div>
-        ${items.map((e) => cardHtml(e, { hideProject: true })).join('') || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
+        ${pinnedDocList(items, projGdoc(openP, kind), (e) => (e.drive && (gdocOf(e.drive) || {}).id) || '', (e, pin) => cardHtml(e, { hideProject: true, pinned: pin }), (e) => e.date) || '<div class="card empty">אין עדיין מסמכים בפרויקט</div>'}`;
     } else if (cname && byDate) {
       // One client by date: all of its documents (general and of its projects), newest first.
       body = `<button class="btn sm ghost" data-clback style="margin-bottom:10px">→ כל הלקוחות</button>
