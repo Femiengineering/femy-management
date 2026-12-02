@@ -4103,6 +4103,44 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (r.blocks && !CDoc.isClean(r.blocks)) return '<span>✎ שינויים ממתינים, ייכתבו לקובץ בעוד רגע</span>';
     return r.syncedAt ? `<span>✓ מסונכרן עם הקובץ · ${esc(fmtStamp(r.syncedAt))}</span>` : '';
   }
+  // ---------- Bullets while typing, as in Word (reports, meeting summaries, the client's status report) ----------
+  // "- " (or "* ") at the start of a line turns into a bullet "• ". Enter on a bullet line starts the next bullet;
+  // Enter on an empty bullet ends the list; Backspace right after the bullet takes it away; Shift+Enter: a plain new line.
+  const BUL = '• ';
+  const bulTa = (t) => !!(t && t.tagName === 'TEXTAREA' && t.matches('.pv-form textarea, textarea.crep-in') && !t.matches('[name=participants], [name=subject], [name=copies], [name=emailTo]'));
+  // Through the browser's own typing, so Ctrl+Z undoes it like any other typing and the usual saving runs.
+  function taReplace(ta, s, e, text) {
+    ta.setSelectionRange(s, e);
+    let ok = false;
+    try { ok = document.execCommand(text ? 'insertText' : 'delete', false, text); } catch (x) {}
+    if (!ok || ta.value.slice(s, s + text.length) !== text) { ta.setRangeText(text, s, e, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  document.addEventListener('input', (e) => {
+    const ta = e.target;
+    if (!bulTa(ta) || (e.inputType && !/^insert/.test(e.inputType))) return;
+    const p = ta.selectionStart; if (p !== ta.selectionEnd || ta.value[p - 1] !== ' ') return;
+    const ls = ta.value.lastIndexOf('\n', p - 1) + 1;
+    const m = /^([ \t]*)[-*] $/.exec(ta.value.slice(ls, p));
+    if (m) taReplace(ta, ls + m[1].length, p, BUL);
+  });
+  document.addEventListener('keydown', (e) => {
+    const ta = e.target;
+    if ((e.key !== 'Enter' && e.key !== 'Backspace') || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !bulTa(ta)) return;
+    const v = ta.value, p = ta.selectionStart, q = ta.selectionEnd;
+    const ls = v.lastIndexOf('\n', p - 1) + 1;
+    const m = /^([ \t]*)•[ \t]/.exec(v.slice(ls));
+    if (!m) return;
+    const bs = ls + m[0].length; // where the text after the bullet starts
+    if (e.key === 'Backspace') {
+      if (p === q && p === bs) { e.preventDefault(); taReplace(ta, ls + m[1].length, bs, ''); }
+      return;
+    }
+    if (e.shiftKey || p < bs) return;
+    let le = v.indexOf('\n', q); if (le < 0) le = v.length;
+    e.preventDefault();
+    if (p === q && !v.slice(bs, le).trim()) taReplace(ta, ls + m[1].length, le, ''); // an empty bullet: the list ends
+    else taReplace(ta, p, q, '\n' + m[1] + BUL);
+  });
   const growTa = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
   function renderClientRep(el, name) {
     if (ensureClientRep(name)) save();
@@ -6975,6 +7013,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const RED_RE = /\{\{([\s\S]*?)\}\}/g;
   const redParts = (t) => { const out = []; let at = 0; String(t || '').replace(RED_RE, (m, x, i) => { if (i > at) out.push([t.slice(at, i), false]); if (x) out.push([x, true]); at = i + m.length; return m; }); if (at < String(t || '').length) out.push([String(t).slice(at), false]); return out; };
   const noRed = (t) => String(t || '').replace(RED_RE, '$1');
+  // A bullet line: "• " at its start (typing "- " at the start of a line turns into it, see the bullets while typing).
+  const BUL_RE = /^\s*•\s+/;
   const cellOf = (s, bold, flags) => (s || '').split('\n').map((x) => x.replace(/\s+$/, '')).filter((x, i, a) => x || (i && i < a.length - 1)).map((t) => Object.assign({ t, b: !!bold }, flags));
   // Columns that a split topic shares: one number and one topic cell over all its rows.
   const PROTO_MERGED = ['num', 'topic'];
@@ -7099,7 +7139,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     .fdoc .pd-split-i img.pd-img { max-height: 200px; margin: 0 0 4px; }
     .fdoc .pd-title { font-weight: bold; margin: 14px 0 6px; break-after: avoid; }
     .fdoc .pd-note { text-align: center; font-weight: bold; margin-top: 14px; }
-    .fdoc p { margin: 0 0 6px; white-space: pre-wrap; } .fdoc ol { margin: 0; padding-inline-start: 22px; } .fdoc li { margin-bottom: 3px; }`;
+    .fdoc p { margin: 0 0 6px; white-space: pre-wrap; }
+    .fdoc .pd-li { padding-inline-start: 1.2em; text-indent: -1.2em; } .fdoc .pd-li .pd-bul { display: inline-block; width: 1.2em; text-indent: 0; }
+    .fdoc td.c-topic .pd-li, .fdoc td.c-owner .pd-li, .fdoc td.c-due .pd-li, .fdoc td.c-num .pd-li { text-align: right; } .fdoc ol { margin: 0; padding-inline-start: 22px; } .fdoc li { margin-bottom: 3px; }`;
   document.head.insertAdjacentHTML('beforeend', '<style>' + PROTO_DOC_CSS + '</style>');
 
   // HTML for the card and for the PDF print view.
@@ -7109,12 +7151,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return cellLinesHtml(cell);
   };
   const cellLinesHtml = (cell) => cell.map((l) => {
-    if (l.img) return photoImg(l.img, 'pd-img', l.sc);
-    let h = l.r ? esc(noRed(l.t)) : redParts(l.t).map(([x, r]) => (r ? `<span class="red">${esc(x)}</span>` : esc(x))).join('');
+    if (l.img) return { h: photoImg(l.img, 'pd-img', l.sc) };
+    const bul = BUL_RE.test(l.t); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
+    let h = l.r ? esc(noRed(t)) : redParts(t).map(([x, r]) => (r ? `<span class="red">${esc(x)}</span>` : esc(x))).join('');
     if (l.u) h = `<u>${h}</u>`;
     if (l.b) h = `<b>${h}</b>`;
-    return l.r ? `<span class="red">${h}</span>` : h;
-  }).join('<br>');
+    if (l.r) h = `<span class="red">${h}</span>`;
+    // A bullet line ("• ", typed as "- "): the bullet hangs at the side, wrapped lines start under the text, as in Word.
+    return bul ? { h: `<div class="pd-li"><span class="pd-bul">•</span>${h}</div>`, block: true } : { h };
+  }).reduce((a, x, i, arr) => a + (i && !x.block && !arr[i - 1].block ? '<br>' : '') + x.h, '');
   // How many rows the merged cells of row j cover: the row and the split rows after it.
   const protoSpan = (rows, j) => { let k = j + 1; while (k < rows.length && rows[k].cont) k++; return k - j; };
   function protoDocHtml(doc) {
@@ -7131,7 +7176,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
               : `<td class="c-${bl.cols[i][2]}"${PROTO_MERGED.includes(bl.cols[i][2]) && protoSpan(bl.rows, j) > 1 ? ` rowspan="${protoSpan(bl.rows, j)}"` : ''}${r.spanLast > 1 && i === r.length - 1 ? ` colspan="${r.spanLast}"` : ''}>${cellHtml(c)}</td>`)).join('')}</tr>`)).join('')}</tbody></table>`;
       }
       if (bl.kind === 'note') return `<p class="pd-note">${esc(bl.text)}</p>`;
-      return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => `<p>${esc(x)}</p>`).join('')}`;
+      return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => (BUL_RE.test(x) ? `<p class="pd-li"><span class="pd-bul">•</span>${esc(x.replace(BUL_RE, ''))}</p>` : `<p>${esc(x)}</p>`)).join('')}`;
     }).join('')}</div>`;
   }
 
@@ -9056,8 +9101,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       + `<pic:nvPicPr><pic:cNvPr id="${1000 + n}" name="photo${n}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
       + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   }
-  const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => l.img ? wImgPara(l.img, w, l.sc)
-    : wPara((l.r ? [[noRed(l.t), true]] : redParts(l.t).length ? redParts(l.t) : [['', false]]).map(([x, r]) => wRun(x, { bold: l.b || o.bold, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) })).join(''), { after: 20, center: o.center })).join('');
+  const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => {
+    if (l.img) return wImgPara(l.img, w, l.sc);
+    // A bullet line: the bullet, a tab, and the text, with a hanging indent (wrapped lines start under the text).
+    const bul = BUL_RE.test(l.t || ''); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
+    const ro = (r) => ({ bold: l.b || o.bold, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) });
+    const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r]) => wRun(x, ro(r))).join('');
+    return wPara((bul ? wRun('•', Object.assign(ro(l.r), { u: false })) + '<w:r><w:tab/></w:r>' : '') + runs, { after: 20, center: o.center && !bul, indent: bul });
+  }).join('');
   // Photos at the left of the text: a borderless table of two cells inside the cell (the text at the right).
   function wSplit(w, text, imgs, o) {
     const inner = Math.max(1200, w - 160); const iw = Math.round(inner * 0.42), tw = inner - iw;
@@ -9183,7 +9234,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           body += wTbl(widths, rows);
         } else if (bl.kind === 'note') body += wPara(wRun(bl.text, { bold: true }), { before: 200, center: true });
         else if (bl.list) bl.list.forEach((x, i) => { body += wPara(wRun((i + 1) + '.\t' + x), { indent: true, after: 60 }); });
-        else bl.paras.forEach((x) => { body += wPara(wRun(x)); });
+        else bl.paras.forEach((x) => { body += BUL_RE.test(x) ? wPara(wRun('•') + '<w:r><w:tab/></w:r>' + wRun(x.replace(BUL_RE, '')), { indent: true, after: 60 }) : wPara(wRun(x)); });
       });
       const i1 = docXml.indexOf('<w:body>') + '<w:body>'.length;
       const i2 = docXml.lastIndexOf('<w:sectPr');
