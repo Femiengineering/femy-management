@@ -16,28 +16,36 @@
 
   const rid = () => Math.random().toString(36).slice(2, 10);
   const RED_RE = /\{\{([\s\S]*?)\}\}/g;
-  const plain = (t) => String(t == null ? '' : t).replace(RED_RE, '$1').replace(/\{\{|\}\}/g, '');
-  // Per character of the plain text: red or not (from the {{ }} marks).
-  function redFlags(t) {
-    const out = []; let on = false; const v = String(t == null ? '' : t);
+  // Bold text is written **...** (only in a text that is not bold as a whole, such as a heading).
+  // Per character of the plain text: red / bold or not (from the marks), and the plain text itself.
+  function flags(t) {
+    const red = [], bold = []; let r = false, b = false, txt = ''; const v = String(t == null ? '' : t);
     for (let i = 0; i < v.length; ) {
-      if (!on && v.startsWith('{{', i)) { on = true; i += 2; continue; }
-      if (on && v.startsWith('}}', i)) { on = false; i += 2; continue; }
-      out.push(on && v[i] !== '\n'); i++;
+      if (!r && v.startsWith('{{', i) && v.indexOf('}}', i + 2) >= 0) { r = true; i += 2; continue; }
+      if (r && v.startsWith('}}', i)) { r = false; i += 2; continue; }
+      if (v.startsWith('**', i) && (b || v.indexOf('**', i + 2) >= 0)) { b = !b; i += 2; continue; }
+      red.push(r && v[i] !== '\n'); bold.push(b && v[i] !== '\n'); txt += v[i]; i++;
     }
-    return out;
+    return { red, bold, txt };
   }
-  // The text with {{ }} around its red parts, line by line (flags: one per character).
-  function marked(text, flags) {
-    let out = '', on = false;
+  const plain = (t) => flags(t).txt;
+  // The text with {{ }} around its red parts and ** ** around its bold parts (flags: one per character).
+  function marked(text, reds, bolds) {
+    let out = '', r = false, b = false;
     for (let i = 0; i < text.length; i++) {
-      const r = !!flags[i] && text[i] !== '\n' && text[i] !== '\u000b';
-      if (on && !r) { out += '}}'; on = false; }
-      if (!on && r) { out += '{{'; on = true; }
+      const nr = !!reds[i] && text[i] !== '\n' && text[i] !== '\u000b';
+      const nb = !!(bolds && bolds[i]) && text[i] !== '\n' && text[i] !== '\u000b';
+      if (b && !nb) { out += '**'; b = false; }
+      if (r && !nr) { if (b) { out += '**'; b = false; } out += '}}'; r = false; }
+      if (!r && nr) { if (b) { out += '**'; b = false; } out += '{{'; r = true; }
+      if (!b && nb) { out += '**'; b = true; }
       out += text[i];
     }
-    return on ? out + '}}' : out;
+    return out + (b ? '**' : '') + (r ? '}}' : '');
   }
+  // A unit (paragraph or cell) that is bold as a whole shows no ** marks.
+  const allBold = (lines) => lines.some((l) => l.text.length) && lines.every((l) => l.bolds.every(Boolean));
+  const markUnit = (lines) => { const ab = allBold(lines); return lines.map((l) => marked(l.text, l.reds, ab ? null : l.bolds)).join('\n'); };
   const isRed = (st) => { const v = st && st.foregroundColor && st.foregroundColor.color && st.foregroundColor.color.rgbColor; return !!v && (v.red || 0) >= 0.6 && (v.green || 0) <= 0.35 && (v.blue || 0) <= 0.35; };
   const STYLE_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'fontSize', 'foregroundColor', 'backgroundColor', 'weightedFontFamily', 'baselineOffset'];
 
@@ -50,17 +58,17 @@
     let text = ''; const runs = [];
     els.forEach((e) => {
       if (!e.textRun) return;
-      runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {}, red: isRed(e.textRun.textStyle) });
+      runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {}, red: isRed(e.textRun.textStyle), bold: !!(e.textRun.textStyle || {}).bold });
       text += e.textRun.content || '';
     });
     const s0 = els.length ? els[0].startIndex : 0;
     if (text.endsWith('\n')) text = text.slice(0, -1);
     const styleAt = (i) => { const r = runs.find((x) => i >= x.s && i < x.e) || runs[runs.length - 1]; return r ? r.style : {}; };
     const lines = []; let off = 0;
-    const redAt = (i) => { const r = runs.find((x) => i >= x.s && i < x.e); return !!(r && r.red); };
+    const runAt = (i) => runs.find((x) => i >= x.s && i < x.e) || {};
     text.split('\u000b').forEach((t) => {
-      const reds = Array.from(t, (ch, k) => redAt(s0 + off + k));
-      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, mx: marked(t, reds), reds, style: styleAt(s0 + off) }); off += t.length + 1;
+      const reds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).red), bolds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).bold);
+      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, reds, bolds, style: styleAt(s0 + off) }); off += t.length + 1;
     });
     const named = (par.paragraphStyle && par.paragraphStyle.namedStyleType) || '';
     const m = named.match(/^HEADING_(\d)$/);
@@ -83,7 +91,7 @@
         const ro = content.some((x) => !x.paragraph) || pars.some((p) => p.ro);
         // A cell's lines: its paragraphs, each split at its soft line breaks.
         const lines = [].concat(...pars.map((p) => p.lines));
-        return { ro, lines, text: lines.map((l) => l.mx).join('\n'), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold) };
+        return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold) };
       }),
     }));
     return { t: 'tbl', start: el.startIndex, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
@@ -96,7 +104,7 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: p.lines.map((l) => l.mx).join('\n'), bold: p.bold });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
@@ -266,20 +274,26 @@
     if (!m || !l || m.ro || l.ro) return;
     const x = norm(m.x);
     if (plain(x) !== l.lines.map((ln) => ln.text).join('\n') || x === l.text) return;
-    const want = redFlags(x);
-    let k = 0;
-    l.lines.forEach((ln, li) => {
-      if (li) k++; // the '\n' between lines
-      let i = 0;
-      while (i < ln.text.length) {
-        const w = !!want[k + i];
-        if (w === !!ln.reds[i]) { i++; continue; }
-        let j = i; while (j < ln.text.length && !!want[k + j] === w && w !== !!ln.reds[j]) j++;
-        out.push({ updateTextStyle: { range: { startIndex: ln.s + i, endIndex: ln.s + j }, textStyle: { foregroundColor: w ? RED : BLACK }, fields: 'foregroundColor' } });
-        i = j;
-      }
-      k += ln.text.length;
-    });
+    const f = flags(x);
+    // A text bold as a whole in the file, with no ** on the site, stays as it is.
+    const doBold = !(allBold(l.lines) && !/\*\*/.test(x));
+    const diff = (want, key, style) => {
+      let k = 0;
+      l.lines.forEach((ln, li) => {
+        if (li) k++; // the '\n' between lines
+        let i = 0;
+        while (i < ln.text.length) {
+          const w = !!want[k + i];
+          if (w === !!ln[key][i]) { i++; continue; }
+          let j = i; while (j < ln.text.length && !!want[k + j] === w && w !== !!ln[key][j]) j++;
+          out.push({ updateTextStyle: { range: { startIndex: ln.s + i, endIndex: ln.s + j }, textStyle: style(w), fields: key === 'reds' ? 'foregroundColor' : 'bold' } });
+          i = j;
+        }
+        k += ln.text.length;
+      });
+    };
+    diff(f.red, 'reds', (w) => ({ foregroundColor: w ? RED : BLACK }));
+    if (doBold) diff(f.bold, 'bolds', (w) => ({ bold: w }));
   }
   function colorRequests(blocks, live) {
     const out = [];

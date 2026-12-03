@@ -403,6 +403,11 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rt button { border: none; background: none; cursor: pointer; font-size: 13px; padding: 3px; border-radius: 6px; }
 .crep-rt button:hover { background: var(--primary-soft); }
 .crep-tip { margin: 0 2px 8px; }
+.crep-pw { display: flex; gap: 2px; align-items: flex-start; }
+.crep-pw > .crep-in { flex: 1; min-width: 0; }
+.crep-pw > .crep-opt { flex: none; border: none; background: none; cursor: pointer; font-size: 16px; font-weight: 700; line-height: 1; padding: 6px 7px; border-radius: 6px; opacity: .2; transition: opacity .12s; }
+.crep-pw:hover > .crep-opt, .crep-pw:focus-within > .crep-opt { opacity: 1; }
+.crep-pw > .crep-opt:hover { background: var(--primary-soft); }
 .crep-tools { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin: -4px -4px 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
 .crep-t tr.crep-sub td:not(.crep-rt) { border-top-style: dashed; }
 .crep-rt .crep-up-b { font-size: 11px; }
@@ -4433,7 +4438,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
       if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: נערכת רק ב-Google Docs">${b.x ? esc(b.x) + ' ' : ''}🖼️</div>`;
-      const ta = `<textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>`;
+      const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט והדגשה">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
         const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
@@ -4448,7 +4453,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -4545,12 +4550,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
-          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. טקסט בין {{ }} הוא טקסט אדום: מסמנים טקסט ולוחצים על A האדומה או השחורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. גם צבע טקסט והדגשה נמצאים שם: מסמנים טקסט ובוחרים ב-⋯ של השורה. טקסט בין {{ }} הוא אדום, וטקסט בין ** ** מודגש. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
-          <div class="crep-split"><div class="card card-pad crep"><div class="crep-tools"><span>צבע הטקסט המסומן:</span><button type="button" class="btn sm pi-red" data-crred title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת). נכתב באדום גם בקובץ"><b>A</b></button><button type="button" class="btn sm pi-black" data-crblack title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><span class="hint" style="margin-inline-start:6px">אופציות לשורה (פיצול, הוספה, הזזה, מחיקה): בכפתור ⋯ שליד השורה</span></div>${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
+          <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
             <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">הקובץ עצמו, בעיצוב שלו. מתעדכן אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
               <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}" src="https://docs.google.com/document/d/${encodeURIComponent(id)}/preview"></iframe></div></div>`}
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
@@ -4605,19 +4610,26 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         clearTimeout(st.typeT);
         st.typeT = setTimeout(() => { save(); $$('[data-repstatus]', page).forEach((x) => { x.innerHTML = repStatusHtml(name); }); scheduleRepSync(name, 2500); }, 700);
       });
-      // Red / black: on the text marked in the field last typed in, as in the other reports and summaries.
-      const colorBtn = (sel, fn, msg) => { const b = $(sel, page); if (!b) return; b.addEventListener('mousedown', (e) => e.preventDefault());
-        b.addEventListener('click', () => { const f = redField && box.contains(redField) ? redField : null; if (!f || !fn(f)) toast(msg); }); };
-      colorBtn('[data-crred]', redToggle, 'סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
-      colorBtn('[data-crblack]', blackSet, 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
-      // The row's options, in one menu ("⋯"), so the rows are not loaded with buttons.
+      // The row's options, in one menu ("⋯"), so the rows are not loaded with buttons. Text color and bold work on
+      // the text marked in the row (or paragraph), as in the other reports and summaries.
+      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt]')) e.preventDefault(); }, true);
       box.addEventListener('click', (e) => {
         const ob = e.target.closest('[data-rowopt]'); if (!ob) return;
         e.preventDefault(); e.stopPropagation();
-        const hid = ob.nextElementSibling; const go = (sel) => () => { const b = hid && $(sel, hid); if (b) b.click(); };
+        const hid = ob.nextElementSibling && ob.nextElementSibling.matches('span[hidden]') ? ob.nextElementSibling : null;
+        const go = (sel) => () => { const b = hid && $(sel, hid); if (b) b.click(); };
         const has = (sel) => !!(hid && $(sel, hid));
+        const scope = ob.closest('tr') || ob.closest('.crep-pw');
+        const fmt = (fn, msg) => () => { const f = redField && scope.contains(redField) ? redField : null; if (!f || !fn(f)) toast(msg); };
+        const fmtItems = [
+          { label: '🔴 צבע אדום לטקסט המסומן', fn: fmt(redToggle, 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז בחרו "צבע אדום"') },
+          { label: '⚫ החזרה לשחור', fn: fmt(blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור') },
+          { label: '𝐁 הדגשה (Bold) של הטקסט המסומן', fn: fmt(boldToggle, 'סמנו קודם בשורה את הטקסט להדגשה, ואז בחרו "הדגשה"') },
+        ];
+        if (!hid) { mbMenu(ob, fmtItems, { align: 'end' }); return; }
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
+          { sep: true }, ...fmtItems, { sep: true },
           { label: '➕ הוספת שורה מתחת', fn: go('[data-addrow]') },
           { label: '▲ הזזה למעלה', fn: go('[data-mvrow$=".-1"]') },
           { label: '▼ הזזה למטה', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') },
@@ -7451,8 +7463,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // A cell is a list of lines: [{ t: text, b: bold }].
   // Red text inside a field: {{...}} (the "A" button in the form). Split into [text, red] parts; noRed takes the marks out.
   const RED_RE = /\{\{([\s\S]*?)\}\}/g;
-  const redParts = (t) => { const out = []; let at = 0; String(t || '').replace(RED_RE, (m, x, i) => { if (i > at) out.push([t.slice(at, i), false]); if (x) out.push([x, true]); at = i + m.length; return m; }); if (at < String(t || '').length) out.push([String(t).slice(at), false]); return out; };
-  const noRed = (t) => String(t || '').replace(RED_RE, '$1');
+  // Bold text: **...** (the "B" in a row's options). redParts -> [text, red, bold] parts.
+  const redParts = (t) => {
+    const v = String(t || ''); const out = []; let red = false, bold = false, buf = '';
+    const push = () => { if (buf) out.push([buf, red, bold]); buf = ''; };
+    for (let i = 0; i < v.length; ) {
+      if (!red && v.startsWith('{{', i) && v.indexOf('}}', i + 2) >= 0) { push(); red = true; i += 2; continue; }
+      if (red && v.startsWith('}}', i)) { push(); red = false; i += 2; continue; }
+      if (v.startsWith('**', i) && (bold || v.indexOf('**', i + 2) >= 0)) { push(); bold = !bold; i += 2; continue; }
+      buf += v[i]; i++;
+    }
+    push(); return out;
+  };
+  const noRed = (t) => String(t || '').replace(RED_RE, '$1').replace(/\*\*([\s\S]*?)\*\*/g, '$1');
   // A list line: "- " at its start (also "– " and "• " from before). In the document the dash stands at a fixed
   // distance from the right edge and the text after it starts at one fixed line, wrapped lines too, as in Word.
   const BUL_RE = /^\s*[-–•]\s+/;
@@ -7594,7 +7617,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const cellLinesHtml = (cell) => cell.map((l) => {
     if (l.img) return { h: photoImg(l.img, 'pd-img', l.sc) };
     const bul = BUL_RE.test(l.t); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
-    let h = l.r ? esc(noRed(t)) : redParts(t).map(([x, r]) => (r ? `<span class="red">${esc(x)}</span>` : esc(x))).join('');
+    let h = l.r ? esc(noRed(t)) : redParts(t).map(([x, r, bo]) => { const e = bo ? `<b>${esc(x)}</b>` : esc(x); return r ? `<span class="red">${e}</span>` : e; }).join('');
     if (l.u) h = `<u>${h}</u>`;
     if (l.b) h = `<b>${h}</b>`;
     if (l.r) h = `<span class="red">${h}</span>`;
@@ -8688,7 +8711,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div id="protoAskBar"></div>
         <div id="protoItems"></div>
         <button type="button" class="btn sm" data-additem style="margin-top:8px">+ נושא</button>
-        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} לטקסט באדום: מסמנים אותו ולוחצים על <b style="color:#e00000">A</b>, ולהחזרה לשחור על <b>A</b> השחור (בטופס הוא מופיע בין {{ }}, ובמסמך באדום).</span></div>
+        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} צבע טקסט והדגשה: מסמנים את הטקסט, ובכפתור "⋯ אופציות" של הסעיף בוחרים אדום, שחור או הדגשה (בטופס טקסט אדום מופיע בין {{ }} וטקסט מודגש בין ** **, ובמסמך באדום ובהדגשה).</span></div>
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
@@ -9351,6 +9374,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     f.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
+  // The bold button: **...** around the marked text (line by line), or taken off when it is already bold.
+  function boldToggle(f) {
+    const v = f.value; let a = f.selectionStart, b = f.selectionEnd;
+    if (a == null || a === b) return false;
+    if (v.slice(a - 2, a) === '**' && v.slice(b, b + 2) === '**') { a -= 2; b += 2; }
+    const sel = v.slice(a, b);
+    const isB = /^\*\*[\s\S]*\*\*$/.test(sel.trim()) && !sel.trim().slice(2, -2).includes('**');
+    const next = isB ? sel.replace(/\*\*/g, '') : sel.replace(/\*\*/g, '').split('\n').map((x) => { const m = x.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + '**' + m[2] + '**' + m[3] : x; }).join('\n');
+    f.value = v.slice(0, a) + next + v.slice(b);
+    f.focus(); f.setSelectionRange(a, a + next.length);
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
   // Picks photos from the project's latest photos in Drive ("תיעוד", the project's gallery), shown in host;
   // onIds gets the chosen ones as report photos. A second click closes it. where: "לסעיף" / "לסטטוס הכללי".
   async function protoDocPick(host, where, onIds) {
@@ -9411,8 +9447,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl, photoIds(askOf(it, n).photos).length) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
+        <button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, הזזה, מחיקה">⋯ אופציות</button><span hidden>
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
-        <button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></div>
+        <button type="button" data-bold></button><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></span></div>
       <div class="pi-fields pi-${tpl}">${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
@@ -9466,6 +9503,29 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       });
       // Black: the marked text back to black, in the same field as the red button.
+      $('[data-bold]', row).addEventListener('click', () => {
+        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        if (!f || !boldToggle(f)) toast('סמנו קודם את הטקסט להדגשה, ואז בחרו "הדגשה"');
+      });
+      // The row's options, in one menu.
+      const ob = $('[data-rowopt]', row);
+      ob.addEventListener('mousedown', (e) => e.preventDefault()); // the marked text stays marked
+      ob.addEventListener('click', (e) => {
+        e.preventDefault();
+        const go = (sel) => () => { const b = $(sel, row); if (b) b.click(); };
+        mbMenu(ob, [
+          { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-split]') },
+          { sep: true },
+          { label: '🔴 צבע אדום לטקסט המסומן', fn: go('[data-red]') },
+          { label: '⚫ החזרה לשחור', fn: go('[data-black]') },
+          { label: '𝐁 הדגשה (Bold) של הטקסט המסומן', fn: go('[data-bold]') },
+          { sep: true },
+          { label: '▲ הזזה למעלה', fn: go('[data-up]') },
+          { label: '▼ הזזה למטה', fn: go('[data-down]') },
+          { sep: true },
+          { label: isSub(n) ? '🗑 מחיקת השורה' : '🗑 מחיקת הסעיף', fn: go('[data-del]') },
+        ], { align: 'end' });
+      });
       const blackBtn = $('[data-black]', row);
       blackBtn.addEventListener('mousedown', (e) => e.preventDefault());
       blackBtn.addEventListener('click', () => {
@@ -9724,8 +9784,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (l.img) return wImgPara(l.img, w, l.sc);
     // A bullet line: the bullet, a tab, and the text, with a hanging indent (wrapped lines start under the text).
     const bul = BUL_RE.test(l.t || ''); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
-    const ro = (r) => ({ bold: l.b || o.bold, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) });
-    const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r]) => wRun(x, ro(r))).join('');
+    const ro = (r, bo) => ({ bold: l.b || o.bold || !!bo, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) });
+    const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r, bo]) => wRun(x, ro(r, bo))).join('');
     return wPara((bul ? wRun('-', Object.assign(ro(l.r), { u: false })) + '<w:r><w:tab/></w:r>' : '') + runs, { after: 20, center: o.center && !bul, indent: bul });
   }).join('');
   // Photos at the left of the text: a borderless table of two cells inside the cell (the text at the right).
