@@ -5,13 +5,40 @@
 // הסנכרון דו-כיווני ברמת התא: מה ששונה באתר נכתב לקובץ, ומה ששונה ישירות בקובץ (ולא באתר) נטען לאתר.
 //
 // The site's model of a document (stored per client):
-//   blocks: [ { t: 'p', h, x, b, ro } | { t: 'tbl', rows: [{ id, c: [{ x, b, ro, sp, hid, bg, bold }] }], base: [rowId] } | { t: 'x' } ]
+//   blocks: [ { t: 'p', h, x, b, ro } | { t: 'tbl', rows: [{ id, c: [{ x, b, ro, sp, rs, hid, bg, bold }], up }], base: [rowId] } | { t: 'x' } ]
 //   x: the text as edited on the site, b: the text as it was in the document at the last sync.
+//   Red text is written {{...}} inside x and b (line by line), as in the site's other reports and summaries; it is
+//   red in the document. A row with up: [columns] is a split row ("פיצול שורה"): those cells are merged with the
+//   row above it in the document (the same topic over two rows).
 //   Lines are separated by '\n' (inside a top-level paragraph they are soft line breaks, inside a cell they are paragraphs).
 (function (root) {
   'use strict';
 
   const rid = () => Math.random().toString(36).slice(2, 10);
+  const RED_RE = /\{\{([\s\S]*?)\}\}/g;
+  const plain = (t) => String(t == null ? '' : t).replace(RED_RE, '$1').replace(/\{\{|\}\}/g, '');
+  // Per character of the plain text: red or not (from the {{ }} marks).
+  function redFlags(t) {
+    const out = []; let on = false; const v = String(t == null ? '' : t);
+    for (let i = 0; i < v.length; ) {
+      if (!on && v.startsWith('{{', i)) { on = true; i += 2; continue; }
+      if (on && v.startsWith('}}', i)) { on = false; i += 2; continue; }
+      out.push(on && v[i] !== '\n'); i++;
+    }
+    return out;
+  }
+  // The text with {{ }} around its red parts, line by line (flags: one per character).
+  function marked(text, flags) {
+    let out = '', on = false;
+    for (let i = 0; i < text.length; i++) {
+      const r = !!flags[i] && text[i] !== '\n' && text[i] !== '\u000b';
+      if (on && !r) { out += '}}'; on = false; }
+      if (!on && r) { out += '{{'; on = true; }
+      out += text[i];
+    }
+    return on ? out + '}}' : out;
+  }
+  const isRed = (st) => { const v = st && st.foregroundColor && st.foregroundColor.color && st.foregroundColor.color.rgbColor; return !!v && (v.red || 0) >= 0.6 && (v.green || 0) <= 0.35 && (v.blue || 0) <= 0.35; };
   const STYLE_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'fontSize', 'foregroundColor', 'backgroundColor', 'weightedFontFamily', 'baselineOffset'];
 
   // ---------- Reading a document (Docs API JSON) into a "live" view with the index of every line ----------
@@ -23,14 +50,18 @@
     let text = ''; const runs = [];
     els.forEach((e) => {
       if (!e.textRun) return;
-      runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {} });
+      runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {}, red: isRed(e.textRun.textStyle) });
       text += e.textRun.content || '';
     });
     const s0 = els.length ? els[0].startIndex : 0;
     if (text.endsWith('\n')) text = text.slice(0, -1);
     const styleAt = (i) => { const r = runs.find((x) => i >= x.s && i < x.e) || runs[runs.length - 1]; return r ? r.style : {}; };
     const lines = []; let off = 0;
-    text.split('\u000b').forEach((t) => { lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, style: styleAt(s0 + off) }); off += t.length + 1; });
+    const redAt = (i) => { const r = runs.find((x) => i >= x.s && i < x.e); return !!(r && r.red); };
+    text.split('\u000b').forEach((t) => {
+      const reds = Array.from(t, (ch, k) => redAt(s0 + off + k));
+      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, mx: marked(t, reds), reds, style: styleAt(s0 + off) }); off += t.length + 1;
+    });
     const named = (par.paragraphStyle && par.paragraphStyle.namedStyleType) || '';
     const m = named.match(/^HEADING_(\d)$/);
     return { ro, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold) };
@@ -52,7 +83,7 @@
         const ro = content.some((x) => !x.paragraph) || pars.some((p) => p.ro);
         // A cell's lines: its paragraphs, each split at its soft line breaks.
         const lines = [].concat(...pars.map((p) => p.lines));
-        return { ro, lines, text: lines.map((l) => l.text).join('\n'), sp, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold) };
+        return { ro, lines, text: lines.map((l) => l.mx).join('\n'), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold) };
       }),
     }));
     return { t: 'tbl', start: el.startIndex, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
@@ -65,7 +96,7 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: p.lines.map((l) => l.text).join('\n'), bold: p.bold });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: p.lines.map((l) => l.mx).join('\n'), bold: p.bold });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
@@ -85,7 +116,7 @@
   }
   function cellModel(c) {
     const o = { x: c.text, b: c.text };
-    if (c.ro) o.ro = true; if (c.sp > 1) o.sp = c.sp; if (c.hid) o.hid = true; if (c.bg && c.bg !== '#ffffff') o.bg = c.bg; if (c.bold) o.bold = true;
+    if (c.ro) o.ro = true; if (c.sp > 1) o.sp = c.sp; if (c.rs > 1) o.rs = c.rs; if (c.hid) o.hid = true; if (c.bg && c.bg !== '#ffffff') o.bg = c.bg; if (c.bold) o.bold = true;
     return o;
   }
   // The model's layout still matches the document's (same blocks, and each table has the rows the model last saw there).
@@ -102,7 +133,7 @@
   // Nothing was changed on the site since the last sync.
   function isClean(blocks) {
     return (blocks || []).every((m) => m.t === 'p' ? m.ro || m.x === m.b : m.t !== 'tbl' ||
-      (m.rows.length === m.base.length && m.rows.every((r, i) => r.id === m.base[i] && r.c.every((c) => c.ro || c.x === c.b))));
+      (m.rows.length === m.base.length && m.rows.every((r, i) => r.id === m.base[i] && !(r.up && r.up.length) && r.c.every((c) => c.ro || c.x === c.b))));
   }
 
   // ---------- Writing: rows first, then text ----------
@@ -127,7 +158,7 @@
         if (cur.includes(r.id)) return;
         out.push({ insertTableRow: { tableCellLocation: loc(i ? i - 1 : 0), insertBelow: i > 0 } });
         cur.splice(i, 0, r.id);
-        r.c.forEach((c) => { c.b = ''; delete c.ro; delete c.hid; delete c.sp; });
+        r.c.forEach((c, ci) => { c.b = ''; delete c.ro; delete c.sp; delete c.rs; if (!(r.up || []).includes(ci)) delete c.hid; });
       });
       m.base = cur;
     });
@@ -175,7 +206,7 @@
     const x = norm(m.x);
     if (x === m.b) { if (d !== m.b) { m.x = m.b = d; return { ops: [], pulled: true }; } return { ops: [], pulled: false }; }
     m.b = x; m.x = x;
-    return { ops: x === d ? [] : unitOps(l.lines, x.split('\n'), sep), pulled: false };
+    return { ops: plain(x) === plain(d) ? [] : unitOps(l.lines, plain(x).split('\n'), sep), pulled: false };
   }
   // -> { requests, pulled }. The model's tables must have as many rows as the document's.
   function textRequests(blocks, live) {
@@ -191,6 +222,7 @@
           const r = mergeUnit(c, lc, '\n'); ops = ops.concat(r.ops); pulled = pulled || r.pulled;
           ['ro', 'hid', 'bold'].forEach((k) => { if (lc[k]) c[k] = true; else delete c[k]; });
           if (lc.sp > 1) c.sp = lc.sp; else delete c.sp;
+          if (lc.rs > 1) c.rs = lc.rs; else delete c.rs;
           if (lc.bg && lc.bg !== '#ffffff') c.bg = lc.bg; else delete c.bg;
         }));
       }
@@ -214,7 +246,7 @@
         r.c.forEach((cell, ci) => {
           const wc = wr.c[ci]; if (!wc) return;
           take(cell, sr ? sr.c[ci] : null, wc);
-          ['ro', 'hid', 'bold', 'sp', 'bg'].forEach((k) => { if (wc[k] != null) cell[k] = wc[k]; else delete cell[k]; });
+          ['ro', 'hid', 'bold', 'sp', 'rs', 'bg'].forEach((k) => { if (wc[k] != null) cell[k] = wc[k]; else delete cell[k]; });
         });
       });
       c.base = w.base.slice();
@@ -226,10 +258,75 @@
     c.b = w.b;
   }
 
+  // Colors: where the site's red ({{ }}) differs from the document's, on text that is the same in both, the text is
+  // made red, or black. Run after the text was written (on the document as it is then).
+  const RED = { color: { rgbColor: { red: 1, green: 0, blue: 0 } } };
+  const BLACK = { color: { rgbColor: { red: 0, green: 0, blue: 0 } } };
+  function unitColorReqs(m, l, out) {
+    if (!m || !l || m.ro || l.ro) return;
+    const x = norm(m.x);
+    if (plain(x) !== l.lines.map((ln) => ln.text).join('\n') || x === l.text) return;
+    const want = redFlags(x);
+    let k = 0;
+    l.lines.forEach((ln, li) => {
+      if (li) k++; // the '\n' between lines
+      let i = 0;
+      while (i < ln.text.length) {
+        const w = !!want[k + i];
+        if (w === !!ln.reds[i]) { i++; continue; }
+        let j = i; while (j < ln.text.length && !!want[k + j] === w && w !== !!ln.reds[j]) j++;
+        out.push({ updateTextStyle: { range: { startIndex: ln.s + i, endIndex: ln.s + j }, textStyle: { foregroundColor: w ? RED : BLACK }, fields: 'foregroundColor' } });
+        i = j;
+      }
+      k += ln.text.length;
+    });
+  }
+  function colorRequests(blocks, live) {
+    const out = [];
+    (blocks || []).forEach((m, i) => {
+      const l = live.blocks[i]; if (!l || m.t !== l.t) return;
+      if (m.t === 'p') unitColorReqs(m, l, out);
+      else if (m.t === 'tbl') m.rows.forEach((row, ri) => row.c.forEach((c, ci) => unitColorReqs(c, l.rows[ri] && l.rows[ri].cells[ci], out)));
+    });
+    return out;
+  }
+
+  // Split rows: the cells in row.up are merged with the rows above them, up to the topic's first row (the row
+  // whose cell is not hidden). Run after the rows were added. -> { requests, done: [[table, row]] }
+  function mergeRequests(blocks, live) {
+    const out = [], done = [];
+    blocks.forEach((m, i) => {
+      const l = live.blocks[i]; if (m.t !== 'tbl' || !l || l.t !== 'tbl') return;
+      m.rows.forEach((row, ri) => {
+        if (!row.up || !row.up.length || ri === 0) return;
+        row.up.forEach((ci) => {
+          let a = ri - 1; while (a > 0 && l.rows[a].cells[ci] && l.rows[a].cells[ci].hid) a--;
+          const head = l.rows[a] && l.rows[a].cells[ci]; if (!head || head.ro) return;
+          // Already merged over rows above: taken apart first, then merged again with the new row.
+          if (head.rs > 1) out.push({ unmergeTableCells: { tableRange: { tableCellLocation: { tableStartLocation: { index: l.start }, rowIndex: a, columnIndex: ci }, rowSpan: head.rs, columnSpan: 1 } } });
+          out.push({ mergeTableCells: { tableRange: { tableCellLocation: { tableStartLocation: { index: l.start }, rowIndex: a, columnIndex: ci }, rowSpan: ri - a + 1, columnSpan: 1 } } });
+        });
+        done.push([i, ri, row.up.map((ci) => { let a = ri - 1; while (a > 0 && l.rows[a].cells[ci] && l.rows[a].cells[ci].hid) a--; return [a, ci, l.rows[a].cells[ci].lines.length]; })]);
+      });
+    });
+    return { requests: out, done };
+  }
+  // After a merge Google Docs may add the empty line of the merged cell to the topic's cell: it is taken off.
+  function mergeCleanup(done, live) {
+    const out = [];
+    done.forEach(([i, , heads]) => heads.forEach(([a, ci, n]) => {
+      const l = live.blocks[i]; const c = l && l.rows[a] && l.rows[a].cells[ci]; if (!c || c.ro) return;
+      const extra = c.lines.slice(n);
+      if (!extra.length || extra.some((x) => x.text) || !c.lines[n - 1]) return;
+      out.push({ at: c.lines[n - 1].e, req: { deleteContentRange: { range: { startIndex: c.lines[n - 1].e, endIndex: extra[extra.length - 1].e } } } });
+    }));
+    return out.sort((x, y) => y.at - x.at).map((x) => x.req);
+  }
+
   // A new row for a table: as many empty cells as the row it is added after.
   const newRow = (like) => ({ id: rid(), c: (like ? like.c : [{}]).map(() => ({ x: '', b: '' })) });
 
-  const api = { fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, adopt, newRow, rid };
+  const api = { fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
