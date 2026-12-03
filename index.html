@@ -4235,13 +4235,29 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   // "סיום עריכה": the changes are written into the Google Doc, and the document is kept as a PDF in the folder.
   // Ending it again replaces that PDF; a new report ("+ דוח חדש") gets a PDF of its own.
+  const finishing = {};
   async function finishClientRep(k) {
     const r = clientRep(k); if (!r || !r.docId) return;
+    if (finishing[k]) { toast('סיום העריכה כבר בתהליך...'); return; }
+    finishing[k] = true;
+    try { await finishClientRepRun(k, r); } finally { delete finishing[k]; updateRepView(k); render(); }
+  }
+  async function finishClientRepRun(k, r) {
+    toast('מסיים את העריכה: כותב את השינויים לקובץ...');
     try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
-    catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
-    await syncClientRep(k, { interactive: true });
+    catch (e) { toast('סיום העריכה נכשל: החיבור ל-Google נכשל (' + gErr(e) + ')'); return; }
     const st = repSt(k);
-    if (st.err) { toast('ה-PDF לא נשמר: ' + st.err); return; }
+    // A sync already running (from the last typing): waited for, so its changes are in the file before the PDF.
+    const idle = async () => { for (let i = 0; i < 60 && st.busy; i++) await new Promise((res) => setTimeout(res, 500)); };
+    await idle(); clearTimeout(repTimers[k]);
+    await syncClientRep(k, { interactive: true });
+    await idle();
+    if (st.err) {
+      // Nothing left to write from the site: the file is complete as it is, so the PDF is made from it anyway.
+      const cur0 = clientRep(k);
+      const pending = cur0 && cur0.blocks && !CDoc.isClean(cur0.blocks);
+      if (pending && !confirm('לא כל השינויים מהאתר נכתבו לקובץ:\n' + st.err + '\n\nלשמור PDF מהקובץ כמו שהוא עכשיו ולסיים את העריכה?')) { toast('העריכה לא הסתיימה: ' + st.err); return; }
+    }
     toast('שומר PDF בתיקייה...');
     try {
       const cur = clientRep(k); if (!cur || cur.docId !== r.docId) return;
@@ -4251,6 +4267,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const same = cur.pdfId && cur.pdfFor === cur.docId;
       const f = await pdfReplace((cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf', new Blob([buf], { type: 'application/pdf' }), same ? cur.pdfId : '', parent);
       cur.pdfId = f.id; cur.pdfFor = cur.docId; cur.pdfLink = f.webViewLink || ('https://drive.google.com/file/d/' + f.id + '/view'); cur.doneAt = Date.now();
+      if (cur.editedAt && cur.editedAt > cur.doneAt) cur.editedAt = cur.doneAt;
+      delete cur.made;
       save(); updateRepView(k);
       toast(same ? '📑 ה-PDF הוחלף בתיקייה' : '📑 ה-PDF נשמר בתיקייה');
     } catch (e) { toast('ה-PDF לא נשמר: ' + gErr(e)); }
@@ -8031,6 +8049,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${last ? `<a class="prtile-last${sed && lastCur ? ' ed' : ''}" ${lastCur ? `href="${slotHref(k)}"` : `href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"`}><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span>${sed && lastCur ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
       <div class="pc-acts"><a class="btn sm primary" href="${slotHref(k)}">✏️ עריכה</a>
         <button type="button" class="btn sm" data-slotnew="${esc(k)}" title="${slotIsMeet(k) ? 'סיכום חדש' : 'דוח חדש'}: עותק של האחרון, עם כל העיצוב והתמונות, בתאריך של היום">➕</button>
+        ${sed && GOOGLE && r.blocks ? `<button type="button" class="btn sm" data-slotfin="${esc(k)}" title="סיום עריכה: השינויים נכתבים לקובץ, ו-PDF נשמר בתיקייה">✓</button>` : ''}
         ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
         <button type="button" class="btn sm" data-slotmore="${esc(k)}" title="נתיב, תיקייה וקובץ Docs">⋯</button></div>
     </div>`;
@@ -8177,6 +8196,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ].filter(Boolean), { align: 'end' });
     }));
     $$('[data-slotnew]', el).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); newSlotDoc(b.dataset.slotnew); }));
+    $$('[data-slotfin]', el).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); finishClientRep(b.dataset.slotfin); }));
     $$('[data-slotmore]', el).forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation(); e.preventDefault();
       const k = b.dataset.slotmore; const r = clientRep(k);
