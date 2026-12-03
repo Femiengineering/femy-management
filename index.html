@@ -4259,11 +4259,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (pending && !confirm('לא כל השינויים מהאתר נכתבו לקובץ:\n' + st.err + '\n\nלשמור PDF מהקובץ כמו שהוא עכשיו ולסיים את העריכה?')) { toast('העריכה לא הסתיימה: ' + st.err); return; }
     }
     toast('שומר PDF בתיקייה...');
+    let step = 'ייצוא הקובץ ל-PDF';
     try {
       const cur = clientRep(k); if (!cur || cur.docId !== r.docId) return;
       let parent = cur.folder || '';
       if (!parent) { try { parent = ((await G.drive.meta(cur.docId, 'parents')).parents || [])[0] || ''; } catch (e) {} }
       const buf = await G.drive.exportFile(cur.docId, 'application/pdf');
+      step = 'שמירת ה-PDF בתיקייה';
       const same = cur.pdfId && cur.pdfFor === cur.docId;
       const f = await pdfReplace((cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf', new Blob([buf], { type: 'application/pdf' }), same ? cur.pdfId : '', parent);
       cur.pdfId = f.id; cur.pdfFor = cur.docId; cur.pdfLink = f.webViewLink || ('https://drive.google.com/file/d/' + f.id + '/view'); cur.doneAt = Date.now();
@@ -4271,7 +4273,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       delete cur.made;
       save(); updateRepView(k);
       toast(same ? '📑 ה-PDF הוחלף בתיקייה' : '📑 ה-PDF נשמר בתיקייה');
-    } catch (e) { toast('ה-PDF לא נשמר: ' + gErr(e)); }
+    } catch (e) {
+      // The step that failed and Google's own reason, so a refusal can be told apart (permission, size, folder).
+      const why = e && e.big ? e.message : gErr(e) + (e && e.status && e.message && !/^HTTP /.test(e.message) ? ' (' + e.message + ')' : '');
+      toast('ה-PDF לא נשמר, בשלב ' + step + ': ' + why);
+    }
   }
   // By mail: the site's mail window, with the document as PDF attached (made now from the Google Doc, after the
   // changes typed on the site were written to it). The recipients of the last time are filled in.
