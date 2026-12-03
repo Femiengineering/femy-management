@@ -667,6 +667,7 @@ label.ptk-photo { margin: 0; }
 .lb-top { position: absolute; top: 0; inset-inline: 0; display: flex; align-items: center; gap: 14px; padding: 12px 16px; color: #fff; font-size: 14px; }
 .lb-cap { flex: 1; }
 .lb-a { color: #cfe0f5; }
+.lb-mk { border: 0; border-radius: 8px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-size: 13px; padding: 7px 12px; cursor: pointer; }
 .lb-x, .lb-nav { border: 0; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; border-radius: 50%; }
 .lb-x { width: 36px; height: 36px; font-size: 16px; }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 46px; height: 46px; font-size: 28px; line-height: 1; }
@@ -1832,6 +1833,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   <script src="drive-protocols.js"></script>
   <script src="ledger-xlsx.js"></script>
   <script src="gantt-file.js"></script>
+  <script src="photo-markup.js"></script>
   <script>
 /* פמי הנדסה - מערכת ניהול ומעקב
  * מצב מקומי: הנתונים נשמרים בדפדפן (localStorage).
@@ -5223,7 +5225,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // A photo at full size over the page, with the previous / next photo and a link to Drive.
   function openLightbox(files, i) {
     const bg = document.createElement('div'); bg.className = 'lb';
-    bg.innerHTML = `<div class="lb-top"><span class="lb-cap"></span><a class="lb-a" target="_blank" rel="noopener">פתיחה ב-Drive ↗</a><button type="button" class="lb-x" title="סגירה (Esc)">✕</button></div>
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap"></span><button type="button" class="lb-mk" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) והורדה">✏️ סימון והורדה</button><a class="lb-a" target="_blank" rel="noopener">פתיחה ב-Drive ↗</a><button type="button" class="lb-x" title="סגירה (Esc)">✕</button></div>
       <button type="button" class="lb-nav lb-prev" title="הקודמת">›</button><img alt=""><button type="button" class="lb-nav lb-next" title="הבאה">‹</button>`;
     document.body.appendChild(bg);
     const img = $('img', bg);
@@ -5241,6 +5243,17 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') go(1); else if (e.key === 'ArrowRight') go(-1); };
     document.addEventListener('keydown', key);
     $('.lb-x', bg).addEventListener('click', close);
+    // Marking a saved photo: opens in the editor at full size, and the marked copy is downloaded.
+    $('.lb-mk', bg).addEventListener('click', async () => {
+      const f = files[i];
+      try {
+        toast('טוען את התמונה...');
+        const b = await G.drive.readBlob(f.id);
+        document.removeEventListener('keydown', key);
+        await window.photoMarkup.edit(new File([b], f.name || 'photo.jpg', { type: b.type || 'image/jpeg' }), { downloadOnly: true });
+        document.addEventListener('keydown', key);
+      } catch (x) { toast('לא ניתן לטעון את התמונה לסימון'); }
+    });
     $('.lb-prev', bg).addEventListener('click', () => go(-1));
     $('.lb-next', bg).addEventListener('click', () => go(1));
     bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
@@ -5374,7 +5387,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function pickPhotos(fn) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
-    inp.addEventListener('change', () => { const files = Array.from(inp.files || []); if (files.length) fn(files); });
+    inp.addEventListener('change', async () => { let files = Array.from(inp.files || []); if (files.length && window.photoMarkup) files = await window.photoMarkup.files(files); if (files.length) fn(files); });
     inp.click();
   }
   async function photosFrom(files) {
