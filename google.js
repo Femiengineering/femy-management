@@ -803,6 +803,23 @@
     files.sort((a, b) => (b.day + b.createdTime).localeCompare(a.day + a.createdTime));
     return { root, files };
   }
+  // ---------- Reports sent as PDF: <project folder>/ניהול ובקרה/דוחות PDF/ ----------
+  const PDF_NAME = 'דוחות PDF';
+  async function pdfUpload(projectFolder, name, blob) {
+    const dir = await childFolder(await mgmtFolder(projectFolder, true), PDF_NAME, true);
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name, parents: [dir], mimeType: 'application/pdf' })], { type: 'application/json' }));
+    form.append('file', blob);
+    return json(`${UP}?uploadType=multipart&fields=id,name,webViewLink,createdTime&supportsAllDrives=true`, { method: 'POST', body: form });
+  }
+  // The PDFs in that folder, newest first ([] when there is no folder yet).
+  async function pdfList(projectFolder) {
+    const mgmt = await mgmtFolder(projectFolder, false); if (!mgmt) return [];
+    const dir = await childFolder(mgmt, PDF_NAME, false); if (!dir) return [];
+    const q = `'${qs(dir)}' in parents and mimeType='application/pdf' and trashed=false`;
+    const p = new URLSearchParams({ q, orderBy: 'createdTime desc', pageSize: '100', fields: 'files(id,name,webViewLink,createdTime)', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+    return (await json(DAPI + '?' + p)).files || [];
+  }
   // The file itself, as a Blob (to put a photo from Drive into a report).
   async function readBlob(id) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).blob(); }
 
@@ -876,7 +893,7 @@
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },
-    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
+    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME, pdfUpload, pdfList, subfolder: (parentId, name) => childFolder(parentId, name, true),
       shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME } },
   };
 })();
