@@ -824,7 +824,19 @@
   async function meta(id, fields) { return json(`${DAPI}/${encodeURIComponent(id)}?fields=${encodeURIComponent(fields || 'id,name,parents')}&supportsAllDrives=true`); }
   async function folderName(id) { return (await json(`${DAPI}/${encodeURIComponent(id)}?fields=name&supportsAllDrives=true`)).name || ''; }
   // Downloads a Google file converted to another format (for example a Sheet as .xlsx).
-  async function exportFile(id, mime) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(mime)}`)).arrayBuffer(); }
+  // Google's export endpoint refuses files over 10MB (a report with many photos, 403): those go through the file's
+  // export link, which has no such limit.
+  async function exportFile(id, mime) {
+    const tok = await token();
+    try { return (await api(tok, `${DAPI}/${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(mime)}`)).arrayBuffer(); }
+    catch (e) {
+      if (e.status !== 403 || !/export|large|size|limit/i.test(String(e.message || ''))) throw e;
+      const links = (await json(`${DAPI}/${encodeURIComponent(id)}?fields=exportLinks&supportsAllDrives=true`)).exportLinks || {};
+      if (!links[mime]) throw e;
+      try { return (await api(tok, links[mime])).arrayBuffer(); }
+      catch (e2) { throw Object.assign(new Error('הקובץ גדול מדי לייצוא PDF דרך Google (מעל 10MB, בדרך כלל בגלל תמונות גדולות)'), { status: e.status, big: true }); }
+    }
+  }
   async function readBuffer(id) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).arrayBuffer(); }
   // To the trash (can be restored from Drive's trash).
   async function trash(id) { await api(await token(), `${DAPI}/${encodeURIComponent(id)}?supportsAllDrives=true`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
