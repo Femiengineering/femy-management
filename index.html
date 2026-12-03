@@ -403,6 +403,9 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rt button { border: none; background: none; cursor: pointer; font-size: 13px; padding: 3px; border-radius: 6px; }
 .crep-rt button:hover { background: var(--primary-soft); }
 .crep-tip { margin: 0 2px 8px; }
+.crep-tools { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin: -4px -4px 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
+.crep-t tr.crep-sub td:not(.crep-rt) { border-top-style: dashed; }
+.crep-rt .crep-up-b { font-size: 11px; }
 .crep-u { display: flex; align-items: flex-start; gap: 6px; border-radius: 8px; }
 .crep-u .crep-in { flex: 1; }
 .crep-new, .crep-t tr.crep-new td:not(.crep-rt) { background: #fef9c3; }
@@ -4148,13 +4151,32 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         live = CDoc.fromDoc(await G.docs.get(id));
         if (!CDoc.sameStruct(work, live)) { st.conflict = true; throw new Error('השורות בקובץ לא התעדכנו כמצופה. טענו את הקובץ מחדש לאתר'); }
       }
+      // Split rows ("פיצול שורה"): their topic cells are merged with the rows above them.
+      let merged = false;
+      if (work.some((b) => b.t === 'tbl' && b.rows.some((row) => row.up && row.up.length))) {
+        const mg = CDoc.mergeRequests(work, live);
+        if (mg.requests.length) {
+          await G.docs.update(id, mg.requests, live.rev);
+          live = CDoc.fromDoc(await G.docs.get(id));
+          const cl = CDoc.mergeCleanup(mg.done, live);
+          if (cl.length) { await G.docs.update(id, cl, live.rev); live = CDoc.fromDoc(await G.docs.get(id)); }
+          merged = true;
+        }
+        const ups = new Set();
+        work.forEach((b) => { if (b.t === 'tbl') b.rows.forEach((row) => { if (row.up) { ups.add(row.id); delete row.up; } }); });
+        const r0 = cur(); if (r0 && r0.blocks) r0.blocks.forEach((b) => { if (b.t === 'tbl') b.rows.forEach((row) => { if (ups.has(row.id)) delete row.up; }); });
+        snap.forEach((b) => { if (b.t === 'tbl') b.rows.forEach((row) => { if (ups.has(row.id)) delete row.up; }); });
+      }
       const t = CDoc.textRequests(work, live);
-      if (t.requests.length) await G.docs.update(id, t.requests, live.rev);
+      if (t.requests.length) { await G.docs.update(id, t.requests, live.rev); live = CDoc.fromDoc(await G.docs.get(id)); }
+      // Colors: the red text ({{ }}) made red in the file, and text taken out of red made black.
+      const creq = CDoc.colorRequests(work, live);
+      if (creq.length) await G.docs.update(id, creq, live.rev);
       const r = cur(); if (!r) return;
       r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now();
       st.err = ''; st.conflict = false; st.tries = 0;
       save();
-      if (o.interactive) toast(t.requests.length || sreq.length ? 'קובץ ה-Google Docs עודכן' : 'הדוח מסונכרן עם הקובץ');
+      if (o.interactive) toast(t.requests.length || sreq.length || creq.length || merged ? 'קובץ ה-Google Docs עודכן' : 'הדוח מסונכרן עם הקובץ');
     } catch (e) {
       st.err = docsErr(e);
       if (e && e.status === 400 && /revision/i.test(String(e.message)) && (st.tries = (st.tries || 0) + 1) < 4) st.again = true;
@@ -4326,7 +4348,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const r = clientRep(name);
     if (!r || !r.docId) return 'none';
     if (!r.blocks) return 'load|' + r.docId;
-    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '')).join(',')).join('/')
+    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + (row.up ? '^' : '') + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '') + (c.rs > 1 ? 'v' + c.rs : '')).join(',')).join('/')
       : b.t + (b.ro ? 'r' : '') + (b.h || '') + (b.x || b.b ? '' : 'e')).join(';');
   }
   const darkBg = (hex) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 140; };
@@ -4368,13 +4390,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       }
       return `<div class="crep-u${rv.ok['p' + i] ? '' : ' crep-new'}" data-key="p${i}">${ta}${okBtn('p' + i)}</div>`;
     }
-    const rows = b.rows.map((r, ri) => `<tr${rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? ' class="crep-new"' : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
+    const rowCls = (r) => [rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? 'crep-new' : '', (r.c[0] && r.c[0].hid) || r.up ? 'crep-sub' : ''].filter(Boolean).join(' ');
+    const rows = b.rows.map((r, ri) => `<tr${rowCls(r) ? ` class="${rowCls(r)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
-      return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</td></tr>`).join('');
+      return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -4471,12 +4494,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
-          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. ➕ מוסיף שורה לטבלה ו-🗑 מוחק שורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. ➕ מוסיף שורה לטבלה, ↳ מפצל שורה (עוד שורה באותו סעיף, עם אותו נושא), ▲▼ מזיזים שורה ו-🗑 מוחק שורה. טקסט בין {{ }} הוא טקסט אדום: מסמנים טקסט ולוחצים על A האדומה או השחורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
-          <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
+          <div class="crep-split"><div class="card card-pad crep"><div class="crep-tools"><span>צבע הטקסט המסומן:</span><button type="button" class="btn sm pi-red" data-crred title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת). נכתב באדום גם בקובץ"><b>A</b></button><button type="button" class="btn sm pi-black" data-crblack title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><span class="hint" style="margin-inline-start:6px">בשורות הטבלה: ↳ פיצול שורה · ➕ שורה · ▲▼ הזזה · 🗑 מחיקה</span></div>${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
             <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">הקובץ עצמו, בעיצוב שלו. מתעדכן אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
               <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}" src="https://docs.google.com/document/d/${encodeURIComponent(id)}/preview"></iframe></div></div>`}
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
@@ -4531,7 +4554,49 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         clearTimeout(st.typeT);
         st.typeT = setTimeout(() => { save(); $$('[data-repstatus]', page).forEach((x) => { x.innerHTML = repStatusHtml(name); }); scheduleRepSync(name, 2500); }, 700);
       });
+      // Red / black: on the text marked in the field last typed in, as in the other reports and summaries.
+      const colorBtn = (sel, fn, msg) => { const b = $(sel, page); if (!b) return; b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => { const f = redField && box.contains(redField) ? redField : null; if (!f || !fn(f)) toast(msg); }); };
+      colorBtn('[data-crred]', redToggle, 'סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
+      colorBtn('[data-crblack]', blackSet, 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       box.addEventListener('click', (e) => {
+        const spl = e.target.closest('[data-splitrow]'), mv = e.target.closest('[data-mvrow]');
+        if (spl || mv) {
+          const cur = clientRep(name); if (!cur || !cur.blocks) return;
+          const [i, ri, d] = (spl || mv).dataset[spl ? 'splitrow' : 'mvrow'].split('.').map(Number);
+          const tb = cur.blocks[i]; if (!tb || tb.t !== 'tbl') return;
+          if (spl) {
+            if (!CDoc.isClean(cur.blocks) && tb.rows.some((x) => x.up)) { toast('רגע, פיצול השורה הקודם עוד נכתב לקובץ'); return; }
+            // The topic: the first column, and also the second when the first holds only the topic's number.
+            const lead = (k) => { let a = ri; while (a > 0 && tb.rows[a].c[k] && tb.rows[a].c[k].hid) a--; return tb.rows[a].c[k] || {}; };
+            const cols = tb.rows[ri].c.length;
+            const up = [0].concat(cols > 2 && /^\s*\d+[.)]?\s*$/.test(CDoc.plain(lead(0).x)) ? [1] : []);
+            if (up.some((k) => lead(k).ro || (tb.rows[ri].c[k] || {}).sp > 1)) { toast('את השורה הזו אפשר לפצל רק ב-Google Docs (תא ממוזג או עם תמונה)'); return; }
+            // Below this row's topic (after the rows already split from it).
+            let at = ri + 1; while (at < tb.rows.length && up.every((k) => tb.rows[at].c[k] && tb.rows[at].c[k].hid)) at++;
+            const nr = CDoc.newRow(tb.rows[ri]); nr.up = up; up.forEach((k) => { nr.c[k].hid = true; const h = lead(k); h.rs = (h.rs || 1) + 1; });
+            tb.rows.splice(at, 0, nr);
+            const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true;
+            save(); renderClientRep(el, name); scheduleRepSync(name, 800);
+            const ta = $(`textarea[data-u^="${i}.${at}."]`, el); if (ta) ta.focus();
+            return;
+          }
+          // Moving a row: its texts change places with the row above / below (the design of the rows stays in place).
+          const j = ri + d; const A = tb.rows[ri], B = tb.rows[j];
+          if (!B) return;
+          // A column merged over rows (a split topic) stays as it is when both rows are under the same merged cell.
+          const hz = (row, k) => row.c.some((c, q) => q < k && !c.hid && q + (c.sp || 1) > k); // hidden under a cell to its side
+          const headOf = (r0, k) => { let a = r0; while (a > 0 && tb.rows[a].c[k] && tb.rows[a].c[k].hid && !hz(tb.rows[a], k)) a--; return a; };
+          const shared = (k) => { const ga = headOf(ri, k), gb = headOf(j, k); const h = tb.rows[Math.min(ga, gb)].c[k]; return ga === gb || (h && h.rs > 1 && Math.min(ga, gb) + h.rs > Math.max(ri, j)); };
+          const swap = A.c.map((c, k) => !c.hid && !B.c[k].hid && !(c.rs > 1) && !(B.c[k].rs > 1));
+          const ok = A.c.length === B.c.length && A.c.every((c, k) => swap[k] ? !c.ro && !B.c[k].ro && (c.sp || 1) === (B.c[k].sp || 1) : (hz(A, k) && hz(B, k)) || shared(k)) && swap.some(Boolean);
+          if (!ok) { toast('את השורה הזו אפשר להזיז רק ב-Google Docs (תאים ממוזגים או עם תמונה)'); return; }
+          A.c.forEach((c, k) => { if (!swap[k]) return; const t = c.x; c.x = B.c[k].x; B.c[k].x = t; });
+          const rv = repReview(cur); if (rv) { rv.ok['r' + A.id] = true; rv.ok['r' + B.id] = true; }
+          save(); renderClientRep(el, name); scheduleRepSync(name, 1500);
+          const btn = $(`[data-mvrow="${i}.${j}.${d}"]`, el); if (btn) btn.focus();
+          return;
+        }
         const add = e.target.closest('[data-addrow]'), del = e.target.closest('[data-delrow]');
         if (!add && !del) return;
         const cur = clientRep(name); if (!cur || !cur.blocks) return;
@@ -9165,7 +9230,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // The red button: {{...}} around the marked text, or taken off when it is already red. Line by line, as each line
   // of a field is a line in the document.
   let redField = null;
-  document.addEventListener('focusin', (e) => { const t = e.target; if (t && t.matches && t.matches('#modalBody textarea, #modalBody input.input[data-k]')) redField = t; });
+  document.addEventListener('focusin', (e) => { const t = e.target; if (t && t.matches && t.matches('#modalBody textarea, #modalBody input.input[data-k], textarea.crep-in')) redField = t; });
   function redToggle(f) {
     const v = f.value; let a = f.selectionStart, b = f.selectionEnd;
     if (a == null || a === b) return false;
