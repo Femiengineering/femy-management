@@ -406,6 +406,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-tools { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin: -4px -4px 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
 .crep-t tr.crep-sub td:not(.crep-rt) { border-top-style: dashed; }
 .crep-rt .crep-up-b { font-size: 11px; }
+.crep-rt .crep-opt { font-size: 16px; font-weight: 700; line-height: 1; padding: 2px 7px; }
 .crep-u { display: flex; align-items: flex-start; gap: 6px; border-radius: 8px; }
 .crep-u .crep-in { flex: 1; }
 .crep-new, .crep-t tr.crep-new td:not(.crep-rt) { background: #fef9c3; }
@@ -4397,7 +4398,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</td></tr>`).join('');
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -4494,12 +4495,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
-          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. ➕ מוסיף שורה לטבלה, ↳ מפצל שורה (עוד שורה באותו סעיף, עם אותו נושא), ▲▼ מזיזים שורה ו-🗑 מוחק שורה. טקסט בין {{ }} הוא טקסט אדום: מסמנים טקסט ולוחצים על A האדומה או השחורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. טקסט בין {{ }} הוא טקסט אדום: מסמנים טקסט ולוחצים על A האדומה או השחורה. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
-          <div class="crep-split"><div class="card card-pad crep"><div class="crep-tools"><span>צבע הטקסט המסומן:</span><button type="button" class="btn sm pi-red" data-crred title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת). נכתב באדום גם בקובץ"><b>A</b></button><button type="button" class="btn sm pi-black" data-crblack title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><span class="hint" style="margin-inline-start:6px">בשורות הטבלה: ↳ פיצול שורה · ➕ שורה · ▲▼ הזזה · 🗑 מחיקה</span></div>${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
+          <div class="crep-split"><div class="card card-pad crep"><div class="crep-tools"><span>צבע הטקסט המסומן:</span><button type="button" class="btn sm pi-red" data-crred title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת). נכתב באדום גם בקובץ"><b>A</b></button><button type="button" class="btn sm pi-black" data-crblack title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><span class="hint" style="margin-inline-start:6px">אופציות לשורה (פיצול, הוספה, הזזה, מחיקה): בכפתור ⋯ שליד השורה</span></div>${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
             <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">הקובץ עצמו, בעיצוב שלו. מתעדכן אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
               <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}" src="https://docs.google.com/document/d/${encodeURIComponent(id)}/preview"></iframe></div></div>`}
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
@@ -4559,6 +4560,21 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         b.addEventListener('click', () => { const f = redField && box.contains(redField) ? redField : null; if (!f || !fn(f)) toast(msg); }); };
       colorBtn('[data-crred]', redToggle, 'סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       colorBtn('[data-crblack]', blackSet, 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
+      // The row's options, in one menu ("⋯"), so the rows are not loaded with buttons.
+      box.addEventListener('click', (e) => {
+        const ob = e.target.closest('[data-rowopt]'); if (!ob) return;
+        e.preventDefault(); e.stopPropagation();
+        const hid = ob.nextElementSibling; const go = (sel) => () => { const b = hid && $(sel, hid); if (b) b.click(); };
+        const has = (sel) => !!(hid && $(sel, hid));
+        mbMenu(ob, [
+          has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
+          { label: '➕ הוספת שורה מתחת', fn: go('[data-addrow]') },
+          { label: '▲ הזזה למעלה', fn: go('[data-mvrow$=".-1"]') },
+          { label: '▼ הזזה למטה', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') },
+          has('[data-delrow]') ? { sep: true } : null,
+          has('[data-delrow]') ? { label: '🗑 מחיקת השורה', fn: go('[data-delrow]') } : null,
+        ].filter(Boolean), { align: 'end' });
+      }, true);
       box.addEventListener('click', (e) => {
         const spl = e.target.closest('[data-splitrow]'), mv = e.target.closest('[data-mvrow]');
         if (spl || mv) {
