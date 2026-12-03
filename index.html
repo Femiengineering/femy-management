@@ -7422,7 +7422,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && docQueue.length) setTimeout(docFlush, 1500); });
   window.addEventListener('online', () => { if (docQueue.length) setTimeout(docFlush, 1500); });
-  window.addEventListener('beforeunload', (e) => { if (docQueue.length) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => {
+    // A mail window with changes that did not reach the Gmail drafts yet: the browser asks before leaving.
+    const mailOpen = typeof mbWins !== 'undefined' && (mbWins.some((w) => w.unsaved && w.unsaved()) || (M.inline && M.inline.unsaved && M.inline.unsaved()));
+    if (docQueue.length || mailOpen) { e.preventDefault(); e.returnValue = ''; }
+  });
   async function docUpload(p, date, files, camera) {
     let ok = 0;
     for (let i = 0; i < files.length; i++) {
@@ -12394,7 +12398,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const d = ds.find((x) => x.message && x.message.threadId === t.id);
       if (!d) { mbGo(M.view, M.arg, t.id); return; }
       const g = await G.gmail.getDraft(d.id);
-      mbCompose({ draftId: g.id, to: g.to, cc: g.cc, bcc: g.bcc, subject: g.subject, html: g.html || esc(g.text || '').replace(/\n/g, '<br>'), threadId: t.count > 1 ? g.threadId : '', inReplyTo: g.inReplyTo, references: g.references });
+      // Its files too: otherwise the next save of the draft replaced it without them (the PDF was lost).
+      mbCompose({ draftId: g.id, to: g.to, cc: g.cc, bcc: g.bcc, subject: g.subject, html: g.html || esc(g.text || '').replace(/\n/g, '<br>'), threadId: t.count > 1 ? g.threadId : '', inReplyTo: g.inReplyTo, references: g.references,
+        fwdFiles: (g.files || []).map((f) => ({ name: f.name, size: f.size, src: { mid: g.messageId, f } })) });
     } catch (e) { toast('פתיחת הטיוטה נכשלה: ' + gErr(e)); }
   }
   function mbToTask(t) {
@@ -13048,10 +13054,22 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (S.saving) { await S.saving.catch(() => {}); }
       S.dirty = false;
       $('[data-saved]', el).textContent = 'שומר...';
-      S.saving = (async () => { const r = await G.gmail.saveDraft(await mail(), S.draftId); S.draftId = r.id; })();
-      try { await S.saving; $('[data-saved]', el).textContent = 'הטיוטה נשמרה'; mbRefreshCounts(); }
-      catch (e) { $('[data-saved]', el).textContent = ''; if (e.status === 403) S.noDraft = true; }
-      finally { S.saving = null; }
+      S.saving = (async () => {
+        const m = await mail();
+        // A file of the draft that could not be fetched again: not saved over the draft without it.
+        if (S.files.some((f) => !f.blob)) throw Object.assign(new Error('קובץ מצורף לא נטען'), { keep: true });
+        const r = await G.gmail.saveDraft(m, S.draftId); S.draftId = r.id;
+      })();
+      try {
+        await S.saving; $('[data-saved]', el).textContent = 'הטיוטה נשמרה'; mbRefreshCounts();
+        // The drafts list shows it at once (it was kept from before, without this draft).
+        Object.keys(M.cache).forEach((k) => { if (k.startsWith('["drafts"')) delete M.cache[k]; });
+        if (currentView() === 'mail' && M.view === 'drafts' && !M.open) { const p = $('#mbPanel'); if (p) mbDrawList(p); }
+      } catch (e) {
+        S.dirty = true; // saved again on the next change, or when the window closes
+        if (e.status === 403) S.noDraft = true;
+        $('[data-saved]', el).innerHTML = `<span style="color:var(--red)" title="${esc(gErr(e))}">${e.status === 403 ? 'הטיוטה לא נשמרה: חסרה הרשאה ל-Gmail' : 'שמירת הטיוטה נכשלה'}</span>`;
+      } finally { S.saving = null; }
     }
     function remove() {
       S.closed = true; clearTimeout(saveT);
@@ -13061,7 +13079,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       document.body.classList.toggle('mb-cfull-open', !!$('.mb-cw.full'));
     }
     async function close(silent) {
+      if (S.saving) await S.saving.catch(() => {});
       if (!empty() && S.dirty) { S.flush = true; await save(); S.flush = false; }
+      // The draft did not reach Gmail: the window stays, so what was written is not lost.
+      if (!empty() && S.dirty && !S.noDraft) { mbSnack('הטיוטה לא נשמרה ב-Gmail. נסו שוב או שלחו.'); return; }
       remove();
       if (!silent && S.draftId && !empty()) mbSnack('ההודעה נשמרה כטיוטה.');
     }
@@ -13145,7 +13166,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); }
       if (e.key === 'Escape' && !inline) { e.preventDefault(); close(); }
     });
-    const api = { el, close, threadId: o.threadId, inline };
+    const api = { el, close, threadId: o.threadId, inline, unsaved: () => !S.closed && !empty() && (S.dirty || !!S.saving) };
     if (inline) {
       inlineHost.innerHTML = ''; inlineHost.appendChild(el);
       M.inline = api;
