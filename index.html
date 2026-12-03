@@ -863,6 +863,8 @@ label.ptk-photo { margin: 0; }
 .ed-txt { color: #c2410c; font-weight: 600; font-size: 12px; margin-inline-start: 7px; white-space: nowrap; }
 .proto.st-edit .proto-title, .dproto.st-edit .proto-title, .prtile-last.ed .t { color: #c2410c; }
 .dproto.st-edit { border-inline-start: 4px solid #f0a020; }
+.ctile.st-edit, .ptk.st-edit { background: var(--amber-soft); border-inline-start: 4px solid #f0a020; }
+.ctile.st-edit b, .ptk.st-edit .lab { color: #c2410c; }
 .nav .badge.ed { background: #f0a020; color: #fff; }
 .pc-acts { display: flex; gap: 6px; margin-top: 8px; }
 .pc-acts .btn.primary { flex: 1; justify-content: center; text-align: center; }
@@ -3863,7 +3865,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <span class="ct-ic">📊</span>
         <span class="ct-txt"><b>דוח ניהול פרויקט</b><small>${clientStatusSum(d.projects)}${d.avg != null ? `<span>📈 ${d.avg}%</span>` : ''}${d.behind ? `<span class="cl-behind">▼ ${d.behind} בפיגור</span>` : ''}</small></span>
         <button type="button" class="ct-doc" data-ctdoc title="${docId ? 'קובץ Google Docs מקושר. לחיצה: שינוי הקישור' : 'קישור לקובץ Google Docs קיים לדוח'}">${docId ? '📝 Docs' : '🔗 Docs'}</button></a>
-      <a class="ctile" href="${clientHref(name)}/report" title="דוח הסטטוס ללקוח: נערך ידנית באתר ומתעדכן בקובץ ה-Google Docs שנשלח ללקוח">
+      <a class="ctile${slotEditing(name) ? ' st-edit' : ''}" href="${clientHref(name)}/report" title="דוח הסטטוס ללקוח: נערך ידנית באתר ומתעדכן בקובץ ה-Google Docs שנשלח ללקוח">
         <span class="ct-ic">📄</span>
         <span class="ct-txt"><b>דוח סטטוס ללקוח</b><small>${clientRepSub(name)}</small></span></a>
     </div>`;
@@ -4081,7 +4083,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const slotEditing = (k) => {
     const r = clientRep(k); if (!r || !r.docId) return false;
     if (r.blocks && CDoc && !CDoc.isClean(r.blocks)) return true;
-    if (!r.made && !r.editedAt) return false;
+    if (!r.made && !r.editedAt && !r.blocks) return false;
     return !(r.pdfFor === r.docId && r.doneAt && (!r.editedAt || r.editedAt <= r.doneAt));
   };
   const slotOfDoc = (id) => { if (!id) return ''; const all = (db.settings && db.settings.clientReports) || {}; return Object.keys(all).find((k) => all[k] && all[k].docId === id) || ''; };
@@ -4690,7 +4692,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <span class="val">${d.avg != null ? d.avg + '% <small>התקדמות ממוצעת</small>' : d.projects.length + ' <small>פרויקטים</small>'}</span>
           <span class="sub">${d.running.length} פעילים${d.behind ? ` · <span class="cl-behind">${d.behind} בפיגור</span>` : ''} · ${d.open.length} משימות פתוחות</span>
           <span class="ptk-where">${docId ? '📝 מקושר לקובץ Google Docs, מתעדכן אוטומטית' : 'סיכום אוטומטי מנתוני האתר'}</span></a>
-        <a href="${clientHref(name)}/report" class="card ptk" title="דוח הסטטוס ללקוח: נערך ידנית ומתעדכן בקובץ ה-Google Docs שלו">
+        <a href="${clientHref(name)}/report" class="card ptk${slotEditing(name) ? ' st-edit' : ''}" title="דוח הסטטוס ללקוח: נערך ידנית ומתעדכן בקובץ ה-Google Docs שלו">
           <span class="ptk-ic">📄</span><span class="lab">דוח סטטוס ללקוח</span>
           <span class="val">${(clientRep(name) && clientRep(name).docId) || latestStatusGdoc(name) ? '📝 <small>Google Docs</small>' : '- <small>לא נמצא</small>'}</span>
           <span class="sub">${clientRepSub(name)}</span>
