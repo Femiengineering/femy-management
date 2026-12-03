@@ -5202,7 +5202,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
 
   // ---------- Photo documentation: a gallery by date ----------
-  // Photos go to Drive: <project>/ניהול ובקרה/תיעוד/<YYYY-MM-DD>/. A photo from the camera goes under today; a photo from the
+  // Photos go to Drive: <project>/ניהול ובקרה/תיעוד ביצוע/<YYYY-MM-DD>/. A photo from the camera goes under today; a photo from the
   // gallery or the computer under the day it was taken (the file's date).
   async function docUploadByDate(p, files, camera) {
     const by = new Map();
@@ -5363,7 +5363,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 
   // ---------- A photo into a report or a meeting summary ----------
   // From the reports tile, or from a report's card: pick the document (or a new one), then the photo. The photo
-  // goes into the document in a "תמונות" section, and into the project's "תיעוד" folder in Drive.
+  // goes into the document in a "תמונות" section, and into the project's "תיעוד ביצוע" folder in Drive.
   const projDocProtos = (p) => db.protocols.filter((pr) => pr.projectId === p.id && protoTpl(pr)).sort((a, b) => (b.draft && !protoSent(b)) - (a.draft && !protoSent(a)) || (b.date || '').localeCompare(a.date || ''));
   function protoPhotoMenu(anchor, p) {
     const list = projDocProtos(p).slice(0, 6);
@@ -5567,7 +5567,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <label class="btn sm primary" title="צילום במצלמה. נשמר ב-Drive בתיקיית ${esc(G.drive.docName)} של הפרויקט, בתיקייה של היום">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-doccam></label>
             <label class="btn sm" title="העלאת תמונות מהגלריה או מהמחשב. כל תמונה נשמרת בתיקייה של התאריך שבו צולמה">🖼 העלאת תמונות<input type="file" accept="image/*" multiple hidden data-docgal></label>
             <a class="btn sm" href="#" data-docopen>פתיחה ב-Drive ↗</a></span>` : ''}</div>
-          <div id="projGal">${!p.driveFolder ? '<div class="hint">לפרויקט הזה עוד אין קישור לתיקייה ב-Drive. <a href="#" data-pedit>הוספת קישור</a>, והתמונות יישמרו בה בתיקיית "ניהול ובקרה/תיעוד".</div>'
+          <div id="projGal">${!p.driveFolder ? '<div class="hint">לפרויקט הזה עוד אין קישור לתיקייה ב-Drive. <a href="#" data-pedit>הוספת קישור</a>, והתמונות יישמרו בה בתיקיית "ניהול ובקרה/תיעוד ביצוע".</div>'
             : !ready ? '<div class="hint">כדי לראות ולהעלות תמונות, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</div>'
             : '<div class="hint">טוען תמונות...</div>'}</div>
         </div>`;
@@ -7370,7 +7370,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function fillPhotos(root) {
     $$('img[data-photo]', root).forEach((im) => { if (!im.getAttribute('src')) photoGet(im.dataset.photo).then((v) => { if (v) im.src = v; }); });
   }
-  // ---------- Photo documentation in Drive: <project folder>/ניהול ובקרה/תיעוד/<date>/ ----------
+  // ---------- Photo documentation in Drive: <project folder>/ניהול ובקרה/תיעוד ביצוע/<date>/ ----------
   // Photos taken on the site are kept in the project's Drive folder, one folder per date, and can be put from
   // there into any section of a report.
   const docOk = (p) => !!(p && p.driveFolder && GOOGLE && G.valid() && G.drive && G.drive.docUpload);
@@ -9145,7 +9145,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const add = [];
         for (const f of files) { try { add.push(await makePhoto(f)); } catch (x) { toast('לא ניתן לקרוא את הקובץ ' + f.name); } }
         if (add.length) setIds(photoIds(inp.value).concat(add));
-        // A photo from the camera is kept also in the project's "תיעוד" folder in Drive (the report's date).
+        // A photo from the camera is kept also in the project's "תיעוד ביצוע" folder in Drive (the report's date).
         const pj = byId(db.projects, ($('#modalBody [name="projectId"]') || {}).value);
         if (fi.hasAttribute('capture') && add.length && docOk(pj)) docUpload(pj, ($('#modalBody [name="date"]') || {}).value || todayStr(), files, true).catch(() => {});
       }));
@@ -9391,7 +9391,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     f.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
-  // Picks photos from the project's latest photos in Drive ("תיעוד", the project's gallery), shown in host;
+  // Picks photos from the project's latest photos in Drive ("תיעוד ביצוע", the project's gallery), shown in host;
   // onIds gets the chosen ones as report photos. A second click closes it. where: "לסעיף" / "לסטטוס הכללי".
   async function protoDocPick(host, where, onIds) {
     const old = $('.pi-docpick', host); if (old) { old.remove(); return; }
@@ -9458,9 +9458,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
       <div class="pi-photos">${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')}
-        <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית ניהול ובקרה/תיעוד של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
+        <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
         <label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phadd></label>
-        <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית ניהול ובקרה/תיעוד של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
+        <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
         ${photoIds(it.photos).length ? `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${it.photoPos === 'left' ? '' : ' primary'}" data-phpos="">⬇ בתחתית הסעיף</button><button type="button" class="btn sm${it.photoPos === 'left' ? ' primary' : ''}" data-phpos="left">⬅ משמאל למלל</button></span>
           <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-phsz="-10" title="הקטנה">−</button><b>${photoScaleOf(it)}%</b><button type="button" class="btn sm" data-phsz="10" title="הגדלה">+</button></span>` : ''}
         <input type="hidden" data-k="photos" value="${esc(it.photos || '')}"><input type="hidden" data-k="photoPos" value="${esc(it.photos && it.photoPos ? it.photoPos : '')}"><input type="hidden" data-k="photoScale" value="${it.photos && photoScaleOf(it) !== 100 ? photoScaleOf(it) : ''}"></div>
@@ -9566,7 +9566,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (ids.length) { setPhotos((cur) => cur.concat(ids)); toast('בחרו את מיקום התמונה: בתחתית הסעיף או משמאל למלל'); }
       });
       $$('[data-phdel]', row).forEach((b) => b.addEventListener('click', () => setPhotos((cur) => cur.filter((x) => x !== b.dataset.phdel))));
-      // Camera: into the section, and into the project's "תיעוד" folder in Drive (the report's date).
+      // Camera: into the section, and into the project's "תיעוד ביצוע" folder in Drive (the report's date).
       $('[data-phcam]', row).addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
         const pj = byId(db.projects, ($('#modalBody [name="projectId"]') || {}).value);
@@ -9578,7 +9578,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (docOk(pj)) docUpload(pj, date, files, true).then((n) => { if (n) toast('התמונה נוספה לסעיף ונשמרה ב-Drive: ' + pj.name + ' / ' + G.drive.docName + ' / ' + date); });
         else if (ids.length) toast(pj && pj.driveFolder ? 'התמונה נוספה לסעיף. כדי לשמור אותה גם ב-Drive, חברו את חשבון ה-Google' : 'התמונה נוספה לסעיף. כדי לשמור אותה גם ב-Drive, בחרו פרויקט עם תיקיית Drive');
       });
-      // From the project's latest photos in Drive ("תיעוד"): pick one or more and they are put into the section.
+      // From the project's latest photos in Drive ("תיעוד ביצוע"): pick one or more and they are put into the section.
       $('[data-phdoc]', row).addEventListener('click', () => protoDocPick($('.pi-photos', row), 'לסעיף', (ids) => setPhotos((cur) => cur.concat(ids))));
       fillPhotos(row);
       const ask = askOf(items[n], n);

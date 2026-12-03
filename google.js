@@ -722,8 +722,11 @@
     const parent = await folder(tok);
     return (await api(tok, `${UP}?uploadType=multipart&fields=id,name,webViewLink`, { method: 'POST', body: form(Object.assign({ name, parents: [parent] }, conv)) })).json();
   }
-  // ---------- Photo documentation: <project folder>/ניהול ובקרה/תיעוד/<YYYY-MM-DD>/ ----------
-  const DOC_NAME = 'תיעוד';
+  // ---------- Photo documentation: <project folder>/ניהול ובקרה/תיעוד ביצוע/<YYYY-MM-DD>/ ----------
+  const DOC_NAME = 'תיעוד ביצוע';
+  // "תיעוד ביצוע" as typed in Drive ("תיעוד ביצוע ", direction marks), or the older "תיעוד" the site used to make.
+  const DOC_RE = /^תיעוד(\s*ביצוע)?$/;
+  const DOC_MAIN_RE = /^תיעוד\s*ביצוע$/;
   const childFolders = {};
   // A folder by its name inside parentId; made when it is missing (unless create is false).
   async function childFolder(parentId, name, create) {
@@ -756,30 +759,83 @@
     if (create === false) return '';
     return (childFolders[key] = await childFolder(projectFolder, MGMT_NAME, true));
   }
-  // The project's "תיעוד" folder, inside "ניהול ובקרה": <project>/ניהול ובקרה/תיעוד (or '' when there is none yet
-  // and create is false). A "תיעוד" folder left at the top of the project folder (where it used to be) is moved
-  // into "ניהול ובקרה" with all its photos; when Drive does not allow the move, it keeps being used where it is.
+  // The project's "תיעוד ביצוע" folder, inside "ניהול ובקרה": <project>/ניהול ובקרה/תיעוד ביצוע (made when missing,
+  // or '' when there is none yet and create is false). The name may be typed a little differently in Drive (a space at
+  // the end). A "תיעוד" folder the site made before is folded into it: renamed to "תיעוד ביצוע" when it is the only one,
+  // or its date folders are moved into "תיעוד ביצוע" when both exist. A folder left at the top of the project folder
+  // (where it used to be) is moved into "ניהול ובקרה"; when Drive does not allow a move, it keeps being used where it is.
+  async function docFolders(parentId) {
+    const q = `'${qs(parentId)}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`;
+    const p = new URLSearchParams({ q, fields: 'files(id,name,createdTime)', pageSize: '200', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+    const l = ((await json(DAPI + '?' + p)).files || []).filter((x) => DOC_RE.test(plainName(x.name)));
+    const main = l.filter((x) => DOC_MAIN_RE.test(plainName(x.name))).sort((a, b) => (a.createdTime || '').localeCompare(b.createdTime || ''));
+    // The oldest "תיעוד ביצוע" is the one; any other (an older "תיעוד", or a second copy) is folded into it.
+    return { main: main[0] || null, old: l.filter((x) => x !== main[0]) };
+  }
+  const patchFile = (id, params, body) => json(`${DAPI}/${encodeURIComponent(id)}?${new URLSearchParams(Object.assign({ fields: 'id', supportsAllDrives: 'true' }, params))}`,
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  async function childrenOf(id) {
+    const out = []; let pageToken = '';
+    do {
+      const p = new URLSearchParams({ q: `'${qs(id)}' in parents and trashed=false`, fields: 'nextPageToken,files(id,name,mimeType)', pageSize: '1000', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+      if (pageToken) p.set('pageToken', pageToken);
+      const r = await json(DAPI + '?' + p); out.push(...(r.files || [])); pageToken = r.nextPageToken;
+    } while (pageToken);
+    return out;
+  }
+  // Moves everything in "תיעוד" into "תיעוד ביצוע": a date folder that is already there gets the photos; the empty
+  // "תיעוד" goes to the trash. Best effort: what Drive refuses stays where it is (and is still shown).
+  async function foldDoc(fromId, fromParent, toId) {
+    try {
+      const target = {}; (await childrenOf(toId)).forEach((f) => { if (f.mimeType === FOLDER_MIME) target[plainName(f.name)] = f.id; });
+      for (const f of await childrenOf(fromId)) {
+        const same = f.mimeType === FOLDER_MIME && target[plainName(f.name)];
+        if (same) {
+          for (const g of await childrenOf(f.id)) await patchFile(g.id, { addParents: same, removeParents: f.id }).catch(() => {});
+          if (!(await childrenOf(f.id)).length) await patchFile(f.id, {}, { trashed: true }).catch(() => {});
+        } else await patchFile(f.id, { addParents: toId, removeParents: fromId }).catch(() => {});
+      }
+      if (!(await childrenOf(fromId)).length) await patchFile(fromId, {}, { trashed: true });
+    } catch (e) { /* keep what could not be moved */ }
+    delete childFolders[fromParent + '/תיעוד'];
+  }
   const docRoots = {};
+  const docExtra = {};
   async function docRoot(projectFolder, create) {
     if (docRoots[projectFolder]) return docRoots[projectFolder];
     const mgmt = await mgmtFolder(projectFolder, create);
-    const inMgmt = mgmt ? await childFolder(mgmt, DOC_NAME, false) : '';
-    if (inMgmt) return (docRoots[projectFolder] = inMgmt);
-    const old = await childFolder(projectFolder, DOC_NAME, false);
-    if (old) {
-      if (!mgmt) return old;
-      try {
-        const u = new URLSearchParams({ addParents: mgmt, removeParents: projectFolder, fields: 'id', supportsAllDrives: 'true' });
-        await json(`${DAPI}/${encodeURIComponent(old)}?${u}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        delete childFolders[projectFolder + '/' + DOC_NAME];
-        childFolders[mgmt + '/' + DOC_NAME] = old;
-      } catch (e) { /* no permission to move: keep using it at the top */ }
-      return (docRoots[projectFolder] = old);
+    let inMgmt = mgmt ? await docFolders(mgmt) : { main: null, old: [] };
+    // A "תיעוד ביצוע" / "תיעוד" left at the top of the project folder: moved into "ניהול ובקרה".
+    const top = await docFolders(projectFolder);
+    const tops = (top.main ? [top.main] : []).concat(top.old);
+    if (!mgmt) {
+      const t = top.main || top.old[0];
+      return t ? t.id : '';
     }
-    if (!mgmt || create === false) return '';
-    return (docRoots[projectFolder] = await childFolder(mgmt, DOC_NAME, true));
+    let moved = false;
+    for (const t of tops) {
+      try { await patchFile(t.id, { addParents: mgmt, removeParents: projectFolder }); moved = true; }
+      catch (e) { docExtra[projectFolder] = (docExtra[projectFolder] || []).concat(t.id); }
+    }
+    if (moved) inMgmt = await docFolders(mgmt);
+    let root = inMgmt.main ? inMgmt.main.id : '';
+    for (const o of inMgmt.old) {
+      if (!root) {
+        // Only the older "תיעוד": it becomes "תיעוד ביצוע".
+        try { await patchFile(o.id, {}, { name: DOC_NAME }); } catch (e) { /* no permission: used under its old name */ }
+        root = o.id;
+      } else await foldDoc(o.id, mgmt, root);
+    }
+    if (!root) {
+      const extra = docExtra[projectFolder] || [];
+      if (extra.length) return (docRoots[projectFolder] = extra.shift());
+      if (create === false) return '';
+      root = await childFolder(mgmt, DOC_NAME, true);
+    }
+    childFolders[mgmt + '/' + DOC_NAME] = root;
+    return (docRoots[projectFolder] = root);
   }
-  // Uploads a photo into <project>/ניהול ובקרה/תיעוד/<date>/ (the folders are made when missing).
+  // Uploads a photo into <project>/ניהול ובקרה/תיעוד ביצוע/<date>/ (the folders are made when missing).
   async function docUpload(projectFolder, date, name, blob) {
     const day = await childFolder(await docRoot(projectFolder, true), date, true);
     const form = new FormData();
@@ -788,7 +844,7 @@
     const f = await json(`${UP}?uploadType=multipart&fields=id,name,webViewLink,thumbnailLink&supportsAllDrives=true`, { method: 'POST', body: form });
     return Object.assign(f, { day: date, folderId: day });
   }
-  // The project's latest photos: from the newest date folders of "תיעוד" (and photos put there directly).
+  // The project's latest photos: from the newest date folders of "תיעוד ביצוע" (and photos put there directly).
   async function docPhotos(projectFolder, max, maxDays) {
     const root = await docRoot(projectFolder, false);
     if (!root) return { root: '', files: [] };
