@@ -859,6 +859,11 @@ label.ptk-photo { margin: 0; }
 .pc { cursor: pointer; }
 .pc-kind { font-size: 12px; color: var(--muted); margin: -2px 0 4px; }
 .pc-ed { color: var(--amber); font-weight: 600; }
+/* A summary / report whose editing is not finished: its row's text in orange, with "✏️ בעריכה" beside it. */
+.ed-txt { color: #c2410c; font-weight: 600; font-size: 12px; margin-inline-start: 7px; white-space: nowrap; }
+.proto.st-edit .proto-title, .dproto.st-edit .proto-title, .prtile-last.ed .t { color: #c2410c; }
+.dproto.st-edit { border-inline-start: 4px solid #f0a020; }
+.nav .badge.ed { background: #f0a020; color: #fff; }
 .pc-acts { display: flex; gap: 6px; margin-top: 8px; }
 .pc-acts .btn.primary { flex: 1; justify-content: center; text-align: center; }
 .pc-cl { padding: 10px 12px; }
@@ -1742,7 +1747,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <nav class="nav">
         <a href="#dashboard" data-view="dashboard"><span class="ico">🏠</span>דף הבית</a>
         <a href="#projects" data-view="projects"><span class="ico">🏗️</span>פרויקטים</a>
-        <a href="#protocols" data-view="protocols"><span class="ico">📝</span>סיכומים ודוחות</a>
+        <a href="#protocols" data-view="protocols"><span class="ico">📝</span>סיכומים ודוחות<span class="badge ed" id="badgeProtoEd" style="display:none" title="סיכומים ודוחות שעריכתם לא הסתיימה"></span></a>
         <a href="#mail" data-view="mail"><span class="ico">✉️</span>מיילים<span class="badge" id="badgeMail" style="display:none"></span></a>
         <a href="#google" data-view="google"><span class="ico">📅</span>פגישות</a>
         <a href="#drive" data-view="drive"><span class="ico">📁</span>קבצים</a>
@@ -2526,6 +2531,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const curP = v === 'project' ? byId(db.projects, ui.projectId) : null;
     $('#pageTitle').textContent = curP ? curP.name + (ui.projSec ? ' · ' + PROJ_SECS[ui.projSec][1] : '') : v === 'client' ? clientGenName(ui.clientName) + (ui.clientSec === 'report' ? ' · סטטוס כללי' : ui.clientSec === 'meet' ? ' · סיכום פגישה כללי' : ui.clientSec ? ' · דוח ניהול פרויקט' : '') : v === 'folder' && ui.fold.name ? ui.fold.name : VIEWS[v].title;
     $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === (v === 'project' || v === 'client' ? 'projects' : v === 'folder' ? 'drive' : v)));
+    // How many summaries / reports are not finished yet (the start of the path to them).
+    try {
+      const nEd = db.protocols.filter((x) => liveOf(x) || (x.draft && !protoSent(x))).length + Object.keys((db.settings && db.settings.clientReports) || {}).filter(slotEditing).length;
+      const be = $('#badgeProtoEd'); if (be) { be.textContent = nEd ? '✏️ ' + nEd : ''; be.style.display = nEd ? '' : 'none'; }
+    } catch (e) {}
     const openTasks = db.tasks.filter((t) => t.status !== 'done').length;
     $('#badgeTasks').textContent = openTasks || '';
     $('#badgeTasks').style.display = openTasks ? '' : 'none';
@@ -4066,6 +4076,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // are read back into the site.
   const CDoc = window.FemyClientDoc;
   // The client slot (general status report / meeting summary) whose current Google Doc is id, if any.
+  // A client's general status report / meeting summary whose editing is not finished: changes not yet written
+  // to its file, or edited (or made new) since its last "סיום עריכה" (the PDF of that file).
+  const slotEditing = (k) => {
+    const r = clientRep(k); if (!r || !r.docId) return false;
+    if (r.blocks && CDoc && !CDoc.isClean(r.blocks)) return true;
+    if (!r.made && !r.editedAt) return false;
+    return !(r.pdfFor === r.docId && r.doneAt && (!r.editedAt || r.editedAt <= r.doneAt));
+  };
   const slotOfDoc = (id) => { if (!id) return ''; const all = (db.settings && db.settings.clientReports) || {}; return Object.keys(all).find((k) => all[k] && all[k].docId === id) || ''; };
   const clientReps = () => (settings().clientReports = settings().clientReports || {});
   const clientRep = (name) => ((db.settings && db.settings.clientReports) || {})[name] || null;
@@ -4175,6 +4193,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (creq.length) await G.docs.update(id, creq, live.rev);
       const r = cur(); if (!r) return;
       r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now();
+      if (t.requests.length || sreq.length || creq.length || merged) r.editedAt = Date.now();
       st.err = ''; st.conflict = false; st.tries = 0;
       save();
       if (o.interactive) toast(t.requests.length || sreq.length || creq.length || merged ? 'קובץ ה-Google Docs עודכן' : 'הדוח מסונכרן עם הקובץ');
@@ -7613,7 +7632,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<div class="card proto ${lv || (pr.draft && !protoSent(pr)) ? 'st-edit' : 'st-done'} ${ui.openProto === pr.id ? 'open' : ''}" data-id="${pr.id}">
       <div class="proto-head">
         <div class="proto-date">${protoDateStr(d)}</div>
-        <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="tpl-tag tpl-draft" style="margin-inline-start:7px">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
+        <div style="flex:1;min-width:0"><div class="proto-title">${t ? `<span class="tpl-tag tpl-${pr.template}">${esc(t.short)}</span>` : ''}${esc((pr.subject || '').trim().replace(/\s*\n\s*/g, ' - ') || pr.title || protoHeading(pr))}${lv ? `<span class="ed-txt">✏️ ${esc(lv.by)} מקליד עכשיו</span>` : pr.draft && !protoSent(pr) ? `<span class="ed-txt">✏️ בעריכה${pr.editing && pr.editing.by && Date.now() - pr.editing.at < 180000 ? ': ' + esc(pr.editing.by) + ' עכשיו' : ''}</span>` : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}</div></div>
         ${pr.pdfLink ? `<a class="btn sm ph-pdf" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(pr.pdfId, protoFileName(pr, 'pdf'), pr.pdfLink)} title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
         <span class="chev" title="הצגת הסיכום כאן">◀</span>
@@ -7841,10 +7860,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const editHere = o.edit && (o.pinned || owner || (gdocOf(it) && slotOfDoc(gdocOf(it).id)));
     const headAttrs = editHere ? `${o.edit} title="פתיחה שוב לעריכה באתר"`
       : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
-    return `<div class="card dproto ${o.pinned ? 'dp-pinned' : 'st-done'}">
+    const g0 = gdocOf(it); const sk0 = g0 && slotOfDoc(g0.id);
+    const ed = !!((sk0 && slotEditing(sk0)) || (owner && (liveOf(owner) || (owner.draft && !protoSent(owner)))));
+    return `<div class="card dproto ${ed ? 'st-edit' : o.pinned ? 'dp-pinned' : 'st-done'}">
       <a class="proto-head" ${headAttrs}>
         <div class="proto-date">${protoDateStr(d)}</div>
-        <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}</div>
+        <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}${ed ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
@@ -7973,12 +7994,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function projProtoCard(p, entries) {
     const kind = projDocKind(p);
     const mine = entries.filter((e) => e.p === p);
-    const last = mine.find((e) => e.kind === kind) || mine[0];
+    const edE = mine.find(protoEditing);
+    const last = edE || mine.find((e) => e.kind === kind) || mine[0];
     const draft = projDraft(p, kind);
-    const ed = mine.some(protoEditing);
+    const ed = !!edE;
+    const lc = last && last === edE ? 'prtile-last ed' : 'prtile-last';
     const lastHtml = last ? (last.drive
-      ? `<a class="prtile-last" href="${esc(dpUrl(last.drive.files[0]))}" target="_blank" rel="noopener" title="${esc(entryTitle(last))}"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(entryTitle(last))}</span></a>`
-      : `<a class="prtile-last" href="#" data-tileproto="${esc(last.site.id)}" title="${esc(entryTitle(last))}"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(entryTitle(last))}</span></a>`)
+      ? `<a class="${lc}" href="${esc(dpUrl(last.drive.files[0]))}" target="_blank" rel="noopener" title="${esc(entryTitle(last))}"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(entryTitle(last))}</span>${lc.includes('ed') ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</a>`
+      : `<a class="${lc}" href="#" data-tileproto="${esc(last.site.id)}" title="${esc(entryTitle(last))}"><span class="d">${shortDate(last.date)}</span><span class="t">${esc(entryTitle(last))}</span>${lc.includes('ed') ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</a>`)
       : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים</span></div>';
     return `<div class="card prtile pc ${ed ? 'st-edit' : mine.length ? 'st-done' : ''}" data-tile="${esc(p.id)}" title="כל המסמכים של ${esc(p.name)}">
       <div class="prtile-head"><b>${esc(p.name)}</b>${mine.length ? `<span class="n">${mine.length}</span>` : ''}</div>
@@ -7993,10 +8016,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const hist = slotHist(k);
     const last = hist[0];
     const done = r && r.pdfLink && r.pdfFor === r.docId;
-    return `<div class="card prtile pc ${r && r.blocks && CDoc && !CDoc.isClean(r.blocks) ? 'st-edit' : r && r.docId ? 'st-done' : ''}" data-tile="${esc('slot:' + k)}" title="כל המסמכים של ${esc(slotLabel(k))}">
+    const sed = slotEditing(k);
+    const lastCur = last && r && r.docId && (gdocOf(last) || {}).id === r.docId;
+    return `<div class="card prtile pc ${sed ? 'st-edit' : r && r.docId ? 'st-done' : ''}" data-tile="${esc('slot:' + k)}" title="כל המסמכים של ${esc(slotLabel(k))}">
       <div class="prtile-head"><b>${slotIcon(k)} ${slotLabel(k)}</b>${hist.length ? `<span class="n">${hist.length}</span>` : ''}</div>
-      <div class="pc-kind">${clientRepSub(k)}</div>
-      ${last ? `<a class="prtile-last" ${r && r.docId && (gdocOf(last) || {}).id === r.docId ? `href="${slotHref(k)}"` : `href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"`}><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span></a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
+      <div class="pc-kind">${clientRepSub(k)}${sed ? ' · <span class="pc-ed">✏️ בעריכה</span>' : ''}</div>
+      ${last ? `<a class="prtile-last${sed && lastCur ? ' ed' : ''}" ${lastCur ? `href="${slotHref(k)}"` : `href="${esc(dpUrl(gdocOf(last) || last.files[0]))}" target="_blank" rel="noopener"`}><span class="d">${shortDate(last.date)}</span><span class="t">${esc(last.title)}</span>${sed && lastCur ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</a>` : '<div class="prtile-last"><span class="t hint">אין עדיין מסמכים בתיקייה</span></div>'}
       <div class="pc-acts"><a class="btn sm primary" href="${slotHref(k)}">✏️ עריכה</a>
         <button type="button" class="btn sm" data-slotnew="${esc(k)}" title="${slotIsMeet(k) ? 'סיכום חדש' : 'דוח חדש'}: עותק של האחרון, עם כל העיצוב והתמונות, בתאריך של היום">➕</button>
         ${done ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF מסיום העריכה האחרון">📑</a>` : ''}
@@ -8084,7 +8109,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const tile = (name) => {
         const ps = name === '_none' ? noClient : db.projects.filter((p) => clientKey(p) === name);
         const es = all.filter((e) => e.p && ps.includes(e.p));
-        const ed = es.filter(protoEditing).length;
+        const ed = es.filter(protoEditing).length + (name === '_none' ? 0 : [name, SLOT_MEET + name].filter(slotEditing).length);
         const lg = name === '_none' ? '' : clientLogo(name);
         return `<div class="card prtile pc-cl ${ed ? 'st-edit' : ''}" data-cl="${esc(name)}" title="הדוחות והסיכומים של ${esc(name === '_none' ? 'פרויקטים ללא לקוח' : name)}">
           <div class="pc-cl-top">${name === '_none' ? '<span class="cl-logo">🗂️</span>' : `<span class="cl-logo">${clientLogoHtml(name, lg, '', 'cl-av')}</span>`}<b>${esc(name === '_none' ? 'ללא לקוח' : name)}</b></div>
