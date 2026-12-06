@@ -24,3 +24,6 @@ credentials*.json
 .wrangler/
 .dev.vars
 node_modules/
+
+# רשימת משתמשים עם סיסמאות גלויות - לעולם לא במאגר (משתמשים ב-users-auth.json עם גיבוב)
+users.json

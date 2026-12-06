@@ -1852,7 +1852,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   'use strict';
 
   const BASE_KEY = 'femy-data-v1';
-  // Local mode: simple sign-in against users.json. Each user's data has its own key (username_femy-data-v1).
+  // Local mode: simple sign-in against users-auth.json (salted PBKDF2 hashes, no plain passwords). Each user's data has its own key (username_femy-data-v1).
   const SESSION_KEY = 'femy-session';
   const localSession = (() => {
     if (window.FEMY_FIREBASE && window.FEMY_FIREBASE.apiKey) return null;
@@ -10917,7 +10917,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     scheduleDocAutoSync(8000 + Math.round(Math.random() * 8000));
   }
 
-  // ---------- Local sign-in (users.json) ----------
+  // ---------- Local sign-in (users-auth.json) ----------
+  // Passwords are never stored in the repository: each user has a random salt and a PBKDF2-SHA256 hash.
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  async function pwMatches(u, pw) {
+    if (!u || !u.salt || !u.hash || !(crypto && crypto.subtle)) return false;
+    const salt = Uint8Array.from(atob(u.salt), (c) => c.charCodeAt(0));
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: u.iterations || 210000 }, k, 256);
+    const a = b64(bits), b = String(u.hash);
+    let d = a.length ^ b.length;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return d === 0;
+  }
   function localGate() {
     const g = $('#authGate'), b = $('#authBody');
     g.hidden = false;
@@ -10935,10 +10947,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       err(''); $('#lgSubmit').disabled = true;
       const un = $('#lgUser').value.trim().toLowerCase(), pw = $('#lgPw').value;
       try {
-        const r = await fetch('users.json', { cache: 'no-store' });
+        const r = await fetch('users-auth.json', { cache: 'no-store' });
         if (!r.ok) throw new Error('http ' + r.status);
         const users = await r.json();
-        const u = (Array.isArray(users) ? users : []).find((x) => String(x.username || '').toLowerCase() === un && String(x.password) === pw);
+        const cand = (Array.isArray(users) ? users : []).find((x) => String(x.username || '').toLowerCase() === un);
+        const u = cand && await pwMatches(cand, pw) ? cand : null;
         if (!u) { err('אימייל או סיסמה שגויים'); $('#lgSubmit').disabled = false; return; }
         const key = un + '_' + BASE_KEY;
         // Usernames used to be short names (e.g. "moti"); move that user's data to the email-based key.
