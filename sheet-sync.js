@@ -82,17 +82,24 @@
   }
 
   // ---------- Sheet -> site data ----------
+  // The header row of a client's tab (row 3, "משימה" in column B) and the column of each field, or null.
+  function columns(rows) {
+    const hi = rows.findIndex((r) => r && clean(r[1]) === 'משימה');
+    if (hi < 0) return null;
+    const head = rows[hi].map(clean);
+    const col = (name) => head.findIndex((h) => h === name);
+    return { hi, C: { num: 0, title: 1, detail: col('פירוט'), who: col('מטפל'), due: col('תאריך יעד'), pri: col('דחיפות'), status: col('סטטוס'),
+      source: col('מקור / הערות'), updated: col('עדכון אחרון'), contact: col('מי מטפל'), phone: col('טלפון') } };
+  }
+  const taskId = (client, group, num, title) => 'sh-' + hash(clean(client) + '|' + group + '|' + (num || clean(title)));
   function parse(sheets) {
     const tasks = [], groups = [], contacts = [];
     sheets.forEach((sh) => {
       const rows = sh.rows;
       if (clean(sh.name) === SUMMARY) { parseContacts(rows, contacts); return; }
-      const hi = rows.findIndex((r) => r && clean(r[1]) === 'משימה');
-      if (hi < 0) return;
-      const head = rows[hi].map(clean);
-      const col = (name) => head.findIndex((h) => h === name);
-      const C = { num: 0, title: 1, detail: col('פירוט'), who: col('מטפל'), due: col('תאריך יעד'), pri: col('דחיפות'), status: col('סטטוס'),
-        source: col('מקור / הערות'), updated: col('עדכון אחרון'), contact: col('מי מטפל'), phone: col('טלפון') };
+      const tab = columns(rows);
+      if (!tab) return;
+      const { hi, C } = tab;
       const client = clean(sh.name);
       let group = '';
       for (let i = hi + 1; i < rows.length; i++) {
@@ -108,8 +115,8 @@
         const contact = clean(get('contact')), phone = clean(get('phone'));
         const notes = [clean(get('detail')), contact ? `איש קשר: ${contact}${phone ? ' ' + phone : ''}` : '', clean(get('source')) ? 'מקור: ' + clean(get('source')) : ''].filter(Boolean).join('\n');
         tasks.push({
-          id: 'sh-' + hash(client + '|' + group + '|' + (a || title)),
-          num: a, client, group, title, notes,
+          id: taskId(client, group, a, title),
+          num: a, client, group, title, notes, tab: sh.name, row: i + 1, detail: clean(get('detail')), source: clean(get('source')),
           assignee: clean(get('who')), contactName: contact, contactPhone: phone,
           due: toDate(get('due')),
           priority: PRIORITY[clean(get('pri'))] || 'medium',
@@ -167,7 +174,76 @@
     return own.length === 1 ? own[0] : null;
   }
 
-  const api = { readXlsx, parse, matchProject, toDate, hash };
+  // ---------- Site -> sheet (the way back) ----------
+  // What the site changed in a task is written into its row: the site's values in the sheet's words.
+  const STATUS_OUT = { todo: 'פתוח', doing: 'בטיפול', waiting: 'ממתין לאחרים', done: 'בוצע' };
+  const PRIORITY_OUT = { urgent: 'דחוף מאוד', high: 'דחוף', medium: 'רגיל', low: 'נמוך' };
+  // Dates are written as the sheet keeps them: a day number (the column's format shows it as 17.11.2026), so the
+  // sheet's own counts ("באיחור") keep working. "2026-11-17" -> 46343; '' clears the cell.
+  const outDate = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 + 25569 : ''; };
+  // "עדכון אחרון": the local date and time as a day number with its fraction (the column shows 26.11.2026 12:08).
+  const stamp = (d) => (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) / 86400000) + 25569;
+  // The task's notes on the site are the sheet's "פירוט" with the contact and "מקור / הערות" lines added (see parse);
+  // this splits them back. The contact line is left out: the contact has fields of its own.
+  function splitNotes(notes) {
+    const detail = [], source = [];
+    String(notes || '').split('\n').forEach((l) => {
+      const c = clean(l);
+      if (!c || /^איש קשר:/.test(c)) return;
+      const m = c.match(/^מקור:\s*(.*)$/);
+      if (m) source.push(m[1]); else detail.push(c);
+    });
+    return { detail: detail.join(' '), source: source.join(' ') };
+  }
+  // The fields the sheet keeps, of a task on the site, in a form that compares.
+  function fields(t) {
+    const n = splitNotes(t.notes);
+    return { title: clean(t.title), detail: n.detail, source: n.source, who: clean(t.assignee), due: t.due || '', pri: t.priority || 'medium',
+      status: t.status || 'todo', contact: clean(t.contactName), phone: clean(t.contactPhone) };
+  }
+  // The fields that differ from base (what the sheet had), as sheet cell values.
+  // The phone is not written: the sheet fills it from its contacts list (a formula over the "מי מטפל" column).
+  function changes(now, base) {
+    const out = {};
+    Object.keys(now).forEach((k) => {
+      if (k === 'phone' || (base && now[k] === base[k])) return;
+      if (k === 'due') out.due = outDate(now.due);
+      else if (k === 'pri') out.pri = PRIORITY_OUT[now.pri] || '';
+      else if (k === 'status') out.status = STATUS_OUT[now.status] || '';
+      else out[k] = now[k];
+    });
+    return out;
+  }
+  // The row (from 1) of a task in a tab's current cells: by its id, else in its group by its number, else by its title.
+  function findRow(tab, rows, want) {
+    const list = parse([{ name: tab, rows }]).tasks;
+    let t = list.find((x) => x.id === want.id);
+    if (!t && want.num) t = list.find((x) => x.group === want.group && x.num === want.num);
+    if (!t && want.title) t = list.find((x) => x.group === want.group && clean(x.title) === clean(want.title));
+    return t ? t.row : 0;
+  }
+  // Where a new task of a group goes: the row (from 1) right after the group's last task, or right after its heading.
+  // group '' is the tab's first tasks (before any project heading). 0 when the group is not in the tab.
+  function groupEnd(rows, group) {
+    const tab = columns(rows); if (!tab) return 0;
+    const parsed = parse([{ name: 'x', rows }]);
+    const mine = parsed.tasks.filter((t) => t.group === group);
+    if (mine.length) return mine[mine.length - 1].row + 1;
+    if (!group) return tab.hi + 2;
+    const h = rows.findIndex((r, i) => i > tab.hi && r && clean(r[0]) === group && r.slice(1).every(blank));
+    return h < 0 ? 0 : h + 2;
+  }
+  // The cells to write in a row: [{ col (from 0), value }], with "עדכון אחרון" set to now.
+  function cells(rows, ch, now) {
+    const tab = columns(rows); if (!tab) return [];
+    const out = [];
+    Object.keys(ch).forEach((k) => { if (tab.C[k] >= 0) out.push({ col: tab.C[k], value: ch[k] }); });
+    if (out.length && tab.C.updated >= 0) out.push({ col: tab.C.updated, value: stamp(now || new Date()) });
+    return out;
+  }
+  const colName = (i) => { let s = ''; i += 1; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+
+  const api = { readXlsx, parse, matchProject, toDate, hash, taskId, fields, changes, findRow, groupEnd, cells, colName, splitNotes, outDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemySheet = api;
 })(typeof window !== 'undefined' ? window : globalThis);

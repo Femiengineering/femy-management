@@ -1961,6 +1961,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   function save() {
     scheduleDocAutoSync();
+    queueSheetOut();
     if (CLOUD) { if (cloud && me) cloud.push(db).catch(() => {}); return; }
     psStamp(); ssStamp();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
@@ -2830,7 +2831,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function openTaskForm(task, defaults) {
     const t = task || Object.assign({ title: '', projectId: ui.taskFilter.project || '', assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
     openModal(task ? 'עריכת משימה' : 'משימה חדשה', `
-      ${t.sheet ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">המשימה מגיעה מהגיליון "משימות פמי" (${esc(t.sheetClient || '')}${t.sheetNum ? ', שורה ' + esc(t.sheetNum) : ''}). שינוי כאן יוחלף בסנכרון הבא, לכן עדכנו אותה בגיליון. <a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון</a></div>` : ''}
+      ${t.sheet ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">המשימה מגיעה מהגיליון "משימות פמי" (${esc(t.sheetClient || '')}${t.sheetNum ? ', שורה ' + esc(t.sheetNum) : ''}). שינוי כאן (כותרת, פירוט, אחראי, איש קשר, עדיפות, סטטוס ותאריך יעד) נכתב גם בגיליון, ומחיקה כאן מוחקת גם את השורה בגיליון. מעבר לפרויקט אחר נעשה בגיליון. <a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון</a></div>` : ''}
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(t.title)}"></div>
       <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(t.projectId, 'ללא פרויקט')}</select></div>
       <div class="field"><label>אחראי</label><input class="input" name="assignee" list="assigneeList" value="${esc(t.assignee)}">
@@ -2846,21 +2847,22 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     (data) => {
       const toCal = data.toCal; delete data.toCal;
       if (rec && !db.tasks.includes(rec)) rec = byId(db.tasks, rec.id) || null;
-      const saved = rec || Object.assign({ id: uid() }, data);
-      if (rec) Object.assign(rec, data); else db.tasks.push(saved);
+      const saved = rec || Object.assign({ id: uid() }, data, TASK_SHEET ? { sheetNew: true } : {});
+      if (rec) Object.assign(rec, data); else db.tasks.push(rec = saved); // rec: so the save on closing does not add it again
       save(); render(); toast(task ? 'המשימה עודכנה' : 'המשימה נוספה');
       if (toCal) taskToCalendar(saved);
     },
-    task ? () => { db.tasks = db.tasks.filter((x) => x !== task); save(); render(); toast('המשימה נמחקה'); } : null);
+    task ? () => { sheetDelete(task); db.tasks = db.tasks.filter((x) => x !== task); save(); render(); toast(task.sheet ? 'המשימה נמחקה (וגם מהגיליון)' : 'המשימה נמחקה'); } : null,
+    t.sheet ? 'המשימה תימחק גם מהגיליון "משימות פמי".' : '');
     // Saved while typing, so the other users see it at once (a new task once it has a title).
-    // A task from the sheet is not: the next sync of the sheet replaces it anyway.
+    // A task from the sheet is written back to the sheet once the form is closed (see flushSheetOut).
     let rec = task;
-    if (!t.sheet) liveForm(() => {
+    liveForm(() => {
       const data = modalData(); delete data.toCal;
       if (!data.title) return;
       if (rec && !db.tasks.includes(rec)) rec = byId(db.tasks, rec.id) || null;
       const isNew = !rec;
-      if (rec) Object.assign(rec, data); else db.tasks.push(rec = Object.assign({ id: uid() }, data));
+      if (rec) Object.assign(rec, data); else db.tasks.push(rec = Object.assign({ id: uid() }, data, TASK_SHEET ? { sheetNew: true } : {}));
       save();
       if (isNew) {
         render();
@@ -2879,6 +2881,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function sheetStatusText() {
     const st = settings().sheetSync;
     if (sheetSyncing) return '🔄 מסנכרן מהגיליון "משימות פמי"...';
+    if (sheetOut.busy) return '🔄 כותב את השינויים בגיליון "משימות פמי"...';
+    const pend = sheetPending(), n = pend.edits.length + pend.adds.length + pend.dels.length;
+    if (n && sheetOut.err) return `⚠️ ${n} שינויים לא נכתבו בגיליון: ${sheetOut.err}`;
+    if (n && GOOGLE && !G.silent()) return `${n} שינויים ממתינים לכתיבה בגיליון. חברו את חשבון ה-Google (בלשונית קבצים) כדי לכתוב אותם`;
     if (!st) return SYNC || (GOOGLE && G.status().connected) ? 'המשימות יסונכרנו מהגיליון "משימות פמי"' : 'כדי לסנכרן מהגיליון "משימות פמי", חברו את חשבון ה-Google (בלשונית קבצים)';
     const min = Math.round((Date.now() - st.at) / 60000);
     return `מסונכרן מהגיליון "משימות פמי": ${st.tasks} משימות, ${st.contacts} אנשי קשר · ${min < 1 ? 'עכשיו' : min < 60 ? `לפני ${min} דק׳` : new Date(st.at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
@@ -2934,15 +2940,40 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       map[key] = p.id;
     });
     const old = {}; db.tasks.forEach((t) => { if (t.sheet) old[t.id] = t; });
-    const fromSheet = res.tasks.map((t) => ({
-      id: t.id, sheet: true, sheetClient: t.client, sheetNum: t.num, title: t.title, notes: t.notes,
-      projectId: t.group ? map[t.client + '|' + t.group] || '' : '', assignee: t.assignee, contactName: t.contactName, contactPhone: t.contactPhone, priority: t.priority, status: t.status, due: t.due,
-      cal: old[t.id] && old[t.id].cal,
-      // What was done on the site stays until the sheet changes: the handling date, and "הושלם טיפול".
-      handle: old[t.id] && old[t.id].due === t.due && old[t.id].handle || '',
-      ...(old[t.id] && old[t.id].doneAt && t.status !== 'done' && (old[t.id].sheetStatus == null || old[t.id].sheetStatus === t.status) ? { status: 'done', doneAt: old[t.id].doneAt } : {}),
-      sheetStatus: t.status,
-    }));
+    // A copy of the sheet read before (or just after: Google may take a moment) the site wrote into it does not show
+    // what the site wrote yet, so the site's values stand over it.
+    const wroteAfter = (time) => time && time > (at || Date.now()) - 2 * 60 * 1000;
+    // Deleted on the site: not yet in the sheet, or deleted from it a moment ago.
+    db.sheetGone = Object.fromEntries(Object.entries(db.sheetGone || {}).filter(([, time]) => wroteAfter(time)));
+    const gone = new Set((db.sheetDel || []).map((d) => d.id).concat(Object.keys(db.sheetGone)));
+    const fromSheet = res.tasks.filter((t) => !gone.has(t.id)).map((t) => {
+      const o = old[t.id];
+      const n = {
+        id: t.id, sheet: true, sheetClient: t.client, sheetTab: t.tab, sheetGroup: t.group, sheetNum: t.num, title: t.title, notes: t.notes,
+        projectId: t.group ? map[t.client + '|' + t.group] || '' : '', assignee: t.assignee, contactName: t.contactName, contactPhone: t.contactPhone, priority: t.priority, status: t.status, due: t.due,
+        cal: o && o.cal,
+        // What was done on the site stays until the sheet changes: the handling date, and "הושלם טיפול".
+        handle: o && o.due === t.due && o.handle || '',
+        ...(o && o.doneAt && !o.sheetBase && t.status !== 'done' && (o.sheetStatus == null || o.sheetStatus === t.status) ? { status: 'done', doneAt: o.doneAt } : {}),
+        sheetStatus: t.status,
+      };
+      n.sheetBase = FemySheet.fields(Object.assign({}, n, { status: t.status }));
+      if (o && o.sheetBase) {
+        if (wroteAfter(o.sheetWroteAt)) {
+          SHEET_EDIT.forEach((k) => { n[k] = o[k]; });
+          n.sheetBase = o.sheetBase; n.sheetWroteAt = o.sheetWroteAt; if (o.doneAt) n.doneAt = o.doneAt;
+        } else {
+          // Changes made on the site and not written to the sheet yet stay, over the sheet's values, until they are.
+          const mine = FemySheet.fields(o), was = o.sheetBase;
+          SHEET_FIELD.forEach(([f, k]) => { if (mine[f] !== was[f]) n[k] = o[k]; });
+          if (o.doneAt && n.status === 'done') n.doneAt = o.doneAt;
+        }
+      }
+      return n;
+    });
+    // A row the site added a moment ago, not in this copy of the sheet yet.
+    const seen = new Set(fromSheet.map((t) => t.id));
+    Object.values(old).forEach((o) => { if (!seen.has(o.id) && o.sheetBase && wroteAfter(o.sheetWroteAt)) fromSheet.push(o); });
     // The tasks taken from the status reports (drv-t-) are replaced by the sheet, which is the real list.
     db.tasks = db.tasks.filter((t) => !t.sheet && !/^drv-t-/.test(t.id)).concat(fromSheet);
     db.sheetContacts = res.contacts;
@@ -2961,6 +2992,128 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const a = document.activeElement;
     const busy = (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || ($('#modalBg') && $('#modalBg').classList.contains('show'));
     if (!busy) render(); else { updateBadge(); showSheetStatus(); }
+  }
+
+  // ---------- Writing back to the tasks sheet ----------
+  // Two ways: what is changed on the site goes into the sheet too. Every task from the sheet keeps the sheet's values
+  // as they were at the last sync (sheetBase); whatever differs from them was changed on the site, wherever it was
+  // changed (the form, the board, "הושלם טיפול"), and is written into the task's row a few seconds after it is saved,
+  // with "עדכון אחרון" set to now. A task added on the site in a project that has a heading in the sheet gets a row of
+  // its own at the end of that project's tasks, and a task from the sheet deleted on the site has its row deleted.
+  // Written with the Google account connected on this device (it needs edit access to the sheet); until then the
+  // changes wait, and the sync from the sheet keeps them over the sheet's values.
+  const SHEET_FIELD = [['title', 'title'], ['detail', 'notes'], ['source', 'notes'], ['who', 'assignee'], ['due', 'due'], ['pri', 'priority'], ['status', 'status'], ['contact', 'contactName'], ['phone', 'contactPhone']];
+  const SHEET_EDIT = ['title', 'notes', 'assignee', 'due', 'priority', 'status', 'contactName', 'contactPhone'];
+  const sheetOut = { busy: false, err: '', again: false };
+  function queueSheetOut(delay) {
+    clearTimeout(window.__femySheetOut);
+    window.__femySheetOut = setTimeout(() => flushSheetOut(), delay || 3000);
+  }
+  function sheetDelete(t) {
+    if (!t || !t.sheet) return;
+    (db.sheetDel = db.sheetDel || []).push({ id: t.id, tab: t.sheetTab || t.sheetClient, group: t.sheetGroup || '', num: t.sheetNum || '', title: (t.sheetBase && t.sheetBase.title) || t.title });
+  }
+  // The sheet heading ("לקוח|פרויקט") of a project on the site, for a new task in it.
+  function sheetGroupOf(projectId) {
+    if (!projectId) return null;
+    const map = settings().sheetMap || {};
+    const key = Object.keys(map).find((k) => map[k] === projectId);
+    if (!key) return null;
+    const i = key.indexOf('|');
+    return { tab: key.slice(0, i), group: key.slice(i + 1) };
+  }
+  function sheetPending() {
+    if (!TASK_SHEET || !window.FemySheet) return { edits: [], adds: [], dels: [] };
+    return {
+      edits: db.tasks.filter((t) => t.sheet && t.sheetBase && Object.keys(FemySheet.changes(FemySheet.fields(t), t.sheetBase)).length),
+      adds: db.tasks.filter((t) => !t.sheet && t.sheetNew && t.title),
+      dels: db.sheetDel || [],
+    };
+  }
+  let sheetTitles = {}; // the site's name of a tab -> its title in the sheet (set by flushSheetOut)
+  const sheetCell = (tab, col, row) => `'${String(sheetTitles[String(tab).replace(/\s+/g, ' ').trim()] || tab).replace(/'/g, "''")}'!${FemySheet.colName(col)}${row}`;
+  async function flushSheetOut() {
+    if (!TASK_SHEET || !window.FemySheet || !GOOGLE || !G.sheets) return;
+    if (sheetOut.busy) { sheetOut.again = true; return; }
+    // Not while a form is open: the task may still be typed.
+    if ($('#modalBg') && $('#modalBg').classList.contains('show')) { queueSheetOut(5000); return; }
+    const p = sheetPending();
+    // A new task in a project with no heading in the sheet stays on the site only.
+    p.adds = p.adds.filter((t) => { const g = sheetGroupOf(t.projectId); if (!g) delete t.sheetNew; return !!g; });
+    if (!p.edits.length && !p.adds.length && !p.dels.length) { if (sheetOut.err) { sheetOut.err = ''; showSheetStatus(); } return; }
+    if (!G.silent()) { showSheetStatus(); return; } // waits for a connected Google account
+    sheetOut.busy = true; showSheetStatus();
+    let changed = false;
+    try {
+      // The tabs by name (as the site writes it, spaces folded) -> { title as in the sheet, sheetId }.
+      const tabs = {};
+      Object.entries(await G.sheets.tabs(TASK_SHEET)).forEach(([title, id]) => { tabs[String(title).replace(/\s+/g, ' ').trim()] = { title, id }; });
+      const tabOf = (name) => { const x = tabs[String(name || '').replace(/\s+/g, ' ').trim()]; if (!x) throw new Error('הלשונית "' + name + '" לא נמצאה בגיליון'); return x; };
+      const cache = {};
+      const values = async (tab) => cache[tab] || (cache[tab] = await G.sheets.values(TASK_SHEET, tabOf(tab).title));
+      const tabId = async (tab) => tabOf(tab).id;
+      sheetTitles = {}; Object.keys(tabs).forEach((k) => { sheetTitles[k] = tabs[k].title; });
+      const now = new Date();
+      // 1. Changes in existing rows, all in one write.
+      const data = [], wrote = [];
+      for (const t of p.edits) {
+        const tab = t.sheetTab || t.sheetClient;
+        const rows = await values(tab);
+        const row = FemySheet.findRow(tab, rows, { id: t.id, group: t.sheetGroup || '', num: t.sheetNum, title: t.sheetBase.title });
+        if (!row) continue; // the row is gone from the sheet: the next sync drops the task
+        const f = FemySheet.fields(t);
+        FemySheet.cells(rows, FemySheet.changes(f, t.sheetBase), now).forEach((c) => data.push({ range: sheetCell(tab, c.col, row), values: [[c.value]] }));
+        wrote.push([t, f]);
+      }
+      if (data.length) await G.sheets.write(TASK_SHEET, data);
+      wrote.forEach(([t, f]) => {
+        t.sheetBase = f; t.sheetWroteAt = Date.now(); t.sheetStatus = t.status;
+        // A row with no number is known by its title: a new title is a new id (as the next sync will see it).
+        const nid = FemySheet.taskId(t.sheetClient, t.sheetGroup || '', t.sheetNum, t.title);
+        if (nid !== t.id && !byId(db.tasks, nid)) { (db.sheetGone = db.sheetGone || {})[t.id] = Date.now(); t.id = nid; }
+        changed = true;
+      });
+      // 2. New tasks: a row of their own at the end of their project's tasks.
+      for (const t of p.adds) {
+        const g = sheetGroupOf(t.projectId);
+        const tab = g.tab; delete cache[tab];
+        const rows = await values(tab);
+        const at = FemySheet.groupEnd(rows, g.group);
+        if (!at) { delete t.sheetNew; continue; } // the heading is gone from the sheet
+        await G.sheets.update(TASK_SHEET, [{ insertDimension: { range: { sheetId: await tabId(tab), dimension: 'ROWS', startIndex: at - 1, endIndex: at }, inheritFromBefore: at > 1 } }]);
+        const grown = rows.slice(0, at - 1).concat([[]], rows.slice(at - 1));
+        const f = FemySheet.fields(t);
+        const cells = FemySheet.cells(grown, FemySheet.changes(f, null), now).filter((c) => c.value !== '');
+        if (cells.length) await G.sheets.write(TASK_SHEET, cells.map((c) => ({ range: sheetCell(tab, c.col, at), values: [[c.value]] })));
+        delete cache[tab];
+        const oldId = t.id, nid = FemySheet.taskId(tab, g.group, '', t.title);
+        Object.assign(t, { id: byId(db.tasks, nid) ? oldId : nid, sheet: true, sheetClient: tab, sheetTab: tab, sheetGroup: g.group, sheetNum: '', sheetBase: f, sheetStatus: t.status, sheetWroteAt: Date.now() });
+        delete t.sheetNew;
+        changed = true;
+      }
+      // 3. Tasks deleted on the site: their rows are deleted.
+      for (const d of p.dels.slice()) {
+        delete cache[d.tab];
+        const rows = await values(d.tab);
+        const row = FemySheet.findRow(d.tab, rows, d);
+        if (row) await G.sheets.update(TASK_SHEET, [{ deleteDimension: { range: { sheetId: await tabId(d.tab), dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }]);
+        delete cache[d.tab];
+        db.sheetDel = (db.sheetDel || []).filter((x) => x !== d);
+        (db.sheetGone = db.sheetGone || {})[d.id] = Date.now();
+        changed = true;
+      }
+      sheetOut.err = '';
+    } catch (e) {
+      sheetOut.err = e && e.status === 403 && /Sheets API|has not been used|disabled/i.test(e.message || '')
+        ? 'צריך להפעיל את Google Sheets API בפרויקט ה-Google Cloud של האתר (docs/GOOGLE-SETUP.md)'
+        : e && e.status === 403 ? 'לחשבון ה-Google המחובר אין הרשאת עריכה לגיליון' : gErr(e);
+      queueSheetOut(60000); // try again in a minute
+    } finally {
+      sheetOut.busy = false;
+      if (changed) { save(); updateBadge(); }
+      showSheetStatus();
+      if (sheetOut.again) { sheetOut.again = false; queueSheetOut(500); }
+    }
   }
 
   // ---------- Per-task links: call whoever handles it, open its mail thread ----------
@@ -13594,7 +13747,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const st = settings().sheetSync;
         if (document.visibilityState === 'visible' && (!st || Date.now() - st.at > 5 * 60 * 1000)) syncTaskSheet(false);
       });
-      G.onChange(() => { if (G.silent() && !settings().sheetSync) syncTaskSheet(false); });
+      G.onChange(() => { if (G.silent() && !settings().sheetSync) syncTaskSheet(false); if (G.silent()) queueSheetOut(); });
+      queueSheetOut(8000); // changes to the sheet left from the last visit
     }
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
