@@ -538,6 +538,11 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .mt-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--primary-soft); color: var(--primary); border-radius: 999px; padding: 3px 6px 3px 10px; font-size: 13px; max-width: 100%; }
 .mt-chip small { color: var(--muted); direction: ltr; }
 .mt-chip button { border: 0; background: none; cursor: pointer; color: inherit; font-size: 15px; line-height: 1; padding: 0 2px; }
+.mt-chip.new { background: var(--green-soft); color: var(--green); }
+.mt-chip .mt-new { font-style: normal; font-size: 11px; font-weight: 700; background: var(--green); color: #fff; border-radius: 999px; padding: 0 6px; }
+.nt-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.nt-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nt-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .mt-sugg { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 240px; overflow-y: auto; background: var(--surface); }
 .mt-sugg:empty { display: none; }
 .mt-sugg button { text-align: right; border: 0; background: none; padding: 8px 10px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
@@ -11492,6 +11497,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // { email, name }
     const people = (Array.isArray(e.attendees) ? e.attendees : cleanEmails(e.attendees).split(',').filter(Boolean))
       .map((x) => (typeof x === 'string' ? { email: x.toLowerCase(), name: '' } : x));
+    // Editing: the participants the meeting already had. Anyone added now is marked "new" and can get a message of their own.
+    const hadMail = new Set(e.eventId ? ((e.orig && e.orig.attendees) || []).map((a) => String(a.email || '').toLowerCase()) : []);
     const KINDS = [['zoom', '🎥 פגישת זום'], ['meeting', '🤝 פגישה פרונטלית'], ['event', '📌 אירוע']];
     const SCOPE_TITLE = { one: 'עריכת הפגישה הזו בלבד', following: 'עריכת הפגישה הזו והבאות', all: 'עריכת כל הפגישות בסדרה' };
     openModal(SCOPE_TITLE[e.scope] || (e.eventId ? 'עריכת פגישה' : 'פגישה/אירוע חדש'), `
@@ -11507,6 +11514,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div class="mt-people" data-people><input class="input" data-pq placeholder="שם או אימייל" autocomplete="off" dir="auto"></div>
         <div class="mt-sugg" data-sugg></div>
         <input type="hidden" name="attendees">
+        <div class="hint" data-newhint style="margin-top:4px;color:var(--green)"></div>
         <div class="hint" data-chint style="margin-top:4px"></div></div>
       <div class="field full"><label>תיאור</label><textarea class="input" name="description">${esc(e.description)}</textarea></div>`,
     (data) => saveMeeting(data, people, e.zoom, e));
@@ -11586,8 +11594,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const box = $('[data-people]', body), q = $('[data-pq]', body), sugg = $('[data-sugg]', body), hidden = $('[name=attendees]', body);
     const drawPeople = () => {
       $$('.mt-chip', box).forEach((c) => c.remove());
-      people.forEach((p, i) => q.insertAdjacentHTML('beforebegin', `<span class="mt-chip" title="${esc(p.email)}">${esc(p.name || p.email)}${p.name ? ` <small>${esc(p.email)}</small>` : ''}<button type="button" data-rm="${i}" title="הסרה">×</button></span>`));
+      const isNew = (p) => !!e.eventId && !hadMail.has(p.email);
+      people.forEach((p, i) => q.insertAdjacentHTML('beforebegin', `<span class="mt-chip${isNew(p) ? ' new' : ''}" title="${esc(p.email)}">${isNew(p) ? '<em class="mt-new">חדש</em>' : ''}${esc(p.name || p.email)}${p.name ? ` <small>${esc(p.email)}</small>` : ''}<button type="button" data-rm="${i}" title="הסרה">×</button></span>`));
       hidden.value = people.map((p) => p.email).join(',');
+      const nNew = people.filter(isNew).length, nh = $('[data-newhint]', body);
+      if (nh) nh.textContent = nNew ? `✉️ ${nNew === 1 ? 'נוסף משתתף חדש' : 'נוספו ' + nNew + ' משתתפים חדשים'}. בשמירה אפשר לשלוח הודעה רק ${nNew === 1 ? 'למשתתף החדש' : 'למשתתפים החדשים'}, עם הודעה אישית` : '';
       submitBtn.textContent = e.eventId ? 'שמירת השינויים' : people.length ? 'קביעה ושליחת זימון' : 'שמירה ביומן';
     };
     const add = (p) => {
@@ -11677,6 +11688,70 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('[data-nonotify]').addEventListener('click', () => { done = true; closeModal(true); res('none'); });
     });
   }
+  // Saving an edit that added participants: an update to everyone, a message only to those added, or nothing.
+  // A personal note goes to the added ones in a mail of their own; one with a phone in the contacts can also get it
+  // on WhatsApp. Resolves { mode: 'all' | 'new' | 'none', note }, or null (went back to the form).
+  function askNotifyAdded(added, othersCount, info) {
+    return new Promise((res) => {
+      let done = false;
+      const phoneOf = (m) => { const c = (db.contacts || []).find((x) => String(x.email || '').toLowerCase().split(/[\s,;]+/).includes(m)); return c && c.phone ? c.phone : ''; };
+      const n = added.length, onlyNew = othersCount > n;
+      openModal('שליחת הודעה למשתתפים שנוספו', `<div class="field full"><p style="margin:0;font-size:15px">${n === 1 ? 'נוסף משתתף חדש לפגישה' : 'נוספו ' + n + ' משתתפים חדשים לפגישה'}:</p>
+          <ul class="nt-list">${added.map((p, i) => `<li><b>${esc(p.name || p.email)}</b>${p.name ? `<span class="hint" dir="ltr">${esc(p.email)}</span>` : ''}${phoneOf(p.email) ? `<a class="btn sm" href="#" data-ntwa="${i}" title="פתיחת WhatsApp עם פרטי הפגישה">💬 WhatsApp</a>` : ''}</li>`).join('')}</ul></div>
+        <div class="field full"><label>הודעה אישית (לא חובה)</label><textarea class="input" name="note" rows="3" placeholder="למשל: הוספתי אותך לפגישה כדי שנסגור את נושא הלוחות"></textarea>
+          <div class="hint">ההודעה נשלחת מה-Gmail שלך במייל עם פרטי הפגישה: כותרת, תאריך, שעה, מיקום או קישור</div></div>
+        <div class="field full nt-acts">
+          ${onlyNew ? `<button type="button" class="btn" data-ntmode="new">✉️ שליחה רק ${n === 1 ? 'למשתתף שנוסף' : 'ל-' + n + ' שנוספו'}</button>` : ''}
+          <button type="button" class="btn" data-ntmode="none">שמירה בלי לשלוח</button></div>`, (data) => { done = true; res({ mode: 'all', note: String(data.note || '').trim() }); });
+      $('#modalForm button[type=submit]').textContent = onlyNew ? `שמירה ועדכון לכל ${othersCount} המשתתפים` : 'שמירה ושליחת הזמנה';
+      modalOnClose = () => { if (!done) res(null); };
+      const body = $('#modalBody');
+      $$('[data-ntmode]', body).forEach((b) => b.addEventListener('click', () => {
+        const note = String($('[name=note]', body).value || '').trim();
+        done = true; closeModal(true); res({ mode: b.dataset.ntmode, note });
+      }));
+      $$('[data-ntwa]', body).forEach((b) => b.addEventListener('click', (x) => {
+        x.preventDefault();
+        const p = added[Number(b.dataset.ntwa)];
+        const text = meetingMail(info, String($('[name=note]', body).value || '').trim(), '', false, p.name).text;
+        window.open('https://wa.me/' + waOf(phoneOf(p.email)) + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+      }));
+    });
+  }
+  const encName = (n) => (/[^\x20-\x7e]/.test(n) ? '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(n))) + '?=' : '"' + n.replace(/["\\]/g, '') + '"');
+  // A meeting's details for a message: what, when, where (or the video link), and what it is about.
+  function meetingInfo(data, end, kind, z, recurrence) {
+    const d = new Date(data.date + 'T00:00:00');
+    let repeat = '';
+    try { const r = recurrence && recurrence.length ? rrParse(recurrence) : null; if (r) repeat = rrText(r, data.date); } catch (x) {}
+    return {
+      title: data.title || '', date: d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+      time: data.start ? data.start + (end ? '–' + end : '') : 'כל היום', repeat,
+      location: kind === 'zoom' ? '' : (data.location || ''), zoom: kind === 'zoom' && z ? z : null,
+      description: String(data.description || '').trim(), from: G.status().email || '',
+    };
+  }
+  // The mail (subject, text and simple RTL HTML) to participants who were added to a meeting.
+  function meetingMail(info, note, link, withInvite, name) {
+    const rows = [['📅 תאריך', info.date], ['🕒 שעה', info.time]];
+    if (info.repeat) rows.push(['🔁 חוזרת', info.repeat]);
+    if (info.location) rows.push(['📍 מיקום', info.location]);
+    if (info.zoom) {
+      rows.push(['🎥 זום', info.zoom.join_url]);
+      const zid = String(info.zoom.id || '').replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1 $2 $3');
+      if (zid) rows.push(['מזהה פגישה', zid + (info.zoom.password ? ' · סיסמה: ' + info.zoom.password : '')]);
+    }
+    const hi = 'שלום' + (name ? ' ' + name : '') + ',';
+    const intro = 'הוספתי אותך לפגישה "' + info.title + '".' + (withInvite ? ' הזימון מ-Google Calendar נשלח בנפרד.' : '');
+    const text = [hi, '', note, note ? '' : null, intro, '', ...rows.map(([k, v]) => k + ': ' + v), info.description ? '\n📝 ' + info.description : '', link ? '\nביומן: ' + link : ''].filter((x) => x !== null && x !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const lk = (v) => esc(v).replace(/https?:\/\/[^\s<>()"']+/g, (u) => `<a href="${u}">${u}</a>`);
+    const html = `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">
+      <p>${esc(hi)}</p>${note ? `<p>${esc(note).replace(/\n/g, '<br>')}</p>` : ''}<p>${esc(intro)}</p>
+      <table style="border-collapse:collapse;margin:8px 0">${rows.map(([k, v]) => `<tr><td style="padding:4px 0 4px 16px;color:#666;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:4px 0"><b>${lk(v)}</b></td></tr>`).join('')}</table>
+      ${info.description ? `<p style="white-space:pre-wrap">${lk(info.description)}</p>` : ''}
+      ${link ? `<p><a href="${esc(link)}">פתיחת הפגישה ב-Google Calendar</a></p>` : ''}</div>`;
+    return { subject: 'הזמנה לפגישה: ' + info.title + ' · ' + info.date + (info.time !== 'כל היום' ? ' ' + info.time.split('–')[0] : ''), text, html };
+  }
   const hhmmOf = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   // A calendar event as the meeting form's fields, for editing it.
   function eventToForm(e) {
@@ -11755,11 +11830,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let z = zoomDone || null;
     const hadZoom = !!(editing && zoomDone && zoomDone.id);
     try {
-      let notify;
+      let notify, added = [], note = '';
       if (editing) {
         const others = new Set(emails.concat(before.filter((a) => !a.self && !a.resource).map((a) => String(a.email || '').toLowerCase())));
+        // Participants added in this edit: they can get a message of their own (and only they, if so chosen).
+        added = emails.filter((m) => !byMail.has(m)).map((m) => people.find((p) => p.email === m) || { email: m, name: '' });
         notify = 'none';
-        if (others.size) {
+        if (added.length) {
+          const ans = await askNotifyAdded(added, others.size, meetingInfo(data, end, kind, zoomDone, recurrence));
+          if (!ans) { again(); return; }
+          notify = ans.mode === 'new' ? 'none' : ans.mode;
+          note = ans.note;
+          if (ans.mode === 'none') added = [];
+          else if (ans.mode === 'all' && !note) added = []; // Google's own invitation reaches them
+        } else if (others.size) {
           notify = await askNotify('שמירת השינויים', `לשלוח עדכון על השינויים ${others.size === 1 ? 'למשתתף' : 'ל-' + others.size + ' המשתתפים'}?`, 'שמירה ושליחת עדכון', 'שמירה בלי לשלוח');
           if (!notify) { again(); return; }
         }
@@ -11774,7 +11858,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         ev.description = [data.description, 'הצטרפות לפגישת זום:\n' + z.join_url, zid ? 'מזהה פגישה: ' + zid + (z.password ? '\nסיסמה: ' + z.password : '') : ''].filter(Boolean).join('\n\n');
       }
       toast(editing ? 'שומר את השינויים...' : emails.length ? 'קובע ושולח זימון...' : 'שומר ביומן...');
-      await G.calendar.create(ev, orig.eventId, notify);
+      const saved = await G.calendar.create(ev, orig.eventId, notify);
+      // The participants who were added: a mail of their own from the user's Gmail, with the meeting's details.
+      let mailedNew = 0, mailErr = '';
+      if (added.length) {
+        try {
+          const m = meetingMail(meetingInfo(data, end, kind, z, recurrence), note, saved && saved.htmlLink, notify === 'all');
+          await G.gmail.send({ to: added.map((p) => (p.name ? encName(p.name) + ' <' + p.email + '>' : p.email)).join(', '), subject: m.subject, text: m.text, html: m.html });
+          mailedNew = added.length;
+        } catch (x) { mailErr = gErr(x); }
+      }
       // "This and the following": the new series is saved, and the old one now ends before this meeting.
       if (orig.split) {
         try { await G.calendar.patch(orig.split.master.id, { recurrence: rrCut(orig.split.master.recurrence, orig.split.inst) }, 'none'); }
@@ -11783,7 +11876,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // The Zoom meeting follows the new time and title (an older server cannot: the link stays valid anyway).
       // One meeting of a series keeps the series' Zoom meeting as it is.
       if (hadZoom && kind === 'zoom' && !orig.split && orig.scope !== 'one') G.zoom.update({ id: z.id, topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' }).catch(() => {});
-      toast(editing ? (notify === 'all' ? 'השינויים נשמרו ועדכון נשלח למשתתפים' : 'השינויים נשמרו')
+      if (mailErr) toast('השינויים נשמרו, אבל שליחת ההודעה למשתתפים החדשים נכשלה: ' + mailErr);
+      else toast(editing ? (notify === 'all' ? 'השינויים נשמרו ועדכון נשלח למשתתפים' + (mailedNew ? ' (ולחדשים גם ההודעה האישית)' : '')
+          : mailedNew ? `השינויים נשמרו והודעה נשלחה ${mailedNew === 1 ? 'למשתתף שנוסף' : 'ל-' + mailedNew + ' המשתתפים שנוספו'}` : 'השינויים נשמרו')
         : orig.split ? 'השינויים נשמרו בפגישה הזו ובכל הפגישות שאחריה' + (emails.length ? ' והזימון נשלח' : '')
         : emails.length ? `${kind === 'event' ? 'האירוע נקבע' : repeats ? 'הפגישה החוזרת נקבעה' : 'הפגישה נקבעה'} והזימון${kind === 'zoom' ? ' עם קישור הזום' : ''} נשלח ל-${emails.length} משתתפים` : kind === 'zoom' ? (repeats ? 'פגישת הזום החוזרת נקבעה ונוספה ליומן' : 'פגישת הזום נקבעה ונוספה ליומן') : repeats ? 'הפגישה החוזרת נוספה ליומן' : 'נוסף ליומן');
       if (currentView() === 'google' || currentView() === 'dashboard') render();
