@@ -1,0 +1,18 @@
+[
+  {
+    "username": "moti@femy.co.il",
+    "name": "מוטי",
+    "role": "admin",
+    "salt": "kcy05mG5Oth50+Sf2jCdAA==",
+    "iterations": 210000,
+    "hash": "i5x5iG2rfO8TrC0CTGu3GfbyPYaE+/NAAn8HHJo26JA="
+  },
+  {
+    "username": "mendi@femy.co.il",
+    "name": "מנדי",
+    "role": "user",
+    "salt": "I45f3id70CHgzw9r3HBl6A==",
+    "iterations": 210000,
+    "hash": "aEpfp4pK37B9uCa4sK14gZt3OyFfrBCpziAasD56ELQ="
+  }
+]
