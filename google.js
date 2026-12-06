@@ -936,6 +936,28 @@
     return json(DOCS + encodeURIComponent(id) + ':batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   }
 
+  // ---------- Google Sheets: the tasks sheet ("משימות פמי"), written back from the site ----------
+  // Needs "Google Sheets API" enabled in the site's Google Cloud project (docs/GOOGLE-SETUP.md); the drive scope covers it.
+  const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
+  // The tabs (title -> numeric sheetId), for inserting and deleting rows.
+  async function sheetTabs(id) {
+    const j = await json(SHEETS + encodeURIComponent(id) + '?fields=' + encodeURIComponent('sheets.properties(sheetId,title)'));
+    const out = {}; (j.sheets || []).forEach((s) => { out[s.properties.title] = s.properties.sheetId; });
+    return out;
+  }
+  // One tab's cells as shown in the sheet (formatted text), rows from 1.
+  async function sheetValues(id, tab) {
+    const range = "'" + String(tab).replace(/'/g, "''") + "'!A1:Z";
+    return (await json(SHEETS + encodeURIComponent(id) + '/values/' + encodeURIComponent(range) + '?valueRenderOption=FORMATTED_VALUE', { cache: 'no-store' })).values || [];
+  }
+  // data: [{ range: "'tab'!C5", values: [[...]] }], as they are: text stays text (no formulas), dates go as day numbers.
+  async function sheetWrite(id, data) {
+    return json(SHEETS + encodeURIComponent(id) + '/values:batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+  }
+  async function sheetUpdate(id, requests) {
+    return json(SHEETS + encodeURIComponent(id) + ':batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests }) });
+  }
+
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
     calendar: { events, create: createEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
@@ -944,6 +966,7 @@
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },
+    sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
     drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
       shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME } },
   };
