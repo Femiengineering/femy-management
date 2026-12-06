@@ -45,7 +45,9 @@
 //   ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET  secrets, from the Zoom app (wrangler secret put)
 //   ZOOM_USER                   optional: the Zoom user (email) that hosts the meetings. Default: the app's owner ("me")
 //   GET  /zoom/status            { configured }
-//   POST /zoom/meeting           { token, topic, start: 'YYYY-MM-DDTHH:MM', timezone, duration, agenda } -> { id, join_url, password }
+//   POST /zoom/meeting           { token, topic, start: 'YYYY-MM-DDTHH:MM', timezone, duration, agenda, recurring } -> { id, join_url, password }
+//                                recurring: a repeating meeting in the calendar. Zoom opens a recurring meeting with no
+//                                fixed time (type 3), so one link stays valid for every time the meeting repeats.
 //   POST /zoom/update            { token, id, topic, start, timezone, duration, agenda } (a meeting edited on the site)
 //   POST /zoom/delete            { token, id } (a meeting cancelled on the site)
 //   POST /zoom/upcoming          { token } -> { meetings: [{ id, topic, start_time, duration, timezone, join_url }] }
@@ -265,7 +267,7 @@ async function zoomMeeting(env, body) {
   const duration = Math.min(Math.max(Math.round(Number(body.duration) || 60), 5), 24 * 60);
   const req = {
     topic: String(body.topic || 'פגישה').slice(0, 200),
-    type: 2,
+    type: body.recurring ? 3 : 2,
     start_time: start.length === 16 ? start + ':00' : start,
     timezone: String(body.timezone || 'Asia/Jerusalem').slice(0, 64),
     duration,

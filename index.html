@@ -523,6 +523,15 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .g-link { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .g-link .g-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .mt-kind { flex-wrap: wrap; }
+.rr-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 6px; background: var(--surface); display: grid; gap: 8px; }
+.rr-line { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 14px; }
+.rr-line label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin: 0; }
+.rr-line .input { width: auto; padding: 5px 8px; }
+.rr-line .rr-n { width: 64px; }
+.rr-day { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 700; color: var(--muted); }
+.rr-day.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.rr-scope { display: grid; gap: 8px; }
+.rr-scope .btn { justify-content: flex-start; text-align: right; }
 .mt-kind button[disabled] { opacity: .45; cursor: not-allowed; }
 .mt-people { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface); }
 .mt-people .input { border: 0; flex: 1; min-width: 180px; padding: 4px 6px; box-shadow: none; }
@@ -10967,7 +10976,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const link = meetLink(e);
       const place = e.location && !(link && e.location.includes(link)) && !/^https?:\/\//i.test(e.location.trim()) ? e.location : '';
       return head + `<div class="g-ev" data-evid="${esc(e.id)}"><div class="time">${allDay ? 'כל היום' : timeOf(st) + (e.end && e.end.dateTime ? '–' + timeOf(new Date(e.end.dateTime)) : '')}</div>
-        <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}${evMe(e) && e.organizer ? ` <span class="hint">· הזמנה מ${esc(e.organizer.displayName || e.organizer.email || '')}</span>` : ''}
+        <div class="grow"><a href="#" data-evid="${esc(e.id)}"><b>${esc(e.summary || '(ללא כותרת)')}</b></a>${e.recurringEventId ? ' <span class="hint" title="פגישה חוזרת">🔁</span>' : ''}${e.fromZoom ? ' <span class="hint">· בחשבון הזום של החברה</span>' : ''}${evMe(e) && e.organizer ? ` <span class="hint">· הזמנה מ${esc(e.organizer.displayName || e.organizer.email || '')}</span>` : ''}
         ${place ? `<div class="hint g-place">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}" target="_blank" rel="noopener">${esc(place)}</a> · <a href="https://waze.com/ul?navigate=yes&q=${encodeURIComponent(place)}" target="_blank" rel="noopener">ניווט ב-Waze</a></div>` : ''}
         ${link ? `<div class="g-link"><a class="btn sm primary" href="${esc(link)}" target="_blank" rel="noopener">🎥 הצטרפות ל${meetKind(link)}</a><button type="button" class="btn sm" data-copylink="${esc(link)}" title="העתקת הקישור לפגישה">📋 העתקת קישור</button><span class="hint g-url" dir="ltr">${esc(link.replace(/^https?:\/\//, ''))}</span></div>` : ''}</div></div>`;
     }).join('');
@@ -11058,7 +11067,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const row = (icon, html) => `<div class="ev-row"><span class="ev-ic">${icon}</span><div class="grow">${html}</div></div>`;
     const person = (a) => { const r = EV_RSVP[a.responseStatus] || EV_RSVP.needsAction; return `<li><span class="ev-rs" style="color:${r[2]}" title="${r[1]}">${r[0]}</span><span>${esc(a.displayName || a.email)}${a.self ? ' (אני)' : ''}${a.organizer ? ' <span class="hint">· מארגן/ת</span>' : ''}</span>${a.displayName && a.email ? `<span class="hint" dir="ltr">${esc(a.email)}</span>` : ''}</li>`; };
     openModal(e.summary || '(ללא כותרת)', `<div class="field full ev-view">
-      ${row('🕒', `<b>${esc(when)}</b>${e.recurringEventId ? '<div class="hint">אירוע חוזר</div>' : ''}`)}
+      ${row('🕒', `<b>${esc(when)}</b>${e.recurringEventId ? '<div class="hint" data-rrview>🔁 פגישה חוזרת</div>' : ''}`)}
       ${e.location ? row('📍', `${esc(e.location)} <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}" target="_blank" rel="noopener" class="hint">(מפה)</a>`) : ''}
       ${video ? row('🎥', `<a class="btn sm primary" href="${esc(video)}" target="_blank" rel="noopener">הצטרפות ל${meetKind(video)}</a> <button type="button" class="btn sm" data-copylink="${esc(video)}">📋 העתקת קישור</button> <span class="hint" dir="ltr">${esc(video.replace(/^https?:\/\//, ''))}</span>`) : ''}
       ${proj ? row('🏗️', `<a href="${projectHref(proj)}" data-evclose>${esc(proj.name)}</a>`) : ''}
@@ -11078,8 +11087,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       closeModal();
       openProtocolForm(null, { template: 'meeting', date: toISO(st), title: e.summary || '', projectId: proj ? proj.id : '', location: e.location || '', participants: people.map((a) => a.displayName || a.email).join('\n') });
     });
-    const ee = $('[data-evedit]', body); if (ee) ee.addEventListener('click', () => { closeModal(); openEventForm(eventToForm(e)); });
+    const ee = $('[data-evedit]', body); if (ee) ee.addEventListener('click', () => { closeModal(); editEvent(e); });
     const ex = $('[data-evcancel]', body); if (ex) ex.addEventListener('click', () => { closeModal(); cancelEvent(e); });
+    if (e.recurringEventId) G.calendar.get(e.recurringEventId).then((m) => {
+      const rv = $('[data-rrview]', body), r = rrParse(m.recurrence);
+      if (rv && r && m.start) rv.textContent = '🔁 ' + rrText(r, toISO(new Date(m.start.dateTime || m.start.date + 'T00:00:00')));
+    }).catch(() => {});
     $('[data-evtask]', body).addEventListener('click', () => { closeModal(); openTaskForm(null, { title: e.summary || '', due: toISO(st), projectId: proj ? proj.id : '' }); });
   }
   document.addEventListener('click', (ev) => {
@@ -11099,20 +11112,231 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (/^zoom_/.test(c)) return 'הזום החזיר שגיאה' + (x.message && x.message !== c ? ': ' + x.message : ' (' + c + ')');
     return gErr(x);
   };
+
+  // ---------- Repeating meetings, as in Google Calendar ----------
+  // A rule: { freq: DAILY / WEEKLY / MONTHLY / YEARLY, interval (every N), days: [0-6] (weekly, 0 = Sunday),
+  //   monthBy: 'date' (the 14th) / 'day' (the second Monday) / 'last' (the last Monday) for monthly,
+  //   end: 'never' / 'until' (until: YYYY-MM-DD) / 'count' (count times) }. In the event it is an RRULE line.
+  const RR_CODE = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const RR_DAY = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const RR_ORD = ['הראשון', 'השני', 'השלישי', 'הרביעי'];
+  const rrDate = (s) => new Date(s + 'T00:00:00');
+  const rrNth = (d) => Math.ceil(d.getDate() / 7);
+  const rrIsLast = (d) => { const n = new Date(d); n.setDate(n.getDate() + 7); return n.getMonth() !== d.getMonth(); };
+  const rrUtc = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const rrBase = (x) => Object.assign({ freq: 'WEEKLY', interval: 1, days: [], monthBy: 'date', end: 'never', until: '', count: 10 }, x || {});
+  // recurrence lines of an event -> a rule (other: a rule this form cannot show, kept as it is), or null.
+  function rrParse(lines) {
+    const line = (lines || []).find((l) => /^RRULE:/i.test(l));
+    if (!line) return null;
+    const p = {};
+    line.slice(6).split(';').forEach((kv) => { const i = kv.indexOf('='); if (i > 0) p[kv.slice(0, i).toUpperCase()] = kv.slice(i + 1).toUpperCase(); });
+    const r = rrBase({ freq: p.FREQ, interval: Math.max(1, Number(p.INTERVAL) || 1) });
+    const known = ['FREQ', 'INTERVAL', 'BYDAY', 'UNTIL', 'COUNT', 'WKST'];
+    if (r.freq === 'MONTHLY') known.push('BYMONTHDAY'); else if (r.freq === 'YEARLY') known.push('BYMONTH', 'BYMONTHDAY');
+    if (!/^(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(r.freq) || Object.keys(p).some((k) => !known.includes(k))) r.other = true;
+    if (p.BYDAY) {
+      const ds = p.BYDAY.split(',');
+      if (r.freq === 'WEEKLY') r.days = ds.map((x) => RR_CODE.indexOf(x.slice(-2))).filter((i) => i >= 0);
+      else if (r.freq === 'MONTHLY' && ds.length === 1 && /^-?\d/.test(ds[0])) r.monthBy = /^-1/.test(ds[0]) ? 'last' : 'day';
+      else r.other = true;
+    }
+    if (p.COUNT) { r.end = 'count'; r.count = Math.max(1, Number(p.COUNT) || 1); }
+    else if (p.UNTIL) {
+      const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(p.UNTIL);
+      if (m) {
+        r.end = 'until';
+        r.until = !m[4] ? m[1] + '-' + m[2] + '-' + m[3] : toISO(m[7] ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+      }
+    }
+    return r;
+  }
+  // A rule as an RRULE line, for a series that starts on dateStr.
+  function rrBuild(r, dateStr, allDay) {
+    const d = rrDate(dateStr);
+    const parts = ['FREQ=' + r.freq];
+    if (r.interval > 1) parts.push('INTERVAL=' + Math.round(r.interval));
+    if (r.freq === 'WEEKLY') parts.push('BYDAY=' + (r.days.length ? r.days : [d.getDay()]).slice().sort().map((i) => RR_CODE[i]).join(','));
+    if (r.freq === 'MONTHLY' && r.monthBy !== 'date') parts.push('BYDAY=' + (r.monthBy === 'last' || rrNth(d) > 4 ? '-1' : rrNth(d)) + RR_CODE[d.getDay()]);
+    if (r.end === 'count') parts.push('COUNT=' + Math.max(1, Math.round(r.count) || 1));
+    if (r.end === 'until' && r.until) parts.push('UNTIL=' + (allDay ? r.until.replace(/-/g, '') : rrUtc(new Date(r.until + 'T23:59:59'))));
+    return 'RRULE:' + parts.join(';');
+  }
+  // In words: "כל שבועיים ביום שני, עד 31.3.2027".
+  function rrText(r, dateStr) {
+    if (!r) return 'לא חוזר';
+    if (r.other) return 'חוזר (כלל שנקבע ב-Google Calendar)';
+    const d = rrDate(dateStr), n = r.interval;
+    const every = (one, two, many) => (n === 1 ? one : n === 2 ? two : 'כל ' + n + ' ' + many);
+    let t;
+    if (r.freq === 'DAILY') t = every('כל יום', 'כל יומיים', 'ימים');
+    else if (r.freq === 'WEEKLY') {
+      const ds = (r.days.length ? r.days : [d.getDay()]).slice().sort();
+      t = every('כל שבוע', 'כל שבועיים', 'שבועות') + ' ' + (ds.join() === '0,1,2,3,4' ? 'בימים א׳–ה׳' : (ds.length === 1 ? 'ביום ' : 'בימים ') + ds.map((i) => RR_DAY[i]).join(', '));
+    } else if (r.freq === 'MONTHLY') {
+      t = every('כל חודש', 'כל חודשיים', 'חודשים') + ' ' + (r.monthBy === 'date' ? 'ב-' + d.getDate() + ' לחודש'
+        : 'ביום ' + RR_DAY[d.getDay()] + ' ' + (r.monthBy === 'last' || rrNth(d) > 4 ? 'האחרון' : RR_ORD[rrNth(d) - 1]) + ' בחודש');
+    } else t = every('כל שנה', 'כל שנתיים', 'שנים') + ' ב-' + d.toLocaleDateString('he-IL', { day: 'numeric', month: 'long' });
+    if (r.end === 'until' && r.until) t += ', עד ' + rrDate(r.until).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
+    if (r.end === 'count') t += ', ' + r.count + ' פעמים';
+    return t;
+  }
+  // The quick choices, as in Google Calendar, for a meeting on dateStr.
+  function rrPresets(dateStr) {
+    const d = rrDate(dateStr), wd = d.getDay();
+    const out = [['daily', { freq: 'DAILY' }], ['weekly', { freq: 'WEEKLY', days: [wd] }], ['biweekly', { freq: 'WEEKLY', interval: 2, days: [wd] }],
+      ['workdays', { freq: 'WEEKLY', days: [0, 1, 2, 3, 4] }], ['monthly', { freq: 'MONTHLY' }]];
+    if (rrNth(d) <= 4) out.push(['monthlyday', { freq: 'MONTHLY', monthBy: 'day' }]);
+    if (rrIsLast(d)) out.push(['monthlylast', { freq: 'MONTHLY', monthBy: 'last' }]);
+    out.push(['yearly', { freq: 'YEARLY' }]);
+    return out.map(([k, x]) => [k, rrBase(x)]);
+  }
+  // The series stops just before this occurrence (for "this and the following meetings").
+  function rrCut(lines, inst) {
+    const os = inst.originalStartTime || inst.start;
+    let until;
+    if (os.date) { const d = rrDate(os.date); d.setDate(d.getDate() - 1); until = toISO(d).replace(/-/g, ''); }
+    else until = rrUtc(new Date(new Date(os.dateTime).getTime() - 1000));
+    return (lines || []).map((l) => (/^RRULE:/i.test(l) ? 'RRULE:' + l.slice(6).split(';').filter((kv) => !/^(UNTIL|COUNT)=/i.test(kv)).concat('UNTIL=' + until).join(';') : l));
+  }
+  const rrStartMs = (x) => (x ? new Date(x.dateTime || x.date + 'T00:00:00').getTime() : 0);
+  const rrIsFirst = (inst, master) => rrStartMs(inst.originalStartTime || inst.start) === rrStartMs(master.start);
+  // The recurrence part of the meeting form. The choice goes in the hidden field "rrule":
+  // '' (does not repeat), 'KEEP' (a rule from Google Calendar, kept as it is) or the rule as JSON.
+  function rrFieldHtml() {
+    return `<div class="field full" data-rrfield><label>חזרה</label>
+      <select class="input" data-rrsel></select>
+      <div class="rr-box" data-rrcustom style="display:none">
+        <div class="rr-line">חוזר כל <input class="input rr-n" type="number" min="1" max="99" data-rrn>
+          <select class="input" data-rrfreq><option value="DAILY">ימים</option><option value="WEEKLY">שבועות</option><option value="MONTHLY">חודשים</option><option value="YEARLY">שנים</option></select></div>
+        <div class="rr-line" data-rrdays>ביום: ${RR_DAY.map((x, i) => `<button type="button" class="rr-day" data-rrday="${i}" title="${x}">${'אבגדהוש'[i]}</button>`).join('')}</div>
+        <div class="rr-line" data-rrmonth><select class="input" data-rrmby></select></div>
+      </div>
+      <div class="rr-box" data-rrend style="display:none"><div class="rr-line"><b>מסתיים:</b>
+        <label><input type="radio" name="rrend" value="never"> אף פעם</label>
+        <label><input type="radio" name="rrend" value="until"> בתאריך <input class="input" type="date" data-rruntil></label>
+        <label><input type="radio" name="rrend" value="count"> אחרי <input class="input rr-n" type="number" min="1" max="999" data-rrcount> פעמים</label>
+      </div></div>
+      <input type="hidden" name="rrule"><div class="hint" data-rrhint style="margin-top:4px"></div></div>`;
+  }
+  function rrForm(body, e) {
+    const field = $('[data-rrfield]', body); if (!field) return;
+    const sel = $('[data-rrsel]', field), dateIn = $('[name=date]', body), hidden = $('[name=rrule]', field), hint = $('[data-rrhint]', field);
+    const nIn = $('[data-rrn]', field), freqIn = $('[data-rrfreq]', field), mby = $('[data-rrmby]', field), untilIn = $('[data-rruntil]', field), countIn = $('[data-rrcount]', field);
+    const date = () => dateIn.value || todayStr();
+    let r, mode;
+    if (e.rrule !== undefined) r = e.rrule === 'KEEP' ? rrParse(e.recurrence) : e.rrule ? rrBase(JSON.parse(e.rrule)) : null;
+    else r = rrParse(e.recurrence);
+    const keyOf = (x) => rrBuild(Object.assign({}, x, { end: 'never' }), date(), true);
+    const presetOf = (x) => (rrPresets(date()).find(([, p]) => keyOf(p) === keyOf(x)) || [])[0];
+    mode = !r ? 'none' : r.other ? 'keep' : presetOf(r) || 'custom';
+    if (!r) r = rrBase();
+    const defUntil = () => { const d = rrDate(date()); d.setMonth(d.getMonth() + 3); return toISO(d); };
+    const draw = () => {
+      const pre = rrPresets(date());
+      const opts = [['none', 'לא חוזר']].concat(pre.map(([k, x]) => [k, rrText(x, date())]));
+      if (mode === 'keep') opts.push(['keep', rrText(r, date())]);
+      opts.push(['custom', 'התאמה אישית...']);
+      sel.innerHTML = opts.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
+      sel.value = mode;
+      $('[data-rrcustom]', field).style.display = mode === 'custom' ? '' : 'none';
+      $('[data-rrend]', field).style.display = mode === 'none' || mode === 'keep' ? 'none' : '';
+      if (mode === 'custom') {
+        if (document.activeElement !== nIn) nIn.value = r.interval;
+        freqIn.value = r.freq;
+        $('[data-rrdays]', field).style.display = r.freq === 'WEEKLY' ? '' : 'none';
+        const wd = rrDate(date()).getDay();
+        $$('[data-rrday]', field).forEach((b) => b.classList.toggle('on', (r.days.length ? r.days : [wd]).includes(Number(b.dataset.rrday))));
+        $('[data-rrmonth]', field).style.display = r.freq === 'MONTHLY' ? '' : 'none';
+        const d = rrDate(date());
+        mby.innerHTML = [['date', 'בכל ' + d.getDate() + ' לחודש']].concat(rrNth(d) <= 4 ? [['day', 'ביום ' + RR_DAY[d.getDay()] + ' ' + RR_ORD[rrNth(d) - 1] + ' בחודש']] : [])
+          .concat(rrIsLast(d) ? [['last', 'ביום ' + RR_DAY[d.getDay()] + ' האחרון בחודש']] : []).map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+        if (r.monthBy === 'day' && rrNth(d) > 4) r.monthBy = 'last';
+        if (r.monthBy === 'last' && !rrIsLast(d)) r.monthBy = 'day';
+        mby.value = r.monthBy;
+      }
+      $$('[name=rrend]', field).forEach((x) => { x.checked = x.value === r.end; });
+      if (document.activeElement !== untilIn) untilIn.value = r.until || defUntil();
+      if (document.activeElement !== countIn) countIn.value = r.count;
+      hidden.value = mode === 'none' ? '' : mode === 'keep' ? 'KEEP' : JSON.stringify({ freq: r.freq, interval: r.interval, days: r.days, monthBy: r.monthBy, end: r.end, until: r.end === 'until' ? r.until || defUntil() : '', count: r.count });
+      hint.textContent = mode === 'none' ? '' : '🔁 ' + rrText(Object.assign({}, r, { until: r.end === 'until' ? r.until || defUntil() : '' }), date());
+    };
+    sel.addEventListener('change', () => {
+      mode = sel.value;
+      const p = rrPresets(date()).find(([k]) => k === mode);
+      if (p) r = Object.assign(rrBase(p[1]), { end: r.end, until: r.until, count: r.count });
+      else if (mode === 'custom' && !r.freq) r = rrBase();
+      draw();
+    });
+    // A quick choice follows the date: "every week on Monday" becomes Tuesday when the date moves to a Tuesday.
+    dateIn.addEventListener('change', () => {
+      if (mode !== 'none' && mode !== 'custom' && mode !== 'keep') {
+        const p = rrPresets(date()).find(([k]) => k === mode);
+        if (p) r = Object.assign(rrBase(p[1]), { end: r.end, until: r.until, count: r.count });
+        else mode = 'custom';
+      }
+      draw();
+    });
+    nIn.addEventListener('input', () => { r.interval = Math.min(Math.max(Math.round(Number(nIn.value)) || 1, 1), 99); draw(); });
+    freqIn.addEventListener('change', () => { r.freq = freqIn.value; draw(); });
+    mby.addEventListener('change', () => { r.monthBy = mby.value; draw(); });
+    $$('[data-rrday]', field).forEach((b) => b.addEventListener('click', () => {
+      const i = Number(b.dataset.rrday), wd = rrDate(date()).getDay();
+      const ds = new Set(r.days.length ? r.days : [wd]);
+      if (ds.has(i)) { if (ds.size > 1) ds.delete(i); } else ds.add(i);
+      r.days = [...ds].sort(); draw();
+    }));
+    $$('[name=rrend]', field).forEach((x) => x.addEventListener('change', () => { r.end = x.value; if (r.end === 'until' && !r.until) r.until = defUntil(); draw(); }));
+    untilIn.addEventListener('input', () => { r.until = untilIn.value; r.end = 'until'; draw(); });
+    untilIn.addEventListener('focus', () => { if (r.end !== 'until') { r.end = 'until'; r.until = r.until || untilIn.value; draw(); } });
+    countIn.addEventListener('input', () => { r.count = Math.min(Math.max(Math.round(Number(countIn.value)) || 1, 1), 999); r.end = 'count'; draw(); });
+    countIn.addEventListener('focus', () => { if (r.end !== 'count') { r.end = 'count'; draw(); } });
+    draw();
+  }
+  // "Which meetings?" for a meeting that repeats: 'one', 'following', 'all', or null (went back).
+  function askScope(title, question) {
+    return new Promise((res) => {
+      let done = false;
+      openModal(title, `<div class="field full"><p style="margin:0;font-size:15px">${esc(question)}</p></div>
+        <div class="field full rr-scope"><button type="button" class="btn" data-scope="one">📅 רק הפגישה הזו</button>
+        <button type="button" class="btn" data-scope="following">⏩ הפגישה הזו וכל הפגישות שאחריה</button>
+        <button type="button" class="btn" data-scope="all">🔁 כל הפגישות בסדרה</button></div>`, null);
+      $('#modalForm button[type=submit]').style.display = 'none';
+      modalOnClose = () => { if (!done) res(null); };
+      $$('[data-scope]').forEach((b) => b.addEventListener('click', () => { done = true; closeModal(true); res(b.dataset.scope); }));
+    });
+  }
+  // Editing a meeting that repeats asks first, as in Google Calendar, whether the change is for this one,
+  // this one and the following ones, or the whole series.
+  async function editEvent(e) {
+    if (!e.recurringEventId) { openEventForm(eventToForm(e)); return; }
+    let scope = await askScope('עריכת פגישה חוזרת', `"${e.summary || 'הפגישה'}" חוזרת. על אילו פגישות השינוי?`);
+    if (!scope) { openEventView(e); return; }
+    if (scope === 'one') { openEventForm(Object.assign(eventToForm(e), { scope })); return; }
+    let master;
+    try { master = await G.calendar.get(e.recurringEventId); } catch (x) { toast('טעינת סדרת הפגישות נכשלה: ' + gErr(x)); return; }
+    if (scope === 'following' && rrIsFirst(e, master)) scope = 'all';
+    if (scope === 'all') { openEventForm(Object.assign(eventToForm(master), { scope })); return; }
+    // From here on a new series starts; the old one ends the day before.
+    const f = eventToForm(e);
+    openEventForm(Object.assign(f, { scope, eventId: undefined, orig: undefined, recurrence: master.recurrence, split: { master, inst: e } }));
+  }
   function openEventForm(ev) {
     const e = Object.assign({ kind: ev ? 'event' : 'zoom', title: '', date: todayStr(), start: '09:00', end: '10:00', location: '', attendees: [], description: '', zoom: null }, ev || {});
     // { email, name }
     const people = (Array.isArray(e.attendees) ? e.attendees : cleanEmails(e.attendees).split(',').filter(Boolean))
       .map((x) => (typeof x === 'string' ? { email: x.toLowerCase(), name: '' } : x));
     const KINDS = [['zoom', '🎥 פגישת זום'], ['meeting', '🤝 פגישה פרונטלית'], ['event', '📌 אירוע']];
-    openModal(e.eventId ? 'עריכת פגישה' : 'פגישה/אירוע חדש', `
+    const SCOPE_TITLE = { one: 'עריכת הפגישה הזו בלבד', following: 'עריכת הפגישה הזו והבאות', all: 'עריכת כל הפגישות בסדרה' };
+    openModal(SCOPE_TITLE[e.scope] || (e.eventId ? 'עריכת פגישה' : 'פגישה/אירוע חדש'), `
       <div class="field full"><div class="seg mt-kind">${KINDS.map(([k, l]) => `<button type="button" data-kind="${k}">${l}</button>`).join('')}</div>
         <input type="hidden" name="kind" value="${esc(e.kind)}"><div class="hint" data-kindhint style="margin-top:6px"></div></div>
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(e.title)}"></div>
-      <div class="field"><label>תאריך *</label><input class="input" type="date" name="date" required value="${esc(e.date)}"></div>
+      <div class="field"><label>${e.scope === 'all' ? 'תאריך הפגישה הראשונה *' : 'תאריך *'}</label><input class="input" type="date" name="date" required value="${esc(e.date)}"></div>
       <div class="field" data-locfield><label>מיקום <a href="#" data-locmap class="hint" target="_blank" rel="noopener" style="display:none">🗺️ במפה</a></label><input class="input" name="location" value="${esc(e.location)}" placeholder="כתובת, פרויקט או מקום" autocomplete="off"><div class="mt-sugg" data-locsugg></div></div>
       <div class="field"><label data-startlbl>שעת התחלה</label><input class="input" type="time" name="start" value="${esc(e.start)}"></div>
       <div class="field"><label>שעת סיום</label><input class="input" type="time" name="end" value="${esc(e.end)}"></div>
+      ${e.scope === 'one' ? '<div class="field full hint">🔁 השינוי רק בפגישה הזו. שאר הפגישות בסדרה נשארות כמו שהן</div>' : rrFieldHtml()}
       <div class="field full"><label>משתתפים (יקבלו זימון)</label>
         <div class="mt-people" data-people><input class="input" data-pq placeholder="שם או אימייל" autocomplete="off" dir="auto"></div>
         <div class="mt-sugg" data-sugg></div>
@@ -11121,6 +11345,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full"><label>תיאור</label><textarea class="input" name="description">${esc(e.description)}</textarea></div>`,
     (data) => saveMeeting(data, people, e.zoom, e));
     const body = $('#modalBody');
+    rrForm(body, e);
     const submitBtn = $('#modalForm button[type=submit]');
     const kindIn = $('[name=kind]', body), startIn = $('[name=start]', body);
     let zoomOk = !!e.zoom;
@@ -11297,7 +11522,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const raw = evText(e.description);
     const zid = (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.zoomId) || (/\/j\/(\d{9,12})/.exec(link) || [])[1] || '';
     return {
-      eventId: e.id, orig: e,
+      eventId: e.id, orig: e, recurrence: e.recurrence,
       kind: isZoom ? 'zoom' : allDay ? 'event' : 'meeting',
       title: e.summary || '', date: toISO(st), start: allDay ? '' : hhmmOf(st), end: en ? hhmmOf(en) : '',
       location: isZoom ? '' : (e.location || ''),
@@ -11308,17 +11533,31 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   const canEditEvent = (e) => !!(e && !e.fromZoom && e.id && (!e.organizer || e.organizer.self));
   async function cancelEvent(e) {
-    const others = (e.attendees || []).filter((a) => !a.self && !a.resource);
+    // A meeting that repeats: this one, this one and the following ones, or the whole series.
+    let scope = '', target = e, master = null;
+    if (e.recurringEventId) {
+      scope = await askScope('ביטול פגישה חוזרת', `"${e.summary || 'הפגישה'}" חוזרת. אילו פגישות לבטל?`);
+      if (!scope) { openEventView(e); return; }
+      if (scope !== 'one') {
+        try { master = await G.calendar.get(e.recurringEventId); } catch (x) { toast('טעינת סדרת הפגישות נכשלה: ' + gErr(x)); return; }
+        if (scope === 'following' && rrIsFirst(e, master)) scope = 'all';
+        if (scope === 'all') target = master;
+      }
+    }
+    const what = { one: 'את הפגישה הזו (שאר הסדרה נשארת)', following: 'את הפגישה הזו וכל הפגישות שאחריה', all: 'את כל הפגישות בסדרה' }[scope] || 'את "' + (e.summary || 'הפגישה') + '"';
+    const others = (target.attendees || []).filter((a) => !a.self && !a.resource);
     let notify = 'none';
     if (others.length) {
-      notify = await askNotify('ביטול הפגישה', `לבטל את "${e.summary || 'הפגישה'}" ולשלוח הודעת ביטול ${others.length === 1 ? 'למשתתף' : 'ל-' + others.length + ' המשתתפים'}?`, 'ביטול ושליחת הודעה', 'ביטול בלי לשלוח הודעה');
+      notify = await askNotify('ביטול הפגישה', `לבטל ${what} ולשלוח הודעת ביטול ${others.length === 1 ? 'למשתתף' : 'ל-' + others.length + ' המשתתפים'}?`, 'ביטול ושליחת הודעה', 'ביטול בלי לשלוח הודעה');
       if (!notify) { openEventView(e); return; }
-    } else if (!confirm('לבטל את "' + (e.summary || 'האירוע') + '"? הוא יימחק מהיומן')) return;
+    } else if (!confirm('לבטל ' + what + '? ' + (scope ? 'הפגישות יימחקו מהיומן' : 'הוא יימחק מהיומן'))) return;
     try {
-      await G.calendar.remove(e.id, notify);
-      const f = eventToForm(e);
-      if (f.zoom && f.zoom.id) G.zoom.remove(f.zoom.id).catch(() => {});
-      toast(notify === 'all' ? 'הפגישה בוטלה והודעה נשלחה למשתתפים' : 'הפגישה בוטלה');
+      if (scope === 'following') await G.calendar.patch(master.id, { recurrence: rrCut(master.recurrence, e) }, notify);
+      else await G.calendar.remove(target.id, notify);
+      // The Zoom link of a series serves all its meetings: it goes only with the whole series.
+      const f = eventToForm(target);
+      if (f.zoom && f.zoom.id && (!scope || scope === 'all')) G.zoom.remove(f.zoom.id).catch(() => {});
+      toast((scope === 'all' ? 'הסדרה בוטלה' : scope === 'following' ? 'הפגישה וכל הבאות אחריה בוטלו' : 'הפגישה בוטלה') + (notify === 'all' ? ' והודעה נשלחה למשתתפים' : ''));
       if (currentView() === 'google' || currentView() === 'dashboard') render();
     } catch (x) { toast('הביטול נכשל: ' + gErr(x)); }
   }
@@ -11328,8 +11567,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const editing = !!orig.eventId;
     const kind = data.kind || 'event';
     const emails = String(data.attendees || '').split(',').filter(isEmail);
-    const again = (z) => openEventForm(Object.assign({}, data, { attendees: people, zoom: z || zoomDone || null, eventId: orig.eventId, orig: orig.orig }));
+    const again = (z) => openEventForm(Object.assign({}, data, { attendees: people, zoom: z || zoomDone || null, eventId: orig.eventId, orig: orig.orig, scope: orig.scope, recurrence: orig.recurrence, split: orig.split }));
     if (kind !== 'event' && !data.start) { toast('צריך שעת התחלה'); again(); return; }
+    // Repeating: the rule from the form, with the series' exceptions (meetings removed from it) kept.
+    let recurrence;
+    if (data.rrule === 'KEEP') recurrence = orig.recurrence;
+    else if (data.rrule) {
+      const r = rrBase(JSON.parse(data.rrule));
+      if (r.end === 'until' && r.until < data.date) { toast('תאריך הסיום של החזרה לפני התאריך של הפגישה'); again(); return; }
+      recurrence = [rrBuild(r, data.date, !data.start)].concat((orig.recurrence || []).filter((l) => !/^RRULE:/i.test(l)));
+    } else if (data.rrule === '' && editing && (orig.recurrence || []).length) recurrence = [];
+    const repeats = !!(recurrence && recurrence.length);
     const mins = (hhmm) => { const [h, m] = String(hhmm || '').split(':').map(Number); return h * 60 + (m || 0); };
     let end = data.end;
     if (data.start && (!end || mins(end) <= mins(data.start))) { const t = Math.min(mins(data.start) + 60, 23 * 60 + 59); end = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }
@@ -11337,7 +11585,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const before = (orig.orig && orig.orig.attendees) || [];
     const byMail = new Map(before.map((a) => [String(a.email || '').toLowerCase(), a]));
     const attendees = editing ? emails.map((m) => byMail.get(m) || { email: m }).concat(before.filter((a) => (a.self || a.resource) && !emails.includes(String(a.email || '').toLowerCase()))) : emails;
-    const ev = { title: data.title, date: data.date, start: data.start, end, location: data.location, description: data.description, attendees };
+    const ev = { title: data.title, date: data.date, start: data.start, end, location: data.location, description: data.description, attendees, recurrence };
     let z = zoomDone || null;
     const hadZoom = !!(editing && zoomDone && zoomDone.id);
     try {
@@ -11353,7 +11601,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (kind === 'zoom') {
         if (!z) {
           toast('פותח פגישה בזום...');
-          z = await G.zoom.create({ topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' });
+          z = await G.zoom.create({ topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '', recurring: repeats });
         }
         ev.location = z.join_url; if (z.id) ev.zoomId = z.id;
         const zid = String(z.id || '').replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1 $2 $3');
@@ -11361,10 +11609,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
       toast(editing ? 'שומר את השינויים...' : emails.length ? 'קובע ושולח זימון...' : 'שומר ביומן...');
       await G.calendar.create(ev, orig.eventId, notify);
+      // "This and the following": the new series is saved, and the old one now ends before this meeting.
+      if (orig.split) {
+        try { await G.calendar.patch(orig.split.master.id, { recurrence: rrCut(orig.split.master.recurrence, orig.split.inst) }, 'none'); }
+        catch (x) { toast('הסדרה החדשה נשמרה, אבל קיצור הסדרה הקודמת נכשל: ' + gErr(x)); }
+      }
       // The Zoom meeting follows the new time and title (an older server cannot: the link stays valid anyway).
-      if (hadZoom && kind === 'zoom') G.zoom.update({ id: z.id, topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' }).catch(() => {});
+      // One meeting of a series keeps the series' Zoom meeting as it is.
+      if (hadZoom && kind === 'zoom' && !orig.split && orig.scope !== 'one') G.zoom.update({ id: z.id, topic: data.title, start: data.date + 'T' + data.start, duration: Math.max(mins(end) - mins(data.start), 15), agenda: data.description || '' }).catch(() => {});
       toast(editing ? (notify === 'all' ? 'השינויים נשמרו ועדכון נשלח למשתתפים' : 'השינויים נשמרו')
-        : emails.length ? `${kind === 'event' ? 'האירוע נקבע' : 'הפגישה נקבעה'} והזימון${kind === 'zoom' ? ' עם קישור הזום' : ''} נשלח ל-${emails.length} משתתפים` : kind === 'zoom' ? 'פגישת הזום נקבעה ונוספה ליומן' : 'נוסף ליומן');
+        : orig.split ? 'השינויים נשמרו בפגישה הזו ובכל הפגישות שאחריה' + (emails.length ? ' והזימון נשלח' : '')
+        : emails.length ? `${kind === 'event' ? 'האירוע נקבע' : repeats ? 'הפגישה החוזרת נקבעה' : 'הפגישה נקבעה'} והזימון${kind === 'zoom' ? ' עם קישור הזום' : ''} נשלח ל-${emails.length} משתתפים` : kind === 'zoom' ? (repeats ? 'פגישת הזום החוזרת נקבעה ונוספה ליומן' : 'פגישת הזום נקבעה ונוספה ליומן') : repeats ? 'הפגישה החוזרת נוספה ליומן' : 'נוסף ליומן');
       if (currentView() === 'google' || currentView() === 'dashboard') render();
     } catch (x) {
       toast((z && !zoomDone ? 'פגישת הזום נוצרה, אבל השמירה ביומן נכשלה: ' + gErr(x) : 'השמירה נכשלה: ' + zoomErr(x)) + '. הטופס נפתח שוב');

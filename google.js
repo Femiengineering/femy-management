@@ -254,6 +254,8 @@
     // attendees: emails, or the event's own attendee objects (an edit keeps who already answered)
     if (ev.attendees && ev.attendees.length) body.attendees = ev.attendees.map((a) => (typeof a === 'string' ? { email: a } : a));
     else if (ev.attendees) body.attendees = [];
+    // recurrence: ['RRULE:...', 'EXDATE...'] for a repeating meeting, [] to make it a single one again.
+    if (Array.isArray(ev.recurrence)) body.recurrence = ev.recurrence;
     if (ev.zoomId) body.extendedProperties = { private: { zoomId: String(ev.zoomId) } };
     return body;
   }
@@ -273,6 +275,11 @@
       catch (e) { if (e.status !== 404 && e.status !== 410) throw e; }
     }
     return (await api(tok, CAL + invite, { method: 'POST', headers: h, body })).json();
+  }
+
+  // Changes some fields of an event (e.g. the end of a repeating series), as they are.
+  async function patchEvent(eventId, fields, notify) {
+    return (await api(await token(), CAL + '/' + encodeURIComponent(eventId) + '?sendUpdates=' + (notify || 'none'), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) })).json();
   }
 
   // Cancels (deletes) an event; notify 'all' mails the participants a cancellation.
@@ -938,7 +945,7 @@
 
   window.FemyGoogle = {
     enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
-    calendar: { events, create: createEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
+    calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
