@@ -8855,6 +8855,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     data.type = t.label;
     data.items = data.items.filter((i, k, all) => !i._fromPrev || kept(all, i, k)).map((i) => { const c = Object.assign({}, i); delete c._fromPrev; return c; });
     if (data.template === 'tour') data.reportNo = '';
+    // A supervision report has no separate number / name fields: everything is in "הנדון", and the number
+    // (for the numbering of the next report and the PDF name) is read from it.
+    if (data.template === 'supervision' && (data.subject || '').trim()) {
+      const m = data.subject.match(PROTO_NO_RE.supervision);
+      if (m) data.reportNo = m[1].padStart(2, '0');
+    }
     return data;
   }
   // The recipients of the last report / summary of the project (the same kind first), else the default in the settings.
@@ -8916,8 +8922,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${GOOGLE ? `<div class="field full" ${vis('supervision meeting')}><label>📄 תבנית מקובץ Docs קיים</label><select class="input" name="tplDoc" data-tpldoc></select>
         <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" data-tpldocfav> ⭐ זה הקובץ המועדף של הפרויקט</label>
         <span class="hint">בוחרים קובץ Google Docs מתיקיית הפרויקט כתבנית: הנושאים והטקסטים שבו מוצעים להעתקה. קובץ מועדף נטען לבד בכל דוח חדש בפרויקט.</span></div>` : ''}
-      <div class="field" ${vis('supervision meeting')}><label data-lbl-no>${p.template === 'meeting' ? 'מספר סיכום' : 'מספר דוח'}</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="${!proto && !autoNo && p.projectId ? 'ללא מספר: לפי תאריך' : '01'}"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : !proto && p.projectId ? 'בפרויקט הזה המסמכים לפי תאריך, בלי מספר' : ''}</span></div>
-      <div class="field"><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : p.template === 'supervision' ? 'נושא / שם הביקור (לא חובה)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : p.template === 'supervision' ? 'למשל: ביקור שלד קומה 3' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
+      <div class="field" ${vis('meeting')}><label data-lbl-no>מספר סיכום</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="${!proto && !autoNo && p.projectId ? 'ללא מספר: לפי תאריך' : '01'}"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : !proto && p.projectId ? 'בפרויקט הזה המסמכים לפי תאריך, בלי מספר' : ''}</span></div>
+      <div class="field" ${vis('tour meeting')}><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
       <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
         <span class="hint">ריק = נבנה אוטומטית משם הפרויקט, השם והמספר. אפשר לכתוב כאן כל נושא, ולשנות אותו בכל עת.</span></div>
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
@@ -9488,10 +9494,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('#modalDelete').textContent = '🗑 מחיקת ' + ({ supervision: 'הדוח', meeting: 'הסיכום' }[newTpl] || 'הפרוטוקול');
       drawProtoItems(newTpl, untouched || !old.length ? defaultItems(newTpl) : old);
       $$('[data-tpls]', body).forEach((f) => { f.style.display = f.dataset.tpls.split(' ').includes(newTpl) ? '' : 'none'; });
-      $('[data-lbl-title]', body).textContent = newTpl === 'tour' ? 'תיאור העבודה (בכותרת)' : newTpl === 'supervision' ? 'נושא / שם הביקור (לא חובה)' : 'שם הפגישה';
+      $('[data-lbl-title]', body).textContent = newTpl === 'tour' ? 'תיאור העבודה (בכותרת)' : 'שם הפגישה';
       $('[data-lbl-items]', body).textContent = newTpl === 'tour' ? 'סיכום החלטות, הבהרות והנחיות' : 'נושאים';
       $('#modalTitle').textContent = (proto ? 'עריכת ' : 'פרוטוקול חדש: ') + PROTO_TPL[newTpl].label;
-      $('[data-lbl-no]', body).textContent = newTpl === 'meeting' ? 'מספר סיכום' : 'מספר דוח';
       renumber();
       if (!proto) { prev = prevFor(newTpl, projSel.value); drawProtoItems(newTpl, protoAskSetup(newTpl, prev, readProtoItems().filter((i) => !i._fromPrev))); drawFieldAsks(); autoTplFrom(); tryDrivePrev(); }
       drawGdocPick();
