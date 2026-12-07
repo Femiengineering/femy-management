@@ -690,6 +690,10 @@ label.ptk-photo { margin: 0; }
 .lb-cap { flex: 1; }
 .lb-a { color: #cfe0f5; }
 .lb-mk { border: 0; border-radius: 8px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-size: 13px; padding: 7px 12px; cursor: pointer; }
+.lb-mk:hover { background: rgba(255,255,255,.25); }
+.lb-mk.lb-pri { background: #1e88e5; font-weight: 600; }
+.lb-mk.on { background: #fff; color: #111; }
+@media (max-width: 700px) { .lb-top { flex-wrap: wrap; gap: 8px; padding: 8px 10px; font-size: 12.5px; } .lb-cap { flex-basis: 100%; } }
 .lb-x, .lb-nav { border: 0; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; border-radius: 50%; }
 .lb-x { width: 36px; height: 36px; font-size: 16px; }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 46px; height: 46px; font-size: 28px; line-height: 1; }
@@ -984,6 +988,10 @@ label.ptk-photo { margin: 0; }
 .doc-th { position: relative; display: block; width: 96px; height: 72px; border-radius: 6px; overflow: hidden; border: 2px solid transparent; background: var(--gray-soft); cursor: pointer; padding: 0; }
 .doc-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .doc-th.sel { border-color: var(--primary, #2563eb); }
+.doc-pick { position: absolute; top: 3px; inset-inline-start: 3px; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.85); border: 1.5px solid rgba(15,23,42,.35); color: transparent; font-size: 12px; line-height: 19px; text-align: center; z-index: 1; }
+.doc-pick:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
+.doc-th.sel .doc-pick { background: var(--primary, #2563eb); border-color: var(--primary, #2563eb); color: #fff; }
+.pi-docpick .doc-th.sel::after { display: none; }
 .doc-th.sel::after { content: '✓'; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--primary, #2563eb); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 .doc-up { width: 96px; height: 72px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); border: 1px dashed var(--border); }
 @media (max-width: 700px) { .doc-th, .doc-up { width: calc(33.3% - 4px); height: 80px; } }
@@ -5455,12 +5463,25 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   const dayLabel = (d) => { const t = isoMs(d); return isNaN(t) ? d : `יום ${HEB_DAYS[new Date(t).getUTCDay()]}, ${fmtDate(d)}`; };
   // A photo at full size over the page, with the previous / next photo and a link to Drive.
-  function openLightbox(files, i) {
+  // opts (optional): { addLabel, onAdd(f, file), plainAdd, isSel(f), onSel(f) }
+  //   onAdd: "✏️ סימון והוספה" opens the photo in the editor, and its "✓ <addLabel>" hands the marked photo to onAdd
+  //   (which returns true to close the preview). plainAdd: also a button that adds the photo as it is (file = null).
+  //   isSel / onSel: a "בחירה" button that marks the photo for adding several at once.
+  // Without opts the marked photo can only be downloaded.
+  function openLightbox(files, i, opts) {
+    opts = opts || {};
     const bg = document.createElement('div'); bg.className = 'lb';
-    bg.innerHTML = `<div class="lb-top"><span class="lb-cap"></span><button type="button" class="lb-mk" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) והורדה">✏️ סימון והורדה</button><a class="lb-a" target="_blank" rel="noopener">פתיחה ב-Drive ↗</a><button type="button" class="lb-x" title="סגירה (Esc)">✕</button></div>
+    const add = typeof opts.onAdd === 'function';
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap"></span>
+      <button type="button" class="lb-mk${add ? ' lb-pri' : ''}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ)${add ? ' ואז ' + esc(opts.addLabel || 'הוספה') : ' והורדה'}">✏️ ${add ? 'סימון והוספה' : 'סימון והורדה'}</button>
+      ${add && opts.plainAdd ? `<button type="button" class="lb-mk" data-lbadd title="בלי סימון">➕ ${esc(opts.addLabel || 'הוספה')}</button>` : ''}
+      ${opts.onSel ? '<button type="button" class="lb-mk" data-lbsel title="בחירת התמונה, כדי להוסיף כמה תמונות יחד"></button>' : ''}
+      <a class="lb-a" target="_blank" rel="noopener">פתיחה ב-Drive ↗</a><button type="button" class="lb-x" title="סגירה (Esc)">✕</button></div>
       <button type="button" class="lb-nav lb-prev" title="הקודמת">›</button><img alt=""><button type="button" class="lb-nav lb-next" title="הבאה">‹</button>`;
     document.body.appendChild(bg);
     const img = $('img', bg);
+    const selB = $('[data-lbsel]', bg);
+    const syncSel = () => { if (!selB) return; const on = !!(opts.isSel && opts.isSel(files[i])); selB.textContent = on ? '☑ נבחרה' : '☐ בחירה'; selB.classList.toggle('on', on); };
     const show = () => {
       const f = files[i];
       img.removeAttribute('src'); img.dataset.tried = '';
@@ -5469,23 +5490,35 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (u) { img.src = u; img.onerror = blob; } else blob();
       $('.lb-cap', bg).textContent = `${dayLabel(f.day)} · ${i + 1} מתוך ${files.length}`;
       $('.lb-a', bg).href = f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view');
+      syncSel();
     };
     const go = (d) => { i = (i + d + files.length) % files.length; show(); };
-    const close = () => { document.removeEventListener('keydown', key); bg.remove(); };
-    const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') go(1); else if (e.key === 'ArrowRight') go(-1); };
-    document.addEventListener('keydown', key);
+    const close = () => { document.removeEventListener('keydown', key, true); bg.remove(); };
+    // Capture, so Esc closes only the preview and not the form it was opened from.
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowLeft') go(1); else if (e.key === 'ArrowRight') go(-1); };
+    document.addEventListener('keydown', key, true);
     $('.lb-x', bg).addEventListener('click', close);
-    // Marking a saved photo: opens in the editor at full size, and the marked copy is downloaded.
+    let busy = false;
+    const doAdd = async (f, file) => {
+      busy = true;
+      try { if (await opts.onAdd(f, file)) close(); } finally { busy = false; }
+    };
+    // Marking a saved photo: opens in the editor at full size; the marked copy is added (onAdd) or downloaded.
     $('.lb-mk', bg).addEventListener('click', async () => {
+      if (busy) return;
       const f = files[i];
-      try {
-        toast('טוען את התמונה...');
-        const b = await G.drive.readBlob(f.id);
-        document.removeEventListener('keydown', key);
-        await window.photoMarkup.edit(new File([b], f.name || 'photo.jpg', { type: b.type || 'image/jpeg' }), { downloadOnly: true });
-        document.addEventListener('keydown', key);
-      } catch (x) { toast('לא ניתן לטעון את התמונה לסימון'); }
+      let b;
+      try { toast('טוען את התמונה...'); b = await G.drive.readBlob(f.id); }
+      catch (x) { toast('לא ניתן לטעון את התמונה לסימון'); return; }
+      document.removeEventListener('keydown', key, true);
+      const file = new File([b], f.name || 'photo.jpg', { type: b.type || 'image/jpeg', lastModified: isoMs(f.day) || Date.now() });
+      const r = await window.photoMarkup.edit(file, add ? { saveLabel: '✓ ' + esc(opts.addLabel || 'הוספה'), noSkip: !opts.plainAdd, needMark: !opts.plainAdd } : { downloadOnly: true });
+      document.addEventListener('keydown', key, true);
+      if (add && r && r.file && !r.cancel) await doAdd(f, r.file);
     });
+    const plain = $('[data-lbadd]', bg);
+    if (plain) plain.addEventListener('click', () => { if (!busy) doAdd(files[i], null); });
+    if (selB) selB.addEventListener('click', () => { opts.onSel(files[i]); syncSel(); });
     $('.lb-prev', bg).addEventListener('click', () => go(-1));
     $('.lb-next', bg).addEventListener('click', () => go(1));
     bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
@@ -5514,7 +5547,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           || `<div class="hint">עוד אין תמונות. לחצו "צילום" או "העלאת תמונות", והן יישמרו ב-Drive בתיקייה "${esc(p.name)} / ${esc(G.drive.docName)} / ${esc(todayStr())}" לפי התאריך.</div>`;
         fixDocThumbs(box);
         const all = days.reduce((a, x) => a.concat(x[1]), recent.slice());
-        $$('.doc-th', box).forEach((b, i) => b.addEventListener('click', () => { if (all[i]) openLightbox(all, i); }));
+        // A photo opens in a preview; "סימון והוספה" adds the marked copy to the gallery, under the same day as the original.
+        const galAdd = { addLabel: 'הוספה לגלריה', onAdd: async (f, file) => {
+          toast('מוסיף את התמונה המסומנת לגלריה...');
+          const n = await docUpload(p, f.day, [file], false);
+          if (n) { toast('התמונה המסומנת נוספה לגלריה, ב-' + (fmtDate(f.day) || f.day)); draw(true); }
+          return n > 0;
+        } };
+        $$('.doc-th', box).forEach((b, i) => b.addEventListener('click', () => { if (all[i]) openLightbox(all, i, galAdd); }));
         $$('[data-galday]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const s = document.getElementById('gal-' + a.dataset.galday); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
       }).catch((e) => { if (document.body.contains(box)) box.innerHTML = `<div class="hint">${esc(docErr(e))}</div>`; });
     };
@@ -9802,12 +9842,36 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     try { res = await docList(pj); } catch (x) { pick.innerHTML = `<div class="hint">${esc(docErr(x))}</div>`; return; }
     if (!res.files.length) { pick.innerHTML = `<div class="hint">אין עדיין תמונות בתיקיית ${esc(G.drive.docName)} של הפרויקט. צלמו מעמוד הפרויקט או בכפתור "📷 צילום".</div>`; return; }
     const lbl = 'הוספה ' + where;
-    pick.innerHTML = docDays(res.files.slice(0, 60)).map(([d, l]) => `<div class="doc-day"><h3>${esc(fmtDate(d) || d)}</h3><div class="doc-grid">${l.map((f) => docThumb(f)).join('')}</div></div>`).join('')
-      + `<div class="pi-docpick-bar"><button type="button" class="btn sm primary" data-docadd disabled>${esc(lbl)}</button><button type="button" class="btn sm" data-docx>סגירה</button><span class="hint">לחצו על התמונות שרוצים להוסיף</span></div>`;
+    const shown = docDays(res.files.slice(0, 60));
+    pick.innerHTML = shown.map(([d, l]) => `<div class="doc-day"><h3>${esc(fmtDate(d) || d)}</h3><div class="doc-grid">${l.map((f) => docThumb(f)).join('')}</div></div>`).join('')
+      + `<div class="pi-docpick-bar"><button type="button" class="btn sm primary" data-docadd disabled>${esc(lbl)}</button><button type="button" class="btn sm" data-docx>סגירה</button><span class="hint">לחצו על תמונה לתצוגה מקדימה, סימון והוספה. ✓ בפינה בוחר כמה תמונות יחד</span></div>`;
     fixDocThumbs(pick);
     const addB = $('[data-docadd]', pick);
     const count = () => { const n = $$('.doc-th.sel', pick).length; addB.disabled = !n; addB.textContent = n ? lbl + ' (' + n + ')' : lbl; };
-    $$('.doc-th', pick).forEach((b) => b.addEventListener('click', () => { b.classList.toggle('sel'); count(); }));
+    // A click opens the photo in a preview: mark it and add it, add it as it is, or select it. The corner ✓ selects it here.
+    const all = shown.reduce((a, x) => a.concat(x[1]), []);
+    const thumbs = $$('.doc-th', pick);
+    const thOf = (f) => thumbs[all.indexOf(f)];
+    const lbOpts = {
+      addLabel: lbl, plainAdd: true,
+      isSel: (f) => { const b = thOf(f); return !!(b && b.classList.contains('sel')); },
+      onSel: (f) => { const b = thOf(f); if (b) { b.classList.toggle('sel'); count(); } },
+      onAdd: async (f, file) => {
+        try {
+          const id = await makePhoto(file || await G.drive.readBlob(f.id));
+          onIds([id]); toast((file ? 'התמונה המסומנת נוספה ' : 'התמונה נוספה ') + where);
+          return true;
+        } catch (x) { toast('לא ניתן להוסיף את התמונה'); return false; }
+      },
+    };
+    thumbs.forEach((b, i) => {
+      const tick = document.createElement('span'); tick.className = 'doc-pick'; tick.title = 'בחירה, כדי להוסיף כמה תמונות יחד'; tick.textContent = '✓';
+      b.appendChild(tick);
+      b.addEventListener('click', (e) => {
+        if (e.target === tick) { b.classList.toggle('sel'); count(); return; }
+        if (all[i]) openLightbox(all, i, lbOpts);
+      });
+    });
     $('[data-docx]', pick).addEventListener('click', () => pick.remove());
     addB.addEventListener('click', async () => {
       const sel = $$('.doc-th.sel', pick).map((b) => b.dataset.docid);

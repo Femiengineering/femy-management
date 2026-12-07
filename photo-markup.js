@@ -37,7 +37,8 @@
 
   // One photo in the editor. Resolves to { file } (marked, or the original when nothing was drawn), { skip: true }
   // (keep the original), { all: true } (keep this and all the next ones as they are) or { cancel: true }.
-  // opts: { caption, many, downloadOnly }
+  // opts: { caption, many, downloadOnly, saveLabel, noSkip, needMark }
+  // saveLabel: the text of the save button ("✓ הוספה לסעיף"); noSkip: no "בלי סימון"; needMark: save only after something was marked.
   async function editOne(file, opts) {
     opts = opts || {};
     let img;
@@ -58,8 +59,8 @@
       </div>
       <div class="pm-stage"><canvas></canvas></div>
       <div class="pm-bar pm-bot">
-        <div class="pm-grp">${opts.downloadOnly ? '' : `<button type="button" class="pm-pri" data-save>✓ שמירה</button>`}<button type="button" data-dl title="הורדת התמונה עם הסימון למחשב או לטלפון">⬇ הורדה</button></div>
-        <div class="pm-grp">${opts.downloadOnly ? '<button type="button" data-cancel>סגירה</button>' : `<button type="button" data-skip title="שמירת התמונה כמו שהיא">בלי סימון</button>${opts.many ? '<button type="button" data-all title="כל התמונות שנותרו יישמרו כמו שהן">בלי סימון לכולן</button>' : ''}<button type="button" data-cancel title="לא לשמור את התמונה">ביטול</button>`}</div>
+        <div class="pm-grp">${opts.downloadOnly ? '' : `<button type="button" class="pm-pri" data-save>${opts.saveLabel || '✓ שמירה'}</button>`}<button type="button" data-dl title="הורדת התמונה עם הסימון למחשב או לטלפון">⬇ הורדה</button></div>
+        <div class="pm-grp">${opts.downloadOnly ? '<button type="button" data-cancel>סגירה</button>' : `${opts.noSkip ? '' : '<button type="button" data-skip title="שמירת התמונה כמו שהיא">בלי סימון</button>'}${opts.many ? '<button type="button" data-all title="כל התמונות שנותרו יישמרו כמו שהן">בלי סימון לכולן</button>' : ''}<button type="button" data-cancel title="לא לשמור את התמונה">ביטול</button>`}</div>
       </div>`;
     document.body.appendChild(el);
     el.querySelector('.pm-cap').textContent = (opts.caption ? opts.caption + ' · ' : '') + 'סמנו על התמונה כדי להדגיש';
@@ -125,6 +126,7 @@
       q('[data-skip]', () => done({ skip: true, file }));
       q('[data-all]', () => done({ all: true, file }));
       q('[data-save]', async () => {
+        if (!items.length && opts.needMark) { el.querySelector('.pm-cap').textContent = 'סמנו משהו על התמונה לפני ההוספה'; return; }
         if (!items.length) return done({ file });
         const b = await blob(); if (!b) return done({ file });
         // Keep the original's time, so the photo is filed under the day it was taken.
