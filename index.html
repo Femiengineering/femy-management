@@ -936,6 +936,10 @@ label.ptk-photo { margin: 0; }
 .pi-black b { color: #000; font-size: 15px; font-family: Georgia, serif; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
 .pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; }
+/* A header row ("שורת כותרת"): coloured across the whole table in the document, as here. */
+.pi-row.pi-hd { background: #d9d9d9; border-color: #a6a6a6; }
+.pi-row.pi-hd .pi-num { color: #1f4e79; }
+.pi-row.pi-hd .pi-top .input { background: #fff; color: #1f4e79; font-size: 1.1em; text-align: center; }
 .pi-subof { flex: 1; min-width: 0; color: var(--muted); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pi-fields { display: grid; gap: 8px; margin-top: 6px; }
 .pi-fields.pi-meeting { grid-template-columns: 1fr 130px 150px; }
@@ -7673,7 +7677,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const rows = []; let n = 0, inTopic = false;
     items.forEach((it, k) => {
       if (it.split && inTopic) { const r = sub(it); r.cont = true; rows.push(r); return; }
-      if (isSection && isSection(it, k)) { rows.push({ section: it.topic }); inTopic = false; return; }
+      if (isSection && isSection(it, k)) { rows.push({ section: noRed(it.topic) }); inTopic = false; return; }
       n++; inTopic = true;
       rows.push(full(it, n));
     });
@@ -7710,7 +7714,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (pr.template === 'tour') {
       if (items.length) blocks.push({ kind: 'table', title: 'סיכום החלטות, הבהרות והנחיות', cols: [['מס"ד', 800, 'num'], ['תיאור', 7500, 'details']],
         rows: protoSplitRows(items, (it, n) => [cellOf(String(n) + '.'), [...(it.topic ? [{ t: it.topic + ':', u: true }] : []), ...cellOf(it.details), ...photoLines(it)]],
-          (it) => [[], cellOf(it.details).concat(photoLines(it))]) });
+          (it) => [[], cellOf(it.details).concat(photoLines(it))], (it) => it.head === '1') });
     } else {
       // Supervision: "סטטוס כללי" is the first row of the table, the works not done in red.
       let status = null;
@@ -7722,7 +7726,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
       // A topic with nothing else filled in is a section row across the table (a building, a street).
       // A topic split into rows (two subjects under "מיזוג אוויר") is not a section row, even if its first row is empty.
-      const isSection = (it, k) => !t.cols.some((c) => c[0] !== 'topic' && (it[c[0]] || '').trim()) && !photoIds(it.photos).length && !(items[k + 1] && items[k + 1].split);
+      // A row marked "שורת כותרת" (head '1') is always a section row, and a row marked "שורה רגילה" (head '0') never is.
+      const isSection = (it, k) => it.head === '1' || (it.head !== '0' && !t.cols.some((c) => c[0] !== 'topic' && (it[c[0]] || '').trim()) && !photoIds(it.photos).length && !(items[k + 1] && items[k + 1].split));
       if (items.length || status) {
         const cols = (t.numbered ? [['', 500, 'num']] : []).concat(t.cols
           .filter((c) => c[0] !== 'due' || items.some((it) => (it.due || '').trim()))
@@ -8786,7 +8791,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     protoTopicKeys(pitems).forEach((k, n) => { if (protoHasContent(tpl, pitems[n])) map.set(k, pitems[n]); });
     protoAsk = { prev, tpl, map, done: new Set((done || []).filter((k) => !/^f:/.test(k))) };
     const cur = items.map((i) => Object.assign({}, i));
-    let fromPrev = pitems.map((i) => Object.assign(protoHasContent(tpl, i) ? { topic: i.topic || '', _fromPrev: '1' } : { topic: i.topic }, i.split ? { split: '1' } : {}));
+    let fromPrev = pitems.map((i) => Object.assign(protoHasContent(tpl, i) ? { topic: i.topic || '', _fromPrev: '1' } : { topic: i.topic }, i.split ? { split: '1' } : {}, i.head ? { head: i.head } : {}));
     let want = protoTopicKeys(fromPrev);
     const keepRow = fromPrev.map((i, n) => !(i._fromPrev && protoAsk.done.has(want[n])));
     fromPrev = fromPrev.filter((i, n) => keepRow[n]); want = want.filter((k, n) => keepRow[n]);
@@ -8819,7 +8824,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       for (let j = k + 1; j < all.length && all[j].split; j++) if (protoHasContent(data.template, all[j])) return true;
       return false;
     };
-    data.items = readProtoItems().filter((i, k, all) => kept(all, i, k) || (i.topic && !i.split && !defaults.includes(i.topic)));
+    data.items = readProtoItems().filter((i, k, all) => kept(all, i, k) || (i.topic && !i.split && (i.head === '1' || !defaults.includes(i.topic))));
     data.type = t.label;
     data.items = data.items.filter((i, k, all) => !i._fromPrev || kept(all, i, k)).map((i) => { const c = Object.assign({}, i); delete c._fromPrev; return c; });
     if (data.template === 'tour') data.reportNo = '';
@@ -9609,7 +9614,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const fields = t.cols.filter((c) => c[0] !== 'topic');
     const asking = protoAsk && protoAsk.tpl === tpl ? protoAsk : null;
     const keys = protoTopicKeys(items);
-    const askOf = (it, n) => { const pi = asking && asking.map.get(keys[n]); return pi && !asking.done.has(keys[n]) && !protoHasContent(tpl, it) ? pi : null; };
+    const askOf = (it, n) => { const pi = asking && asking.map.get(keys[n]); return pi && it.head !== '1' && !asking.done.has(keys[n]) && !protoHasContent(tpl, it) ? pi : null; };
     const bar = $('#protoAskBar');
     if (bar) {
       const waiting = items.filter((it, n) => askOf(it, n)).length;
@@ -9624,21 +9629,24 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     // A split row ("פיצול שורה"): another row of the topic above it, without a topic of its own.
     const isSub = (n) => n > 0 && items[n].split;
+    // A header row ("שורת כותרת"): only a title, coloured across the whole table in the document, without a number.
+    const isHd = (n) => !isSub(n) && items[n].head === '1';
     let num = 0;
-    const nums = items.map((it, n) => (isSub(n) ? num : ++num));
+    const nums = items.map((it, n) => (isSub(n) || isHd(n) ? num : ++num));
     // Between two topics: "+ סעיף חדש" inserts a new topic right there, not only at the end.
-    const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}">+ סעיף חדש</button></div>` : '');
-    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}">
+    const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="${isHd(n) || isHd(n - 1) ? 'הוספת סעיף חדש כאן' : `הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}`}">+ סעיף חדש</button></div>` : '');
+    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}${isHd(n) ? ' pi-hd' : ''}">
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl, photoIds(askOf(it, n).photos).length) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
+        : isHd(n) ? `<span class="pi-num" title="שורת כותרת: צבועה לכל רוחב הטבלה במסמך">▬</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="כותרת (למשל בניין א')">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
         <button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, הזזה, מחיקה">⋯ אופציות</button><span hidden>
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
-        <button type="button" data-bold></button><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}</span></button></span></div>
-      <div class="pi-fields pi-${tpl}">${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
+        <button type="button" data-bold></button><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : isHd(n) ? 'מחיקת שורת הכותרת' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : isHd(n) ? 'מחיקת הכותרת' : 'מחיקת הסעיף'}</span></button></span></div>
+      <div class="pi-fields pi-${tpl}"${isHd(n) ? ' hidden' : ''}>${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
-      <div class="pi-photos">${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')}
+      <div class="pi-photos"${isHd(n) ? ' hidden' : ''}>${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')}
         <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
         <label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phadd></label>
         <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
@@ -9692,14 +9700,38 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
         if (!f || !boldToggle(f)) toast('סמנו קודם את הטקסט להדגשה, ואז בחרו "הדגשה"');
       });
+      // Header row on / off. The row's texts and photos stay (hidden) and come back when it is a regular row again;
+      // its split rows become a topic of their own (a header row has no rows under it).
+      const setHead = (on) => {
+        const cur = readProtoItems(); const it = cur[n];
+        if (on) {
+          if (it.split) { it.split = ''; it.topic = ''; }
+          it.head = '1';
+          if (cur[n + 1] && cur[n + 1].split) cur[n + 1].split = '';
+        } else it.head = '0';
+        drawProtoItems(tpl, cur);
+        const f = $('[data-k="topic"]', $$('.pi-row', box)[n]); if (f) f.focus();
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        if (on && protoHasContent(tpl, it)) toast('הפירוט והתמונות של השורה הוסתרו ולא ייכנסו למסמך. הם יחזרו אם תחזירו אותה לשורה רגילה');
+      };
       // The row's options, in one menu.
       const ob = $('[data-rowopt]', row);
       ob.addEventListener('mousedown', (e) => e.preventDefault()); // the marked text stays marked
       ob.addEventListener('click', (e) => {
         e.preventDefault();
         const go = (sel) => () => { const b = $(sel, row); if (b) b.click(); };
-        mbMenu(ob, [
+        const hdItem = isHd(n) ? { label: '↩ שורה רגילה (עם נושא, פירוט, תמונות ושאר האופציות)', fn: () => setHead(false) }
+          : { label: '▬ שורת כותרת (צבועה כולה, לכל רוחב הטבלה)', fn: () => setHead(true) };
+        mbMenu(ob, isHd(n) ? [
+          hdItem,
+          { sep: true },
+          { label: '▲ הזזה למעלה', fn: go('[data-up]') },
+          { label: '▼ הזזה למטה', fn: go('[data-down]') },
+          { sep: true },
+          { label: '🗑 מחיקת שורת הכותרת', fn: go('[data-del]') },
+        ] : [
           { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-split]') },
+          hdItem,
           { sep: true },
           { label: '🔴 צבע אדום לטקסט המסומן', fn: go('[data-red]') },
           { label: '⚫ החזרה לשחור', fn: go('[data-black]') },
