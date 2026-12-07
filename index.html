@@ -9001,9 +9001,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field"><label>תבנית</label><select class="input" name="template">${PROTO_TPL_KEYS.map((k) => `<option value="${k}" ${k === p.template ? 'selected' : ''}>${esc(PROTO_TPL[k].label)}</option>`).join('')}</select></div>
       <div class="field"><label>תאריך</label><input class="input" type="date" name="date" required value="${esc(p.date)}"></div>
       <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(p.projectId, 'כללי / ללא פרויקט')}</select></div>
-      ${GOOGLE ? `<div class="field full" ${vis('supervision meeting')}><label>📄 תבנית מקובץ Docs קיים</label><select class="input" name="tplDoc" data-tpldoc></select>
-        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" data-tpldocfav> ⭐ זה הקובץ המועדף של הפרויקט</label>
-        <span class="hint">בוחרים קובץ Google Docs מתיקיית הפרויקט כתבנית: הנושאים והטקסטים שבו מוצעים להעתקה. קובץ מועדף נטען לבד בכל דוח חדש בפרויקט.</span></div>` : ''}
       <div class="field" ${vis('meeting')}><label data-lbl-no>מספר סיכום</label><input class="input" name="reportNo" value="${esc(p.reportNo)}" placeholder="${!proto && !autoNo && p.projectId ? 'ללא מספר: לפי תאריך' : '01'}"><span class="hint" data-no-hint>${autoNo ? 'נקבע אוטומטית לפי המסמכים הקודמים בפרויקט' : !proto && p.projectId ? 'בפרויקט הזה המסמכים לפי תאריך, בלי מספר' : ''}</span></div>
       <div class="field" ${vis('tour meeting')}><label data-lbl-title>${p.template === 'tour' ? 'תיאור העבודה (בכותרת)' : 'שם הפגישה'}</label><input class="input" name="title" value="${esc(p.title)}" placeholder="${p.template === 'tour' ? 'למשל: בניית מרפאה / פירוקים והריסות' : 'למשל: סיכום פגישת תיאום תכנון'}"></div>
       <div class="field full" ${vis('supervision meeting')}><label>הנדון (כפי שיופיע בראש המסמך) <a href="#" data-subjedit>✏️ עריכה</a></label><textarea class="input" name="subject" rows="2" style="min-height:44px" data-subject>${esc(p.subject)}</textarea>
@@ -9022,6 +9019,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
+      ${GOOGLE ? `<div class="field full" ${vis('supervision meeting')}><label>📄 תבנית מקובץ Docs קיים</label><select class="input" name="tplDoc" data-tpldoc></select>
+        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" data-tpldocfav> ⭐ זה הקובץ המועדף של הפרויקט</label>
+        <span class="hint">בוחרים קובץ Google Docs מתיקיית הפרויקט כתבנית: הנושאים והטקסטים שבו מוצעים להעתקה. קובץ מועדף נטען לבד בכל דוח חדש בפרויקט.</span></div>` : ''}
 
       ${GOOGLE ? `<div class="field"><label>📂 נתיב</label><div class="pf-path" data-pfpath></div>
         <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span></div>` : ''}
