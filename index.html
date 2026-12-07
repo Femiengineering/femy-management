@@ -556,6 +556,8 @@ img.pg-logo { width: 56px; border-radius: 8px; padding: 2px; }
 .pb-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); flex-basis: 100%; }
 .pb-meta a { color: inherit; text-decoration: none; } .pb-meta a:hover { color: var(--primary); text-decoration: underline; }
 .proj-bar .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.psec-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.psec-top .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 /* Project page: the project's template file (the Google Doc its reports are edited in), right under the header */
 .ptpl { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; padding: 8px 14px; margin: -4px 0 12px; }
 .ptpl-l { font-weight: 600; font-size: 14px; white-space: nowrap; }
@@ -3727,11 +3729,50 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       title: 'נתיב · ' + (protoHeading(pr) || 'הדוח') + (p ? ' · ' + p.name : ''), folder, start: folder || (p && (protoWhereProject(p, protoKind(pr)).folder || p.driveFolder || clientFolderId(clientKey(p)))) || '',
       docId, docName: '', copyName: (p ? p.name + ' - ' : '') + (protoHeading(pr) || 'דוח'),
       onSave: (path) => {
-        if (p) { p.protoFolder = path.folder; if (path.docId) { p.gdocId = path.docId; p.gdocManual = true; } }
+        const kp = p && (p.kindPath || {})[protoKind(pr)];
+        if (kp && kp.folder) p.kindPath = Object.assign({}, p.kindPath, { [protoKind(pr)]: { folder: path.folder, docId: path.docId || '' } });
+        else if (p) { p.protoFolder = path.folder; if (path.docId) { p.gdocId = path.docId; p.gdocManual = true; } }
         if (path.docId) designCache.delete(path.docId);
         done(path);
       },
     });
+  }
+  // Meeting summaries and execution reports of a project are kept apart: each kind has its own folder in Drive (and
+  // its own Docs file), set once for the project. Until it is set, the project's one "נתיב" serves the kind of its
+  // documents (legacy: the documents are written as before).
+  const KIND_PLURAL = { meeting: 'סיכומי הפגישות', report: 'דוחות הביצוע' };
+  function projKindPath(p, kind) {
+    if (!p) return null;
+    const kp = (p.kindPath || {})[kind];
+    if (kp && kp.folder) return kp;
+    if (p.protoFolder && kind === projDocKind(p)) return { folder: p.protoFolder, docId: '', legacy: true };
+    return null;
+  }
+  function openProjKindPath(p, kind, after) {
+    const kp = projKindPath(p, kind) || {};
+    openPathDialog({
+      title: 'תיקיית ' + KIND_PLURAL[kind] + ' · ' + p.name, folder: kp.folder || '',
+      start: kp.folder || protoWhereProject(p, kind).folder || p.driveFolder || clientFolderId(clientKey(p)) || '',
+      docId: kp.docId || '', docName: '', copyName: p.name + ' - ' + (kind === 'report' ? 'דוחות ביצוע' : 'סיכומי פגישות'),
+      saveLabel: after ? 'שמירה והמשך' : 'שמירה',
+      onSave: ({ folder, docId }) => {
+        p.kindPath = Object.assign({}, p.kindPath, { [kind]: { folder, docId: docId || '' } });
+        if (docId) designCache.delete(docId);
+        save(); toast('נשמר: ' + KIND_PLURAL[kind] + ' של ' + p.name + ' יישמרו בתיקייה הזו');
+        if (after) after(); else render();
+      },
+    });
+  }
+  const projKindPathItems = (p) => ['meeting', 'report'].map((k) => {
+    const kp = projKindPath(p, k);
+    return { label: (k === 'report' ? '🏗️ ' : '🤝 ') + 'תיקיית ' + KIND_PLURAL[k] + (kp && !kp.legacy ? '' : kp ? ' (הנתיב של הפרויקט)' : ' (לא הוגדרה)'), fn: () => openProjKindPath(p, k) };
+  });
+  // A new summary / report from the project's page. The first one of its kind asks once for the kind's folder.
+  function projNewDoc(p, tpl) {
+    const kind = protoKind({ template: tpl });
+    const go = () => openProtocolForm(null, { projectId: p.id, template: tpl });
+    if (GOOGLE && !projKindPath(p, kind)) { toast('פעם אחת לפרויקט: בוחרים את התיקייה ב-Drive של ' + KIND_PLURAL[kind]); openProjKindPath(p, kind, go); }
+    else go();
   }
   // A project has one kind of documents: meeting summaries or execution reports (set by hand, else its latest one).
   function projDocKind(p) {
@@ -5665,6 +5706,19 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     });
   }
 
+  // Quick buttons at the top of every project page: a new meeting summary or a new execution report of the project,
+  // and the folders of each kind (set once for the project).
+  function projNewDocBtns() {
+    return `<button class="btn sm primary" data-pnewdoc="meeting" title="סיכום פגישה חדש לפרויקט הזה">🤝 סיכום פגישה</button>`
+      + `<button class="btn sm primary" data-pnewdoc="supervision" title="דוח ביצוע חדש לפרויקט הזה">🏗️ דוח ביצוע</button>`
+      + (GOOGLE ? `<button class="btn sm" data-pkindpaths title="התיקיות ב-Drive של סיכומי הפגישות ושל דוחות הביצוע של הפרויקט">📂</button>` : '');
+  }
+  function bindProjNewDoc(p, el) {
+    $$('[data-pnewdoc]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); projNewDoc(p, b.dataset.pnewdoc); }));
+    const kp = $('[data-pkindpaths]', el);
+    if (kp) kp.addEventListener('click', (e) => { e.preventDefault(); mbMenu(e.currentTarget, projKindPathItems(p), { align: 'end' }); });
+  }
+
   function renderProjectPage(el) {
     const p = byId(db.projects, ui.projectId);
     if (!p) {
@@ -5700,6 +5754,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="card proj-bar">
         <div class="pb-main"><h2>${esc(p.name)}</h2>${pill(PROJECT_STATUS, p.status)}<div class="pb-meta">${meta}</div></div>
         <div class="acts">
+          ${projNewDocBtns()}
           ${p.driveFolder ? `<a class="btn sm" ${lpAttr(p)}>📋 נתיב התיקייה</a><a class="btn sm" href="${projSecHref(p, 'folders')}">📁 כל התיקיות</a>` : ''}
           ${clientKey(p) ? `${clientFolderLink(clientKey(p), 'btn sm', '🗂️ תיקיית ' + esc(clientKey(p)))}<a class="btn sm" href="${clientHref(clientKey(p))}" title="סטטוסים ודוחות של כל הפרויקטים של הלקוח">📊 ${esc(clientGenName(clientKey(p)))}</a>` : ''}
           ${GOOGLE && mailQ ? '<a class="btn sm" href="#mail" data-pmail>✉️ מיילים</a>' : ''}
@@ -5710,6 +5765,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${phaseCardHtml(p, tasks)}
       ${projTilesHtml(p, counts)}`;
       $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', () => openProjectForm(p)));
+      bindProjNewDoc(p, el);
       bindProjTpl(p, el);
       const pm = $('[data-pmail]', el);
       if (pm) pm.addEventListener('click', () => { ui.gMailQ = mailQ; });
@@ -5794,7 +5850,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           </tbody></table></div>` : '<div class="hint">אין חשבוניות לפרויקט הזה</div>'}
         </div>`;
     }
-    el.innerHTML = `<a href="${projectHref(p)}" class="back-link">→ ${esc(p.name)}</a>${tabs}${body}`;
+    el.innerHTML = `<div class="psec-top"><a href="${projectHref(p)}" class="back-link">→ ${esc(p.name)}</a><span class="acts">${projNewDocBtns()}</span></div>${tabs}${body}`;
+    bindProjNewDoc(p, el);
 
     $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); openProjectForm(p); }));
     const box = $('#projDrive', el);
@@ -8406,6 +8463,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const folder = p.protoFolder || w.folder;
       mbMenu(e.currentTarget, [
         { label: '📂 נתיב (תיקייה וקובץ Docs)', fn: () => openProjPath(p) },
+        ...(GOOGLE ? projKindPathItems(p) : []),
         folder ? { label: '📁 פתיחת התיקייה', fn: () => { location.hash = folderHref(folder); } } : null,
         p.gdocId ? { label: '📝 פתיחת קובץ ה-Docs', fn: () => window.open(gdocUrl(p), '_blank', 'noopener') } : null,
         { sep: true },
@@ -9292,6 +9350,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const pathBox = $('[data-pfpath]', body);
     // The report's own path: what it has, else (a new report) the project's.
     let formPath = proto && (proto.pathFolder || proto.pathDocId) ? { folder: proto.pathFolder || '', docId: proto.pathDocId || '' } : null;
+    // A new document: the folder (and Docs file) of its kind in the project, until a path is chosen by hand.
+    let pathKind = !proto;
+    const kindFormPath = () => {
+      const kp = projKindPath(byId(db.projects, projSel.value), protoKind({ template: tplSel.value }));
+      return kp && !kp.legacy ? { folder: kp.folder, docId: kp.docId || '' } : null;
+    };
+    if (pathKind) formPath = kindFormPath();
     const drawPath = () => {
       if (!pathBox) return;
       const pj = byId(db.projects, projSel.value);
@@ -9301,11 +9366,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <span class="pf-path-txt">${fid ? `📁 <span data-pffold>${esc(folderNames[fid] || '...')}</span>` : '📁 לפי תיקיית הפרויקט'} · ${did ? `<a href="${esc(docUrlOf(did))}" target="_blank" rel="noopener">📝 קובץ ה-Docs</a> (העיצוב לפי הקובץ)` : '📝 ייווצר בשמירה הראשונה'}</span>`;
       $('[data-pfpathbtn]', pathBox).addEventListener('click', () => {
         const data = {}; new FormData($('#modalForm')).forEach((v, k) => { data[k] = v; });
-        openProtoPath(Object.assign({}, p, data, { projectId: projSel.value, pathFolder: fid, pathDocId: (formPath && formPath.docId) || '' }), (path) => { formPath = { folder: path.folder, docId: path.docId }; dirty = true; drawPath(); schedulePreview(); });
+        openProtoPath(Object.assign({}, p, data, { projectId: projSel.value, pathFolder: fid, pathDocId: (formPath && formPath.docId) || '' }), (path) => { pathKind = false; formPath = { folder: path.folder, docId: path.docId }; dirty = true; drawPath(); schedulePreview(); });
       });
       if (fid && !folderNames[fid]) pdFolderName(fid).then((n) => { const x = $('[data-pffold]', pathBox); if (x) x.textContent = n || 'תיקייה'; });
     };
     drawPath();
+    if (pathKind) {
+      const repath = () => { if (!pathKind) return; formPath = kindFormPath(); drawPath(); };
+      tplSel.addEventListener('change', repath); projSel.addEventListener('change', repath);
+    }
     projSel.addEventListener('change', drawPath);
     // Always at the bottom of the window: "סיום עריכה" saves, updates the project's Google Doc and keeps the PDF
     // in the project's folder (again: the same PDF is replaced).
@@ -10622,28 +10691,32 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const pj = byId(db.projects, pr.projectId);
       // The report's own "נתיב" (a Google Doc chosen for this report), else the project's fixed Google Doc.
       const own = pr.pathDocId || '';
-      let target = own || (pj ? await protoGdocTarget(pj, protoKind(pr)) : pr.gdocId || '');
+      const kKind = protoKind(pr);
+      const kp = pj && !own && pr.pathFolder ? (pj.kindPath || {})[kKind] : null;
+      const kindOwn = !!(kp && kp.folder === pr.pathFolder);
+      let target = own || (kindOwn ? '' : pj ? await protoGdocTarget(pj, kKind) : pr.gdocId || '');
       // No document known for the project: the newest Google Doc in the folder of its latest report, if any.
       if (pj && !target) {
         try {
           const folder = pr.gdocFolder || await protoGdocFolder(pr);
           const docs = folder ? (await G.drive.browse(folder)).files.filter((x) => x.mimeType === 'application/vnd.google-apps.document' && !/^זמני/.test(x.name) && !db.protocols.some((q) => q.gdocId === x.id && !q.gdocShared)) : [];
           docs.sort((a, b) => (b.modifiedTime || '').localeCompare(a.modifiedTime || ''));
-          if (docs[0]) { target = docs[0].id; pj.gdocId = target; }
+          if (docs[0]) { target = docs[0].id; if (!kindOwn) pj.gdocId = target; }
         } catch (e) { /* a new document below */ }
       }
       const parent = target ? '' : pr.gdocFolder || await protoGdocFolder(pr);
-      const name = pj ? pj.name + ' - דוחות וסיכומים' : protoFileName(pr, 'docx').replace(/\.docx$/, '');
+      const name = pj ? pj.name + (kindOwn ? (kKind === 'report' ? ' - דוחות ביצוע' : ' - סיכומי פגישות') : ' - דוחות וסיכומים') : protoFileName(pr, 'docx').replace(/\.docx$/, '');
       // Photos are kept in the browser they were added in. Writing the document from a device that does not have
       // them would take them out of the Google Doc, so it is left as it is.
       await ensurePhotos(pr);
       const miss = protoPhotoIds(pr).filter((x) => !photoCache.get(x)).length;
       if (miss) throw Object.assign(new Error((miss === 1 ? 'תמונה אחת בדוח לא נמצאת' : miss + ' תמונות בדוח לא נמצאות') + ' במכשיר הזה. כדי לא למחוק אותן מקובץ ה-Google Docs, הוא לא עודכן. עדכנו אותו מהמכשיר שבו צורפו התמונות'), { linkErr: true });
       const f = await G.drive.save(name, await buildProtocolDocx(pr, target || undefined), target, parent, { gdoc: true, keepName: !!(pj && target), noFallback: !!target });
-      if (pj && !own && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
+      if (kindOwn) { pj.kindPath = Object.assign({}, pj.kindPath, { [kKind]: { folder: kp.folder, docId: f.id } }); pr.pathDocId = f.id; save(); }
+      else if (pj && !own && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
       // A separate document the site made for this report before (instead of the project's document): its
       // content is now in the project's document, so it goes to the trash.
-      if (pj && !own && pr.gdocId && !pr.gdocShared && pr.gdocId !== f.id && !projGdocs(pj.id).some((x) => x.id === pr.gdocId) && !db.protocols.some((x) => x.pathDocId === pr.gdocId)) {
+      if (pj && !own && !kindOwn && pr.gdocId && !pr.gdocShared && pr.gdocId !== f.id && !projGdocs(pj.id).some((x) => x.id === pr.gdocId) && !db.protocols.some((x) => x.pathDocId === pr.gdocId)) {
         const old = pr.gdocId;
         G.drive.trash(old).then(() => toast('הקובץ הנפרד שנוצר קודם הועבר לאשפה. מעכשיו הכול בקובץ הקבוע של הפרויקט')).catch(() => {});
       }
