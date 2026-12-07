@@ -673,6 +673,7 @@ label.ptk-photo { margin: 0; }
 .gal-days small { color: var(--muted); }
 .gal-day { scroll-margin-top: 60px; }
 .gal-day + .gal-day { margin-top: 16px; }
+.gal-new h3 { color: var(--primary); }
 .gal-day h3 { font-size: 14px; margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .gal-day h3 small { color: var(--muted); font-weight: 500; }
 .gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 6px; }
@@ -5484,13 +5485,17 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const days = docDays(res.files);
         const up = uploading ? `<div class="doc-up gal-up">מעלה ${uploading}...</div>` : '';
         $('[data-galn]', el).textContent = res.files.length ? `${res.files.length} תמונות ב-${days.length} ימים` : '';
-        box.innerHTML = (up ? `<div class="gal-grid">${up}</div>` : '')
+        // Photos uploaded in the last two days that were filed under an earlier date (a photo from the phone's gallery
+        // goes under the day it was taken): shown first, at the top, so a new photo is not lost lower down the page.
+        const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+        const recent = days.length ? res.files.filter((f) => (f.createdTime || '') >= since && f.day !== days[0][0]).sort((a, b) => (b.createdTime || '').localeCompare(a.createdTime || '')) : [];
+        box.innerHTML = (up || recent.length ? `<section class="gal-day gal-new"><h3>🆕 נוספו לאחרונה <small>${recent.length ? recent.length + ' תמונות · מופיעות גם בתאריך שבו צולמו' : ''}</small></h3><div class="gal-grid">${up}${recent.map((f) => docThumb(f)).join('')}</div></section>` : '')
           + (days.length ? `<nav class="gal-days">${days.map(([d, l]) => `<a href="#" data-galday="${esc(d)}">${esc(fmtDate(d) || d)} <small>${l.length}</small></a>`).join('')}</nav>` : '')
           + days.map(([d, l]) => `<section class="gal-day" id="gal-${esc(d)}"><h3>${esc(dayLabel(d))} <small>${l.length} תמונות</small></h3><div class="gal-grid">${l.map((f) => docThumb(f)).join('')}</div></section>`).join('')
           || `<div class="hint">עוד אין תמונות. לחצו "צילום" או "העלאת תמונות", והן יישמרו ב-Drive בתיקייה "${esc(p.name)} / ${esc(G.drive.docName)} / ${esc(todayStr())}" לפי התאריך.</div>`;
         fixDocThumbs(box);
-        const all = days.reduce((a, x) => a.concat(x[1]), []);
-        $$('.doc-th', box).forEach((b) => b.addEventListener('click', () => { const i = all.findIndex((f) => f.id === b.dataset.docid); if (i >= 0) openLightbox(all, i); }));
+        const all = days.reduce((a, x) => a.concat(x[1]), recent.slice());
+        $$('.doc-th', box).forEach((b, i) => b.addEventListener('click', () => { if (all[i]) openLightbox(all, i); }));
         $$('[data-galday]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const s = document.getElementById('gal-' + a.dataset.galday); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
       }).catch((e) => { if (document.body.contains(box)) box.innerHTML = `<div class="hint">${esc(docErr(e))}</div>`; });
     };
