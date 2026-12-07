@@ -13638,6 +13638,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       mbSnack('הטיוטה נמחקה.');
     }
     async function send() {
+      // An address still being typed (not yet a chip) is checked too, like the rest.
+      to.get(); cc.get(); bcc.get();
       const all = to.emails().concat(cc.emails(), bcc.emails());
       if (!all.length) { mbDialog('שגיאה', '<p>יש לציין לפחות נמען אחד.</p>', null); return; }
       const bad = all.filter((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
@@ -13645,6 +13647,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (subjInp && !subjInp.value.trim() && !ed.textContent.trim() && !confirm('לשלוח את ההודעה הזו בלי נושא ובלי טקסט בגוף ההודעה?')) return;
       clearTimeout(saveT);
       const m = await mail();
+      // A draft save still on its way: wait for it, so the mail goes as that draft (and no copy is left in Drafts).
+      if (S.saving) await S.saving.catch(() => {});
       const draftId = S.draftId;
       remove();
       // Like Gmail: a few seconds to take the send back.
@@ -13664,7 +13668,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           if (o.onSent) try { o.onSent(r); } catch (e) { /* the mail went anyway */ }
           mbRefreshCounts();
           if (currentView() === 'mail') render();
-        } catch (e) { mbSnack('השליחה נכשלה: ' + gErr(e)); mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId })); }
+        } catch (e) {
+          // Not a passing snackbar that is easy to miss: a failed send is shown in a dialog, and the mail opens again.
+          mbDialog('ההודעה לא נשלחה', `<p>ההודעה "<b>${esc(m.subject || '(ללא נושא)')}</b>" לא נשלחה: ${esc(gErr(e))}</p><p>היא נפתחה שוב לשליחה חוזרת.</p>`, null);
+          mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId })); }
         // Kept in the set until Gmail answered: the page does not reload itself in the middle of the send.
         mbPending.delete(go);
       };
