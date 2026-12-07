@@ -10475,7 +10475,38 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       toast(navigator.onLine === false ? 'אין חיבור לרשת. ייצוא ל-Word דורש חיבור בפעם הראשונה' : 'ייצוא ל-Word נכשל');
     }
   }
-  const cleanEmails = (s) => (s || '').split(/[\s,;]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).join(',');
+  // A list of recipients as typed or pasted, e.g. from Gmail: "שולמית מונדרר" <shulamit@x.co.il>, "רחלי" <rachel@x.co.il>, a@b.com
+  // → [{ name, email }], without repeats. Commas inside quotes or <> do not split; bare addresses split on spaces too.
+  function parseAddrList(s) {
+    const EM = /[^\s@<>,;:"'()\[\]]+@[^\s@<>,;:"'()\[\]]+\.[^\s@<>,;:"'()\[\]]+/g;
+    const parts = []; let cur = '', quo = false, ang = false;
+    for (const ch of String(s || '')) {
+      if (ch === '"' && !ang) quo = !quo;
+      else if (ch === '<' && !quo) ang = true;
+      else if (ch === '>' && !quo) ang = false;
+      if ((ch === ',' || ch === ';' || ch === '\n' || ch === '\r') && !quo && !ang) { parts.push(cur); cur = ''; } else cur += ch;
+    }
+    parts.push(cur);
+    const out = [], seen = new Set();
+    const put = (name, email) => {
+      email = email.replace(/^mailto:/i, '').replace(/[.]+$/, '');
+      const k = email.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      name = name.replace(/^["'\s]+|["'\s]+$/g, '').replace(/\\"/g, '"').trim();
+      out.push({ name: name.toLowerCase() === k ? '' : name, email });
+    };
+    parts.forEach((seg) => {
+      const m = /^(.*?)<\s*([^<>]+?)\s*>\s*$/s.exec(seg);
+      if (m && (m[2].match(EM) || []).length === 1) { put(m[1], m[2].match(EM)[0]); return; }
+      const all = seg.match(EM) || [];
+      // "שם email@x.com" (a name and one address without brackets) keeps the name.
+      if (all.length === 1) put(seg.replace(all[0], '').replace(/[<>]/g, ''), all[0]);
+      else all.forEach((e) => put('', e));
+    });
+    return out;
+  }
+  const cleanEmails = (s) => parseAddrList(s).map((x) => x.email).join(',');
   function emailProtocol(pr) {
     const st = settings();
     const subject = protoTpl(pr) ? [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - ') : 'פרוטוקול: ' + (pr.title || '') + ' - ' + fmtDate(pr.date);
@@ -12005,6 +12036,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         }).catch(() => {});
       }, 250);
     };
+    // Pasting a list (e.g. from Gmail: "שם" <mail>, "שם" <mail>) adds everyone on it, with the names.
+    q.addEventListener('paste', (x) => {
+      const t = (x.clipboardData || window.clipboardData).getData('text');
+      const got = parseAddrList(t).filter((p) => isEmail(p.email));
+      if (!got.length || (got.length === 1 && !/[<,;\n]/.test(t))) return;
+      x.preventDefault();
+      got.forEach((p) => { const em = p.email.toLowerCase(); if (!people.some((y) => y.email === em)) people.push({ email: em, name: p.name }); });
+      q.value = ''; sugg.innerHTML = ''; drawPeople(); q.focus();
+      toast(got.length === 1 ? 'נוסף משתתף' : 'נוספו ' + got.length + ' משתתפים');
+    });
     q.addEventListener('input', search);
     q.addEventListener('focus', search);
     sugg.addEventListener('mousedown', (x) => x.preventDefault()); // keep the focus in the input
@@ -13849,7 +13890,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // Recipients as chips, with suggestions from the contacts (by project) and recent mail.
   function mbChips(wrap, initial, onChange) {
-    const list = mailAddrs(initial || '').map((e) => { const raw = (initial || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).find((x) => x.includes(e)) || e; return { name: mailName(raw) !== e ? mailName(raw) : '', email: e }; });
+    const list = parseAddrList(initial);
     wrap.innerHTML = '<span class="mb-chs"></span><input class="mb-chin" dir="auto"><div class="mb-sug" hidden></div>';
     const chs = $('.mb-chs', wrap), inp = $('.mb-chin', wrap), sug = $('.mb-sug', wrap);
     let opts = [], cur = 0, ready = false;
@@ -13858,7 +13899,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (ready && onChange) onChange();
     };
     const commit = (x) => { if (x && x.email) list.push(x); inp.value = ''; sug.hidden = true; draw(); };
-    const parse = (s) => s.split(/[,;\s]+/).filter(Boolean).forEach((e) => commit({ name: '', email: e.replace(/[<>]/g, '') }));
+    // Typed or pasted text → chips: a whole Gmail list ("שם" <mail>, ...) becomes one chip per recipient, with the name.
+    const parse = (s) => {
+      const got = parseAddrList(s).filter((x) => !list.some((y) => y.email.toLowerCase() === x.email.toLowerCase()));
+      if (got.length) { list.push(...got); inp.value = ''; sug.hidden = true; draw(); }
+      else if (s.trim() && !parseAddrList(s).length) commit({ name: '', email: s.trim().replace(/[<>,;]/g, '') });
+      else { inp.value = ''; sug.hidden = true; }
+    };
+    inp.addEventListener('paste', (e) => {
+      const t = (e.clipboardData || window.clipboardData).getData('text');
+      if (!t || !/@/.test(t)) return;
+      e.preventDefault();
+      parse(inp.value + (inp.value.trim() ? ', ' : '') + t);
+    });
     const showSug = () => {
       const q = inp.value.trim(); opts = q ? mbSuggest(q) : []; cur = 0;
       sug.hidden = !opts.length;
