@@ -511,6 +511,15 @@
   const b64utf8 = (s) => btoa(unescape(encodeURIComponent(s)));
   const wrap = (s) => s.replace(/.{1,76}/g, '$&\r\n');
   const encWord = (s) => '=?UTF-8?B?' + b64utf8(s) + '?=';
+  // To / Cc / Bcc: a display name in Hebrew (any non-ASCII) goes as a MIME encoded word. Written raw, it broke
+  // building the mail (btoa accepts only Latin-1), so a mail to "מוטי" <x@y> was never sent.
+  const addrHdr = (s) => String(s || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((a) => a.trim()).filter(Boolean).map((a) => {
+    if (!/[^\x00-\x7f]/.test(a)) return a;
+    const m = /^"?([^"<]*?)"?\s*<([^<>\s]+)>$/.exec(a);
+    if (m) return (m[1].trim() ? encWord(m[1].trim()) + ' ' : '') + '<' + m[2] + '>';
+    const e = /[^\s<>",;]+@[^\s<>",;]+/.exec(a);
+    return e ? e[0] : '';
+  }).filter(Boolean).join(', ');
   async function blobB64(blob) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let bin = '';
@@ -522,7 +531,7 @@
   async function rawMail({ to, cc, bcc, subject, text, html, attachment, attachments, inReplyTo, references }) {
     const bd = 'femy' + Math.random().toString(36).slice(2);
     const files = (attachments || []).concat(attachment ? [attachment] : []);
-    let m = `To: ${to || ''}\r\n` + (cc ? `Cc: ${cc}\r\n` : '') + (bcc ? `Bcc: ${bcc}\r\n` : '') + `Subject: ${encWord(subject || '')}\r\nMIME-Version: 1.0\r\n`
+    let m = `To: ${addrHdr(to)}\r\n` + (cc ? `Cc: ${addrHdr(cc)}\r\n` : '') + (bcc ? `Bcc: ${addrHdr(bcc)}\r\n` : '') + `Subject: ${encWord(subject || '')}\r\nMIME-Version: 1.0\r\n`
       + (inReplyTo ? `In-Reply-To: ${inReplyTo}\r\nReferences: ${references || inReplyTo}\r\n` : '')
       + `Content-Type: multipart/mixed; boundary="${bd}"\r\n\r\n`;
     if (html) {

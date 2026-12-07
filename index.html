@@ -7605,7 +7605,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   window.addEventListener('beforeunload', (e) => {
     // A mail window with changes that did not reach the Gmail drafts yet: the browser asks before leaving.
     const mailOpen = typeof mbWins !== 'undefined' && (mbWins.some((w) => w.unsaved && w.unsaved()) || (M.inline && M.inline.unsaved && M.inline.unsaved()));
-    if (docQueue.length || mailOpen) { e.preventDefault(); e.returnValue = ''; }
+    const mailGoing = typeof mbPending !== 'undefined' && mbPending.size;
+    if (docQueue.length || mailOpen || mailGoing) { e.preventDefault(); e.returnValue = ''; }
   });
   async function docUpload(p, date, files, camera) {
     let ok = 0;
@@ -10139,7 +10140,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (GOOGLE && protoTpl(pr) && st.mailApp !== 'mailto') { openProtoMail(pr); return; }
     if (GOOGLE && st.mailApp === 'gmailApi') { sendProtocolGmail(pr, to, cc, subject, protocolText(pr)); return; }
     // Sent: the editing is over, the options to copy from the previous report are not offered any more.
-    if (protoTpl(pr) && !protoSent(pr)) { protoMarkSent(pr); save(); render(); }
+    // In the site's own mail window that happens only when the mail was actually sent (onSent below).
+    const markSent = () => { const now = byId(db.protocols, pr.id) || pr; if (protoTpl(now) && !protoSent(now)) { protoMarkSent(now); save(); render(); } };
+    const inSiteMail = GOOGLE && G.silent() && st.mailApp !== 'mailto';
+    if (!inSiteMail) markSent();
     if (st.mailApp === 'mailto') {
       const q = [cc && 'cc=' + encodeURIComponent(cc), 'subject=' + encodeURIComponent(subject), 'body=' + encodeURIComponent(body)].filter(Boolean).join('&');
       url = 'mailto:' + to + '?' + q;
@@ -10151,7 +10155,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       (async () => {
         let files = [];
         try { await G.token(); const blob = await buildProtocolDocx(pr); files = [{ name: protoFileName(pr, 'docx'), blob, size: blob.size }]; } catch (e) { /* the mail opens without the file */ }
-        mbCompose({ to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, text: protocolText(pr), fwdFiles: files, draftNow: true });
+        mbCompose({ to: to.split(',').filter(Boolean).join(', '), cc: cc.split(',').filter(Boolean).join(', '), subject, text: protocolText(pr), fwdFiles: files, draftNow: true, onSent: markSent });
       })();
       return;
     }
@@ -10740,11 +10744,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const cur = byId(db.protocols, pr.id) || pr;
         cur.emailTo = toList.split(',').join(', ');
         if (inSite) {
-          protoMarkSent(cur); save(); render();
+          // Marked as sent only when Gmail took the mail: a mail window that was closed without sending (it stays
+          // as a draft) does not show the report as sent.
           mbCompose({ to: toList.split(',').join(', '), cc: mail.cc.split(',').filter(Boolean).join(', '), subject: data.subject, text: data.body,
             fwdFiles: [{ name: att.name, blob: att.blob, size: att.blob.size }],
             threadId: mail.threadId, inReplyTo: mail.inReplyTo, references: mail.references, draftNow: true,
-            onSent: (r) => { if (keepThread(r)) { save(); toast('המייל נשלח. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט'); } else save(); } });
+            onSent: (r) => {
+              const now = byId(db.protocols, pr.id) || cur;
+              if (!protoSent(now)) protoMarkSent(now);
+              const first = keepThread(r); save(); render();
+              if (first) toast('המייל נשלח. השרשור נשמר כשרשור הדוחות הקבוע של הפרויקט');
+            } });
           return;
         }
         const r = await G.gmail.send(mail);
@@ -13465,6 +13475,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // ---------- Compose: floating windows at the bottom, or inline under a conversation ----------
   const mbWins = [];
+  // Mails in their few seconds of "undo": each entry sends its mail now. When the page is hidden or closed (a
+  // phone locked, the tab closed, the app switched) they go at once, so a mail the site said is on its way is
+  // not lost with the page.
+  const mbPending = new Set();
+  const mbFlushPending = () => Array.from(mbPending).forEach((go) => go());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) mbFlushPending(); });
+  window.addEventListener('pagehide', mbFlushPending);
   function mbDock() {
     let d = $('#mbDock');
     if (!d) { d = document.createElement('div'); d.id = 'mbDock'; d.className = 'mb-dock'; document.body.appendChild(d); }
@@ -13631,9 +13648,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const draftId = S.draftId;
       remove();
       // Like Gmail: a few seconds to take the send back.
-      let undone = false;
-      const t = setTimeout(async () => {
-        if (undone) return;
+      let undone = false, fired = false;
+      const go = async () => {
+        if (undone || fired) return;
+        fired = true; clearTimeout(t);
         mbSnack('שולח...');
         try {
           let r;
@@ -13647,8 +13665,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           mbRefreshCounts();
           if (currentView() === 'mail') render();
         } catch (e) { mbSnack('השליחה נכשלה: ' + gErr(e)); mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId })); }
-      }, 5000);
-      mbSnack('ההודעה בדרך...', 'ביטול', () => { undone = true; clearTimeout(t); mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId }), inline && $('#mbReplyHost') && M.open === o.threadId ? $('#mbReplyHost') : null); }, 5000);
+        // Kept in the set until Gmail answered: the page does not reload itself in the middle of the send.
+        mbPending.delete(go);
+      };
+      const t = setTimeout(go, 5000);
+      mbPending.add(go);
+      mbSnack('ההודעה בדרך...', 'ביטול', () => { if (fired) return; undone = true; clearTimeout(t); mbPending.delete(go); mbCompose(Object.assign({}, o, { to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, html: ed.innerHTML, draftId }), inline && $('#mbReplyHost') && M.open === o.threadId ? $('#mbReplyHost') : null); }, 5000);
     }
     el.addEventListener('click', (e) => {
       const b = e.target.closest('button,a'); if (!b) { if (!inline && e.target.closest('[data-min]') && el.classList.contains('min')) { el.classList.remove('min'); } return; }
@@ -14012,7 +14034,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function watchVersion() {
     if (location.protocol === 'file:') return;
     let base = null, fresh = false;
-    const busy = () => $('#modalBg').classList.contains('show') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const busy = () => (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const reload = () => { if (!busy()) location.reload(); };
     function bar() {
       if ($('#newVersionBar')) return;
