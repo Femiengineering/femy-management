@@ -8730,12 +8730,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // Before the black button works in a "הנחיות" field that is red as a whole: its text gets the {{ }} marks of
   // that red (line by line), so the marked part can be taken out of it. The marking stays on the same text.
   const instrWholeRed = (f) => !!f && f.dataset.k === 'instructions' && !instrColored(f.value) && !(f.closest('.pi-row') && $('input[data-k="instrMarked"][value="1"]', f.closest('.pi-row')));
+  // From now on the field's colors are its marks only (also when all of it is made black, with no marks left).
+  function instrMark(f) {
+    const row = f && f.dataset.k === 'instructions' && f.closest('.pi-row'); if (!row) return;
+    let flag = $('input[data-k="instrMarked"]', row);
+    if (!flag) { flag = document.createElement('input'); flag.type = 'hidden'; flag.dataset.k = 'instrMarked'; row.appendChild(flag); }
+    flag.value = '1';
+  }
   function instrRedBase(f) {
     if (!instrWholeRed(f) || !f.value.trim()) return;
-    // From now on the field's colors are its marks only (also when all of it is made black, with no marks left).
-    const row = f.closest('.pi-row'); let flag = row && $('input[data-k="instrMarked"]', row);
-    if (row && !flag) { flag = document.createElement('input'); flag.type = 'hidden'; flag.dataset.k = 'instrMarked'; row.appendChild(flag); }
-    if (flag) flag.value = '1';
+    instrMark(f);
     const [a, b] = fmtRange(f); const v = f.value;
     const map = []; let out = '', i = 0;
     v.split('\n').forEach((ln, li) => {
@@ -9996,6 +10000,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       redBtn.addEventListener('click', () => {
         const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
         if (instrWholeRed(f) && fmtRange(f)[0] !== fmtRange(f)[1]) { toast('ההנחיות כבר באדום. כדי שחלק מהן יהיה שחור: מסמנים אותו ולוחצים על A השחור'); return; }
+        if (f && instrColored(f.value)) instrMark(f);
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       });
       // Black: the marked text back to black, in the same field as the red button.
@@ -10050,7 +10055,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       blackBtn.addEventListener('mousedown', (e) => e.preventDefault());
       blackBtn.addEventListener('click', () => {
         const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
-        if (f && fmtRange(f)[0] !== fmtRange(f)[1]) instrRedBase(f);
+        // A field that already has colors (also from before this flag existed) keeps them when it is all made black.
+        if (f && fmtRange(f)[0] !== fmtRange(f)[1]) { if (instrColored(f.value)) instrMark(f); else instrRedBase(f); }
         if (!f || !blackSet(f)) toast(f && fmtRange(f)[0] !== fmtRange(f)[1] ? 'הטקסט המסומן כבר שחור באתר ובמסמך' : 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
