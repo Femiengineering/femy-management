@@ -8433,6 +8433,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // ---------- Protocol form ----------
   // before: only one dated on or before it (the report before a report that is still being written).
+  // The project's latest meeting summary that finished editing ("סיום עריכה" or sent): a new summary takes its title from it.
+  const protoDonePrev = (tpl, projectId, exceptId) => (tpl === 'meeting' && projectId ? db.protocols.filter((x) => x.template === tpl && x.projectId === projectId && x.id !== exceptId && protoSent(x))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || String(b.doneAt || b.sentAt || '').localeCompare(String(a.doneAt || a.sentAt || '')))[0] : null) || null;
+  // A new meeting summary's name: the previous finished summary's, with its date (and number) moved to the new one's.
+  const protoAutoTitle = (tpl, projectId, date, no) => { const dn = protoDonePrev(tpl, projectId); return dn && (dn.title || '').trim() ? nextSubject({ s: dn.title.trim(), date: dn.date || '', no: dn.reportNo || '' }, date, no) : ''; };
   const protoPrev = (tpl, projectId, exceptId, before) => db.protocols.filter((x) => x.template === tpl && x.projectId === projectId && x.id !== exceptId && projectId && (!before || (x.date || '') <= before))
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
   // The template of the latest document of a project (a report written here or one in the project's Drive folder):
@@ -8897,6 +8902,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!proto && !p.emailTo) p.emailTo = autoMail = protoPrevEmails(p.projectId, p.template);
     let sendAfter = false;
     if (!proto && !p.reportNo) p.reportNo = autoNo = nextReportNo(p.projectId, p.template);
+    let autoTitle = '';
+    if (!proto && !String(p.title || '').trim()) p.title = autoTitle = protoAutoTitle(p.template, p.projectId, p.date, p.reportNo);
     if (!proto && p.template === 'tour' && !p.participants) p.participants = TOUR_PARTICIPANTS;
     if (!proto && !p.copies) p.copies = p.template === 'supervision' ? 'המזמין, הקבלן וניהול הפרויקט' : 'משתתפים';
     const vis = (tpls) => `data-tpls="${tpls}" style="${tpls.split(' ').includes(p.template) ? '' : 'display:none'}"`;
@@ -9094,6 +9101,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const subjSrc = () => {
       if (proto && proto.subjFrom) return proto.subjFrom;
       if (proto && !inEdit) return null;
+      // A meeting summary follows the previous summary that finished editing, unless a newer one was read from Drive.
+      const dn = protoDonePrev(tplSel.value, projSel.value, proto && proto.id);
+      if (dn && !(prev && prev._drive && prev.projectId === projSel.value && (prev.date || '') > (dn.date || ''))) {
+        const s = (dn.subject || '').trim() || protoAutoSubject(dn);
+        if (s) return { s, date: dn.date || '', no: dn.reportNo || '' };
+      }
       if (!prev || prev._tpl || (prev.projectId && prev.projectId !== projSel.value) || prev.template !== tplSel.value) {
         // Not read yet (or not readable here): the name of the project's latest document of this kind in Drive.
         const kind = protoKind({ template: tplSel.value });
@@ -9513,6 +9526,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     });
     // After the project / template listeners above have refilled the participants.
     projSel.addEventListener('change', () => { teamAdding = false; drawTeamPick(); });
+    // A new meeting summary starts with the name of the project's previous summary that finished editing, its date
+    // (and number) moved to this one's: "פגישת תיאום 23.11.26" -> "פגישת תיאום 07.12.26". A name typed by hand stays.
+    // (The pdf name and the preview follow it: they listen on the form, after these.)
+    const retitle = () => {
+      if (proto) return;
+      const tf = $('[name="title"]', body); if (!tf) return;
+      if (tf.value.trim() && tf.value !== autoTitle) return;
+      tf.value = autoTitle = protoAutoTitle(curTpl, projSel.value, $('[name="date"]', body).value, $('[name="reportNo"]', body).value);
+    };
+    projSel.addEventListener('change', retitle);
+    tplSel.addEventListener('change', retitle);
+    ['date', 'reportNo'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f) { f.addEventListener('input', retitle); f.addEventListener('change', retitle); } });
     tplSel.addEventListener('change', drawTeamPick);
     partBox.addEventListener('input', (e) => { if (e.isTrusted) drawTeamPick(); });
     $('[data-prev]', body).addEventListener('click', () => setTimeout(drawTeamPick));
