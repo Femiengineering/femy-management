@@ -8757,6 +8757,28 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     return driveDocCache.get(key);
   }
+  // The project's Google Docs file (the one every report / summary of the project is written into), to copy a new
+  // report from: { id, name }, or null. A file whose last document is of another kind (a meeting summary when
+  // a supervision report is opened) is not offered.
+  function projDocFile(tpl, projectId) {
+    const pj = byId(db.projects, projectId);
+    if (!pj || !GOOGLE || !G.silent() || !PROTO_NO_RE[tpl]) return null; // read only without Google's window
+    const id = projGdoc(pj, protoKind({ template: tpl }));
+    if (!id) return null;
+    const last = db.protocols.filter((x) => x.projectId === projectId && protoTpl(x) && (x.gdocId === id || x.pathDocId === id))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+    if (last && last.template !== tpl) return null;
+    return { id, name: pj.gdocName || pj.name + ' - קובץ ה-Docs' };
+  }
+  // The file is read again every time it changed (its modified time), so what was edited in it by hand is copied too.
+  async function projDocRead(fd, tpl, projectId) {
+    let at = '';
+    try { at = ((await G.drive.meta(fd.id, 'modifiedTime')) || {}).modifiedTime || ''; } catch (e) { at = String(Date.now()); }
+    const src = await tplDocRead(fd.id, tpl, projectId, fd.name, at);
+    if (!src) return null;
+    const out = Object.assign({}, src); delete out._drive;
+    return out;
+  }
   async function driveDocPrev(tpl, projectId) {
     const d = driveLatestDoc(tpl, projectId);
     if (!d || !d.file) return null;
@@ -9009,6 +9031,34 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const favDoc = !tdOff && (byId(db.projects, projSel.value) || {}).tplDocId;
       if (favDoc && curTpl !== 'tour') { loadTplDoc(favDoc, true); return; }
       const tpl = curTpl, pid = projSel.value, mine = ++driveTry;
+      // A new report / summary is copied from the project's Google Docs file as it is now (with what was
+      // changed in it by hand), not from the previous report saved here. Only when the file can't be read:
+      // the previous report as before.
+      if (!proto && tpl !== 'tour' && !(prev && prev._tpl)) {
+        const fd = projDocFile(tpl, pid);
+        if (fd) {
+          const bar0 = $('#protoAskBar', body);
+          if (bar0 && !bar0.innerHTML) bar0.innerHTML = `<div class="pi-askbar">📝 קורא את קובץ ה-Docs של הפרויקט...</div>`;
+          let src = null;
+          try { src = await projDocRead(fd, tpl, pid); } catch (e) { src = null; }
+          if (mine !== driveTry || !document.body.contains(body) || curTpl !== tpl || projSel.value !== pid) return;
+          if (src && ((src.items || []).length || (src.generalStatus || '').trim())) {
+            // The report saved here gives what the file does not say (its number, its subject); the file gives the rest.
+            const base = prev && !prev._tpl && !prev._drive && !prev._docTpl && prev.template === tpl ? prev : {};
+            const got = {}; ['date', 'reportNo', 'subject', 'status', 'location', 'participants', 'copies', 'generalStatus', 'genPhotos', 'genPhotoPos'].forEach((k) => { if (src[k]) got[k] = src[k]; });
+            prev = Object.assign({}, base, got, { template: tpl, projectId: pid, items: src.items || [], _gdoc: fd.id });
+            if (!got.generalStatus) delete prev.generalStatus;
+            ['doneWork', 'nextWork', 'notDone'].forEach((k) => { if (got.generalStatus) delete prev[k]; });
+            const tf = $('[data-tplfrom]', body); if (tf) tf.value = '';
+            drawProtoItems(curTpl, protoAskSetup(curTpl, prev, readProtoItems().filter((i) => !i._fromPrev), askDone0));
+            ['participants', 'location', 'status', 'copies'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && prev[k] && (!f.value.trim() || (k === 'copies' && ['משתתפים', 'המזמין, הקבלן וניהול הפרויקט'].includes(f.value.trim())))) f.value = prev[k]; });
+            drawFieldAsks(); schedulePreview(); drawTeamPick();
+            return;
+          }
+          const bar1 = $('#protoAskBar', body); if (bar1 && /קובץ ה-Docs של הפרויקט/.test(bar1.textContent)) bar1.innerHTML = '';
+          drawProtoItems(curTpl, readProtoItems());
+        }
+      }
       const d = driveLatestDoc(tpl, pid, proto && proto.date);
       // A template from another project gives way to the project's own; so does a previous report read from Drive.
       const own = prev && !prev._tpl && !prev._drive ? prev : null;
@@ -9244,21 +9294,35 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('[data-gdocfoot]', gFoot).title = 'שמירה, עדכון קובץ ה-Docs ושמירת PDF בתיקייה. סיום נוסף מחליף את ה-PDF';
     // Always at the bottom too: save and send by mail (a reply in the project's fixed mail thread, with the PDF).
     $('[data-mailfoot]', gFoot).onclick = () => {
-      persist(modalData(), false); dirty = false;
+      persist(modalData(), false); dirty = false; autoStop();
       const r = rec && (db.protocols.includes(rec) ? rec : byId(db.protocols, rec.id));
       closeModal(true); render();
       if (r) emailProtocol(r);
     };
     $('[data-gdocfoot]', gFoot).onclick = () => {
-      persist(modalData(), false); dirty = false;
+      persist(modalData(), false); dirty = false; autoStop();
       protoFinish(rec);
       closeModal(true); render();
     };
-    // Saved only on an explicit "שמירה" (or the Google Docs button): nothing is written while typing.
-    // Closing the window with unsaved changes asks first, so nothing typed is lost by mistake.
-    let dirty = false;
-    const markDirty = () => { dirty = true; };
+    // Saved while it is typed: a moment after the last change the document is saved, and the Google Docs file is
+    // updated a few seconds later, with no "שמירה" needed. Closing the window saves what is still waiting and
+    // updates the file at once. "שמירה" / "סיום עריכה" stay as before (the PDF and the mail are made only there).
+    let dirty = false, autoT = null, autoGone = false, autoSaved = false;
+    const autoGen = modalGen;
+    const autoRun = (now) => {
+      clearTimeout(autoT); autoT = null;
+      if (autoGone || autoGen !== modalGen || !$('#modalBg').classList.contains('show')) return;
+      persist(modalData(), !now); dirty = false; autoSaved = !now;
+      const id = rec && rec.id;
+      if (id) document.querySelectorAll('#gdocState, [data-gdocst]').forEach((el) => { if (!el.dataset.id) el.dataset.id = id; });
+      if (id) gdocShow(id);
+    };
+    const autoStop = () => { clearTimeout(autoT); autoT = null; autoSaved = false; };
+    const autoLater = () => { if (autoGone || autoGen !== modalGen) return; clearTimeout(autoT); autoT = setTimeout(() => autoRun(false), 1500); };
+    const markDirty = () => { dirty = true; autoLater(); };
     body.addEventListener('input', markDirty);
+    // Copy / skip, a photo removed, a row added: the rows change without typing.
+    body.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.closest('[data-preview]') && !b.matches('[data-preview]')) autoLater(); });
     // The PDF name shows the automatic one, and follows the date / subject / number while it was not edited by hand.
     const pdfInp = $('[name="pdfName"]', body);
     if (pdfInp) {
@@ -9268,7 +9332,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       body.addEventListener('input', pdfFollow); body.addEventListener('change', pdfFollow);
     }
     body.addEventListener('change', markDirty);
-    modalBeforeClose = () => !dirty || confirm('יש שינויים שלא נשמרו. לסגור בלי לשמור?');
+    // Nothing typed is lost on closing: it is saved (and written to the Google Docs file) as the window closes.
+    modalBeforeClose = () => true;
     // What is being typed reaches the other users while it is typed (rec.live), before "שמירה": they see the
     // document as it is now, marked "<name> מקליד עכשיו". It is not saved: closing without saving takes it away.
     if (proto && liveOf(proto)) toast(liveOf(proto).by + ' עורך את המסמך הזה עכשיו. השינויים שלו יופיעו אצלך אחרי שישמור');
@@ -9288,7 +9353,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const queueLive = () => { if (PSHARE && rec && liveGen === modalGen) { clearTimeout(liveT); liveT = setTimeout(sendLive, 1200); } };
     body.addEventListener('input', queueLive);
     body.addEventListener('change', queueLive);
-    modalOnClose = () => { clearTimeout(liveT); const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); } };
+    modalOnClose = () => {
+      clearTimeout(liveT);
+      // Changes still waiting (or saved while typing): saved now, and the Google Docs file updated at once.
+      if (!autoGone && (autoT || dirty || autoSaved)) { try { autoRun(true); } catch (e) {} render(); return; }
+      const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); }
+    };
     // Deleting the whole report / summary, always there while editing (also a new one that was just started).
     const delKind = () => ({ supervision: 'הדוח', meeting: 'הסיכום' }[curTpl] || 'הפרוטוקול');
     const delBtn = $('#modalDelete');
@@ -9297,6 +9367,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const delTop = $('#modalDelTop'); delTop.style.display = ''; delTop.textContent = '🗑 מחיקת ' + delKind(); delTop.onclick = () => delBtn.click();
     delBtn.dataset.note = 'המסמך יימחק לכל המשתמשים. קובץ ה-Google Docs של הפרויקט לא נמחק.';
     modalDelete = () => {
+      autoGone = true; clearTimeout(autoT); autoT = null;
       if (rec) db.protocols = db.protocols.filter((x) => x.id !== rec.id);
       if (proto) db.protocols = db.protocols.filter((x) => x.id !== proto.id);
       save(); render(); toast(delKind().replace(/^ה/, '') + ' נמחק');
@@ -10376,7 +10447,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('#modalForm button[type=submit]').textContent = 'סגירה';
   }
   // The Google Docs copy of a report: kept in the project's folder in Drive (next to its latest report of the
-  // same kind), and updated a few seconds after every change while it is written, and at once on "שמירה".
+  // same kind), and updated a few seconds after every change while it is written (saved as it is typed, with no
+  // "שמירה"), and at once on "שמירה" and when the window closes.
   const gdocTimers = new Map(); const gdocState = {}; const gdocBusy = {};
   function protoGdocHtml(pr) {
     if (!GOOGLE) return '';
@@ -10388,7 +10460,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (st && st.s === 'busy') return '📝 מעדכן ב-Google Docs...';
     if (st && st.s === 'err') return '⚠️ Google Docs: ' + st.m;
     if (st && st.s === 'ok' && pr && pr.gdocLink) return `<a href="${esc(pr.gdocLink)}" target="_blank" rel="noopener">📝 Google Docs ✓ עודכן ${new Date(st.at || Date.now()).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</a>`;
-    if (pr && pr.gdocLink) return `<a href="${esc(pr.gdocLink)}" target="_blank" rel="noopener">📝 פתיחת ה-Google Docs</a> (יתעדכן בשמירה)`;
+    if (pr && pr.gdocLink) return `<a href="${esc(pr.gdocLink)}" target="_blank" rel="noopener">📝 פתיחת ה-Google Docs</a> (מתעדכן אוטומטית תוך כדי כתיבה)`;
     return '📝 יישמר גם כ-Google Docs';
   }
   const protoPdfHtml = (pr) => (GOOGLE && pr && pr.pdfLink ? ` · <a href="${esc(pr.pdfLink)}" target="_blank" rel="noopener">📑 PDF בדרייב</a>` : '');
@@ -10409,7 +10481,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The project's file holds its newest report: editing an older one must not overwrite it.
     if (!protoTpl(pr) || (protoOlder(pr) && !pr.pathDocId)) return;
     clearTimeout(gdocTimers.get(pr.id));
-    gdocTimers.set(pr.id, setTimeout(() => protoGdocPush(pr.id), now ? 0 : 8000));
+    gdocTimers.set(pr.id, setTimeout(() => protoGdocPush(pr.id), now ? 0 : 3000));
   }
   // "סיום עריכה": the editing ends, the project's Google Doc is updated, and the report is kept as a PDF in the
   // project's folder. Ending it again (after more changes) replaces that same PDF.
