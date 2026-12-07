@@ -378,14 +378,14 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .ct-doc { margin-inline-start: auto; flex: none; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
 .ct-doc:hover { border-color: var(--primary); background: var(--primary-soft); }
 .crep { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
-.crep-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 44%); gap: 16px; align-items: start; }
+.crep-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 40%); gap: 16px; align-items: start; }
 .crep-split > .crep { min-width: 0; }
 .crep-pv { position: sticky; top: 12px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .crep-pv iframe { width: 100%; height: calc(100vh - 140px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
 .crep-split.pv-off { grid-template-columns: minmax(0, 1fr) auto; }
 .crep-split.pv-off iframe, .crep-split.pv-off .pv-bar .hint { display: none; }
-@media (max-width: 900px) { .crep-split { grid-template-columns: minmax(0, 1fr); } .crep-pv { position: static; order: -1; } .crep-pv iframe { height: 60vh; } }
+@media (max-width: 900px) { .crep-split { grid-template-columns: minmax(0, 1fr); } .crep-pv { position: static; order: -1; } .crep-pv iframe { height: 55vh; } }
 .crep-in { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 1.5; padding: 4px 6px; min-height: 30px; }
 .crep-in:hover { border-color: var(--border); }
 .crep-in:focus { outline: none; border-color: var(--primary); background: #fff; color: var(--text); box-shadow: 0 0 0 3px var(--primary-soft); }
@@ -408,6 +408,11 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-pw > .crep-opt { flex: none; border: none; background: none; cursor: pointer; font-size: 16px; font-weight: 700; line-height: 1; padding: 6px 7px; border-radius: 6px; opacity: .2; transition: opacity .12s; }
 .crep-pw:hover > .crep-opt, .crep-pw:focus-within > .crep-opt { opacity: 1; }
 .crep-pw > .crep-opt:hover { background: var(--primary-soft); }
+.crep-colors { display: inline-flex; flex: none; gap: 1px; }
+.crep-col { border: none; background: none; cursor: pointer; padding: 3px 5px; border-radius: 6px; line-height: 1; }
+.crep-col:hover { background: var(--primary-soft); }
+.crep-pw > .crep-colors { opacity: .35; transition: opacity .12s; padding-top: 3px; }
+.crep-pw:hover > .crep-colors, .crep-pw:focus-within > .crep-colors { opacity: 1; }
 .crep-tools { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin: -4px -4px 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
 .crep-t tr.crep-sub td:not(.crep-rt) { border-top-style: dashed; }
 .crep-rt .crep-up-b { font-size: 11px; }
@@ -827,7 +832,7 @@ label.ptk-photo { margin: 0; }
 .pv-bar b { font-size: 14px; }
 /* Protocol form: the form on the right, a fixed live preview on the left (on top on narrow screens). */
 .modal.wide.with-pv { max-width: 1480px; }
-.modal.with-pv .modal-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 44%); grid-template-areas: "form pv"; gap: 18px; align-items: start; }
+.modal.with-pv .modal-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(350px, 40%); grid-template-areas: "form pv"; gap: 18px; align-items: start; }
 .pv-form { grid-area: form; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; min-width: 0; }
 /* Nothing in the form may grow under the preview (it would cover buttons such as "שמירה ושליחה במייל"). */
 .pv-form > * { min-width: 0; }
@@ -839,7 +844,7 @@ label.ptk-photo { margin: 0; }
 @media (max-width: 1099px) {
   .modal.with-pv .modal-body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pv" "form"; }
   .pv-pane { position: static; }
-  .pv-pane iframe { height: min(440px, 42vh); }
+  .pv-pane iframe { height: min(400px, 38vh); }
   .pv-pane [data-preview] { display: inline-flex; }
 }
 .proto-kinds { display: flex; width: 100%; margin-bottom: 12px; }
@@ -937,6 +942,8 @@ label.ptk-photo { margin: 0; }
 .pi-top .input { flex: 1; font-weight: 600; }
 .pi-red b { color: #e00000; font-size: 15px; font-family: Georgia, serif; }
 .pi-black b { color: #000; font-size: 15px; font-family: Georgia, serif; }
+.pi-colors { display: inline-flex; gap: 4px; flex: none; }
+.pi-colors .btn.sm { min-width: 34px; justify-content: center; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
 .pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; }
 /* A header row ("שורת כותרת"): coloured across the whole table in the document, as here. */
@@ -1750,6 +1757,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .pi-top { flex-wrap: wrap; }
   .pi-top .input, .pi-top .pi-subof { flex: 1 1 calc(100% - 40px); }
   .pi-top .btn.sm { flex: 0 0 52px; min-height: 38px; }
+  .pi-colors .btn.sm { flex: 0 0 44px; }
   .pi-top [data-split] { margin-inline-start: auto; }
   .pi-row.pi-sub { margin-inline-start: 12px; }
   .pi-fields.pi-meeting, .pi-fields.pi-supervision { grid-template-columns: minmax(0, 1fr); }
@@ -1758,7 +1766,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .pi-ask-btns .btn { flex: 1; }
   .pi-ph img { width: 96px; height: 72px; }
   .pi-ph button { width: 26px; height: 26px; line-height: 26px; font-size: 13px; }
-  .pv-pane iframe { height: 52vh; }
+  .pv-pane iframe { height: 48vh; }
   .pv-bar > .hint:not(.pv-gdoc) { display: none; }
   .toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); box-sizing: border-box; text-align: center; }
 }
@@ -4646,6 +4654,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return out;
   }
   const repReview = (r) => (r && r.review && r.review.on ? r.review : null);
+  // Red / black for the text marked in the row, beside the row (also in its "⋯" menu).
+  const REP_COLORS = '<span class="crep-colors"><button type="button" class="crep-col pi-red" data-fmtred title="צביעת הטקסט המסומן בשורה באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="crep-col pi-black" data-fmtblack title="החזרת הטקסט המסומן בשורה לשחור"><b>A</b></button></span>';
   function repBlockHtml(b, i, rv, blocks) {
     const okBtn = (key, title) => rv ? (rv.ok[key] ? '<span class="crep-ok" title="נבדק">✓</span>' : `<button type="button" class="crep-keep" data-keep="${esc(key)}" title="${title || 'להשאיר כמו בדוח הקודם'}">✓ להשאיר</button>`) : '';
     if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
@@ -4653,7 +4663,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
       if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: נערכת רק ב-Google Docs">${b.x ? esc(b.x) + ' ' : ''}🖼️</div>`;
-      const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט והדגשה">⋯</button></div>`;
+      const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>${REP_COLORS}<button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט והדגשה">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
         const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
@@ -4668,7 +4678,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -4765,7 +4775,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
-          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. גם צבע טקסט והדגשה נמצאים שם: מסמנים טקסט ובוחרים ב-⋯ של השורה. טקסט בין {{ }} הוא אדום, וטקסט בין ** ** מודגש. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. צבע טקסט: מסמנים טקסט ולוחצים על A האדום או A השחור שבצד השורה (הדגשה: ב-⋯ של השורה). טקסט בין {{ }} הוא אדום, וטקסט בין ** ** מודגש. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
@@ -4827,7 +4837,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       });
       // The row's options, in one menu ("⋯"), so the rows are not loaded with buttons. Text color and bold work on
       // the text marked in the row (or paragraph), as in the other reports and summaries.
-      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt]')) e.preventDefault(); }, true);
+      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt], [data-fmtred], [data-fmtblack]')) e.preventDefault(); }, true);
+      // The row's own text field that was last marked (else the one last typed in, when it is in this row).
+      const rowField = (scope) => (fmtSel && scope.contains(fmtSel.f) && fmtSel.v === fmtSel.f.value ? fmtSel.f : redField && scope.contains(redField) ? redField : null);
+      box.addEventListener('click', (e) => {
+        const cb = e.target.closest('[data-fmtred], [data-fmtblack]'); if (!cb) return;
+        e.preventDefault(); e.stopPropagation();
+        const scope = cb.closest('tr') || cb.closest('.crep-pw'); const f = rowField(scope);
+        const red = cb.matches('[data-fmtred]');
+        if (!f || !(red ? redToggle(f) : blackSet(f))) toast(red ? 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז לחצו על A האדום' : 'סמנו בשורה טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
+      }, true);
       box.addEventListener('click', (e) => {
         const ob = e.target.closest('[data-rowopt]'); if (!ob) return;
         e.preventDefault(); e.stopPropagation();
@@ -4835,7 +4854,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const go = (sel) => () => { const b = hid && $(sel, hid); if (b) b.click(); };
         const has = (sel) => !!(hid && $(sel, hid));
         const scope = ob.closest('tr') || ob.closest('.crep-pw');
-        const fmt = (fn, msg) => () => { const f = redField && scope.contains(redField) ? redField : null; if (!f || !fn(f)) toast(msg); };
+        const fmt = (fn, msg) => () => { const f = rowField(scope); if (!f || !fn(f)) toast(msg); };
         const fmtItems = [
           { label: '🔴 צבע אדום לטקסט המסומן', fn: fmt(redToggle, 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז בחרו "צבע אדום"') },
           { label: '⚫ החזרה לשחור', fn: fmt(blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור') },
@@ -8999,7 +9018,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div id="protoAskBar"></div>
         <div id="protoItems"></div>
         <button type="button" class="btn sm" data-additem style="margin-top:8px">+ נושא</button>
-        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} צבע טקסט והדגשה: מסמנים את הטקסט, ובכפתור "⋯ אופציות" של הסעיף בוחרים אדום, שחור או הדגשה (בטופס טקסט אדום מופיע בין {{ }} וטקסט מודגש בין ** **, ובמסמך באדום ובהדגשה).</span></div>
+        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} צבע טקסט: מסמנים את הטקסט ולוחצים על A האדום או A השחור שבצד הסעיף (הדגשה: בכפתור "⋯ אופציות") (בטופס טקסט אדום מופיע בין {{ }} וטקסט מודגש בין ** **, ובמסמך באדום ובהדגשה).</span></div>
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
@@ -9692,9 +9711,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // The red button: {{...}} around the marked text, or taken off when it is already red. Line by line, as each line
   // of a field is a line in the document.
   let redField = null;
-  document.addEventListener('focusin', (e) => { const t = e.target; if (t && t.matches && t.matches('#modalBody textarea, #modalBody input.input[data-k], textarea.crep-in')) redField = t; });
+  const FMT_FIELDS = '#modalBody textarea, #modalBody input.input[data-k], textarea.crep-in';
+  document.addEventListener('focusin', (e) => { const t = e.target; if (t && t.matches && t.matches(FMT_FIELDS)) redField = t; });
+  // The last text marked in a field, kept while the field's text stays the same: on a touch screen (and in some
+  // browsers) tapping a button or a menu clears the marking before the color is applied, so the color buttons
+  // use the marking as it was.
+  let fmtSel = null;
+  const keepSel = (e) => { const t = e.target; if (!t || !t.matches || !t.matches(FMT_FIELDS) || t.selectionStart == null) return; if (t.selectionStart !== t.selectionEnd) fmtSel = { f: t, a: t.selectionStart, b: t.selectionEnd, v: t.value }; };
+  ['select', 'mouseup', 'keyup', 'touchend'].forEach((ev) => document.addEventListener(ev, keepSel, true));
+  document.addEventListener('selectionchange', () => { const t = document.activeElement; if (t) keepSel({ target: t }); });
+  // The marked range of f: as it is now, or as it was last marked (when its text did not change since).
+  function fmtRange(f) {
+    let a = f.selectionStart, b = f.selectionEnd;
+    if ((a == null || a === b) && fmtSel && fmtSel.f === f && fmtSel.v === f.value) { a = fmtSel.a; b = fmtSel.b; }
+    return [a, b];
+  }
   function redToggle(f) {
-    const v = f.value; let a = f.selectionStart, b = f.selectionEnd;
+    const v = f.value; let [a, b] = fmtRange(f);
     if (a == null || a === b) return false;
     let sel = v.slice(a, b);
     if (v.slice(a - 2, a) === '{{' && v.slice(b, b + 2) === '}}') { a -= 2; b += 2; sel = v.slice(a, b); }
@@ -9709,7 +9742,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // The black button: the marked text is made black (its {{ }} taken off), also when it is only part of a red
   // text, which is then split around it. The red that is left is kept line by line, as redToggle writes it.
   function blackSet(f) {
-    const v = f.value; const a = f.selectionStart, b = f.selectionEnd;
+    const v = f.value; const [a, b] = fmtRange(f);
     if (a == null || a === b) return false;
     const chars = []; const pos = []; let red = false;
     for (let i = 0; i <= v.length; ) {
@@ -9741,7 +9774,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // The bold button: **...** around the marked text (line by line), or taken off when it is already bold.
   function boldToggle(f) {
-    const v = f.value; let a = f.selectionStart, b = f.selectionEnd;
+    const v = f.value; let [a, b] = fmtRange(f);
     if (a == null || a === b) return false;
     if (v.slice(a - 2, a) === '**' && v.slice(b, b + 2) === '**') { a -= 2; b += 2; }
     const sel = v.slice(a, b);
@@ -9815,9 +9848,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : isHd(n) ? `<span class="pi-num" title="שורת כותרת: צבועה לכל רוחב הטבלה במסמך">▬</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="כותרת (למשל בניין א')">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
-        <button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, הזזה, מחיקה">⋯ אופציות</button><span hidden>
+        ${isHd(n) ? '' : `<span class="pi-colors"><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button></span>`}<button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, הזזה, מחיקה">⋯ אופציות</button><span hidden>
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
-        <button type="button" data-bold></button><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : isHd(n) ? 'מחיקת שורת הכותרת' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : isHd(n) ? 'מחיקת הכותרת' : 'מחיקת הסעיף'}</span></button></span></div>
+        <button type="button" data-bold></button>${isHd(n) ? '<button type="button" data-red></button><button type="button" data-black></button>' : ''}<button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : isHd(n) ? 'מחיקת שורת הכותרת' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : isHd(n) ? 'מחיקת הכותרת' : 'מחיקת הסעיף'}</span></button></span></div>
       <div class="pi-fields pi-${tpl}"${isHd(n) ? ' hidden' : ''}>${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
@@ -9867,12 +9900,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const redBtn = $('[data-red]', row);
       redBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the marked text marked
       redBtn.addEventListener('click', () => {
-        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       });
       // Black: the marked text back to black, in the same field as the red button.
       $('[data-bold]', row).addEventListener('click', () => {
-        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
         if (!f || !boldToggle(f)) toast('סמנו קודם את הטקסט להדגשה, ואז בחרו "הדגשה"');
       });
       // Header row on / off. The row's texts and photos stay (hidden) and come back when it is a regular row again;
@@ -9921,7 +9954,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const blackBtn = $('[data-black]', row);
       blackBtn.addEventListener('mousedown', (e) => e.preventDefault());
       blackBtn.addEventListener('click', () => {
-        const f = redField && document.body.contains(redField) ? redField : $('[data-k="details"]', row);
+        const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
         if (!f || !blackSet(f)) toast('סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
