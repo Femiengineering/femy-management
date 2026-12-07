@@ -10221,19 +10221,21 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="${inner}" w:type="dxa"/><w:tblBorders>${nil}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>`
       + `<w:tblGrid><w:gridCol w:w="${tw}"/><w:gridCol w:w="${iw}"/></w:tblGrid><w:tr>${tc(tw, wLines(text, tw, o))}${tc(iw, imgs.map((l) => wImgPara(l.img, iw, l.sc)).join('') || wPara(''))}</w:tr></w:tbl>` + wPara('', { after: 0 });
   }
-  // o.blank: the empty filler cell at the left of the header table. Only its top, bottom and outer (left) side are
-  // hidden: the side it shares with the header's cells keeps the line, otherwise Google Docs drops the header box's
-  // left border (in a right-to-left table "start" / "left" is the right side, "end" / "right" the left side).
+  // The header table (o.boxed / o.blank): Google Docs draws a table's outer border along the empty filler cell at its
+  // left (a line that runs off the header box) and ignores a cell's "start" / "end", so that table has no borders of
+  // its own: every cell of the box has all four sides, and the filler cell (o.blank) none.
+  const wBox = (v) => ['top', 'left', 'bottom', 'right'].map((x) => (v ? `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/>` : `<w:${x} w:val="nil"/>`)).join('');
   function wCell(w, lines, o) {
     o = o || {};
     const side = (lines || []).filter((l) => l.img && l.side);
     const paras = side.length ? wSplit(w, lines.filter((l) => !(l.img && l.side)), side, o) : wLines(lines, w, o);
-    return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o.vmerge ? `<w:vMerge${o.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${o.blank ? `<w:tcBorders><w:top w:val="nil"/><w:start w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/><w:bottom w:val="nil"/><w:end w:val="nil"/><w:right w:val="nil"/></w:tcBorders>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}${o.vcenter ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>${paras}</w:tc>`;
+    return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o.vmerge ? `<w:vMerge${o.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${o.blank || o.boxed ? `<w:tcBorders>${wBox(!o.blank)}</w:tcBorders>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}${o.vcenter ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>${paras}</w:tc>`;
   }
   const wRow = (cells) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
   // The template's margins hold the letterhead in place, so wide tables reach past them (W_IND) instead.
-  function wTbl(widths, rows, center) {
-    const bd = (s) => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/>`;
+  // noBorders: the borders are on the cells (the header table with its filler cell).
+  function wTbl(widths, rows, center, noBorders) {
+    const bd = (s) => (noBorders ? `<w:${s} w:val="nil"/>` : `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/>`);
     const grid = widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
     return `<w:tbl><w:tblPr><w:bidiVisual/>${center ? '<w:jc w:val="center"/>' : ''}<w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${center ? '' : `<w:tblInd w:w="${W_IND}" w:type="dxa"/>`}<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(bd).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>` + wPara('', { after: 120 });
   }
@@ -10317,10 +10319,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           const widths = !bl.head ? [2400, W_FULL - 2400] : tour ? [2000, 7100] : [1820, 4930, W_FULL - 6750];
           body += wTbl(widths, bl.rows.map((r) => {
             const fill = r[2] === 'subj' ? 'BDD7EE' : r[2] === 'date' ? 'E7E6E6' : '';
-            return wRow(wCell(widths[0], [{ t: r[0] + (doc.tpl === 'meeting' ? ' :' : '') }], { fill: fill || (tour ? 'D9D9D9' : 'E7E6E6') })
-              + wCell(widths[1], r[1], { fill, center: bl.head && !tour, size: r[2] === 'subj' ? 23 : 0 })
-              + (widths[2] ? wCell(widths[2], [], { blank: true }) : ''));
-          }), tour);
+            const boxed = !!widths[2];
+            return wRow(wCell(widths[0], [{ t: r[0] + (doc.tpl === 'meeting' ? ' :' : '') }], { fill: fill || (tour ? 'D9D9D9' : 'E7E6E6'), boxed })
+              + wCell(widths[1], r[1], { fill, center: bl.head && !tour, size: r[2] === 'subj' ? 23 : 0, boxed })
+              + (boxed ? wCell(widths[2], [], { blank: true }) : ''));
+          }), tour, !!widths[2]);
         } else if (bl.kind === 'table') {
           const sum = bl.cols.reduce((a, c) => a + c[1], 0);
           const widths = bl.cols.map((c) => Math.round(c[1] * W_FULL / sum));
