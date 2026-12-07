@@ -8682,6 +8682,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     return out;
   }
+  // A red of any shade (Google Docs' red, dark red, the red of Word...), as in the site's editing of Google Docs.
+  const redHex = (v) => { if (!/^[0-9A-F]{6}$/.test(v)) return false; const [r, g, b] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16)); return r >= 153 && g <= 89 && b <= 89; };
   async function parseProtoDocx(buf, tpl, extRows) {
     const JSZip = await loadJSZip();
     const zip = await JSZip.loadAsync(buf);
@@ -8693,7 +8695,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (n.nodeName === 'w:t') {
           const rp = n.parentNode && n.parentNode.getElementsByTagName('w:color')[0];
           const v = rp && (rp.getAttribute('w:val') || '').toUpperCase();
-          out += v && /^(FF0000|EE0000|E00000|C00000|FF0101)$/.test(v) && n.textContent.trim() ? '{{' + n.textContent + '}}' : n.textContent;
+          out += v && redHex(v) && n.textContent.trim() ? '{{' + n.textContent + '}}' : n.textContent;
         }
         else if (n.nodeName === 'w:tab') out += ' ';
         else if (n.nodeName === 'w:br' || n.nodeName === 'w:cr') out += '\n';
@@ -9955,7 +9957,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       blackBtn.addEventListener('mousedown', (e) => e.preventDefault());
       blackBtn.addEventListener('click', () => {
         const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
-        if (!f || !blackSet(f)) toast('סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
+        if (!f || !blackSet(f)) toast(f && fmtRange(f)[0] !== fmtRange(f)[1] ? 'הטקסט המסומן כבר שחור באתר ובמסמך' : 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
       $('[data-down]', row).addEventListener('click', () => move(1));
@@ -10209,7 +10211,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (l.img) return wImgPara(l.img, w, l.sc);
     // A bullet line: the bullet, a tab, and the text, with a hanging indent (wrapped lines start under the text).
     const bul = BUL_RE.test(l.t || ''); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
-    const ro = (r, bo) => ({ bold: l.b || o.bold || !!bo, u: l.u, color: r ? 'FF0000' : o.color, size: o.size || (l.r ? 18 : 20) });
+    // Text that is not red is written black on purpose: in the design of a Google Doc (the project's file) the
+    // text's default color may be red, and then "black" in the form stayed red in the document.
+    const ro = (r, bo) => ({ bold: l.b || o.bold || !!bo, u: l.u, color: r ? 'FF0000' : o.color || '000000', size: o.size || (l.r ? 18 : 20) });
     const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r, bo]) => wRun(x, ro(r, bo))).join('');
     return wPara((bul ? wRun('-', Object.assign(ro(l.r), { u: false })) + '<w:r><w:tab/></w:r>' : '') + runs, { after: 20, center: o.center && !bul, indent: bul });
   }).join('');
