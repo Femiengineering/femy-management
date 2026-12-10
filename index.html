@@ -941,6 +941,30 @@ label.ptk-photo { margin: 0; }
 .team-list { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .team-list span b { font-weight: 600; }
 .pi-head .spacer { flex: 1; }
+/* Project page: contacts linked to the project by role, in a panel at the side */
+.proj-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.pl-main { min-width: 0; }
+@media (max-width: 1000px) { .proj-layout { grid-template-columns: minmax(0, 1fr); } }
+.pc-side { padding: 12px 14px; position: sticky; top: 12px; }
+@media (max-width: 1000px) { .pc-side { position: static; } }
+.pc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.pc-head h3 { margin: 0; font-size: 15px; }
+.pc-grp { margin-top: 10px; }
+.pc-role { font-size: 12px; font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 3px; margin-bottom: 4px; }
+.pc-row { display: flex; align-items: flex-start; gap: 6px; padding: 5px 0; }
+.pc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pc-name { font-weight: 600; color: inherit; text-decoration: none; }
+.pc-name:hover { color: var(--primary); text-decoration: underline; }
+.pc-who small { color: var(--muted); font-size: 12px; }
+.pc-links { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; }
+.pc-links a { text-decoration: none; }
+.pc-acts { display: flex; gap: 2px; opacity: .55; }
+.pc-row:hover .pc-acts { opacity: 1; }
+.pc-ic { border: 0; background: none; cursor: pointer; font-size: 13px; padding: 2px 4px; border-radius: 6px; color: var(--muted); }
+.pc-ic:hover { background: var(--primary-soft); }
+.pc-sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
+.pc-foot { margin-top: 12px; font-size: 12px; }
+.tm-new { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
 .pi-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; background: var(--bg); }
 .pi-top { display: flex; gap: 6px; align-items: center; }
 .pi-top .input { flex: 1; font-weight: 600; }
@@ -5825,9 +5849,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <button class="btn sm" data-pedit>עריכה</button>
         </div>
       </div>
+      <div class="proj-layout"><div class="pl-main">
       ${projTplHtml(p)}
       ${phaseCardHtml(p, tasks)}
-      ${projTilesHtml(p, counts)}`;
+      ${projTilesHtml(p, counts)}</div>
+      ${projContactsHtml(p)}</div>`;
       $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', () => openProjectForm(p)));
       bindProjNewDoc(p, el);
       bindProjTpl(p, el);
@@ -5845,6 +5871,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       }
       bindGantt(p, el);
       bindProjTiles(p, el);
+      bindProjContacts(p, el);
       return;
     }
 
@@ -6842,7 +6869,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // ---------- Project team: the people linked to a project, each with a fixed role ----------
   // Saved on the project as team: [{ role, name, phone }]. Protocols pick who took part from this list,
   // and the participants line reads "role: name" (e.g. "אדריכל: X").
-  const TEAM_ROLES = ['מזמין', 'נציג המזמין', 'ניהול פרויקט', 'מפקח', 'אדריכל', 'מעצב פנים', 'קונסטרוקטור', 'יועץ חשמל', 'יועץ אינסטלציה', 'יועץ מיזוג אוויר', 'יועץ בטיחות', 'יועץ נגישות', 'יועץ קרקע', 'יועץ איטום', 'יועץ אקוסטיקה', 'יועץ מעליות', 'יועץ תנועה', 'אדריכל נוף', 'מודד', 'קבלן ראשי', 'קבלן משנה'];
+  const TEAM_ROLES = ['מזמין', 'נציג המזמין', 'עירייה', 'ניהול פרויקט', 'מפקח', 'אדריכל', 'מעצב פנים', 'קונסטרוקטור', 'יועץ חשמל', 'יועץ אינסטלציה', 'יועץ מיזוג אוויר', 'יועץ בטיחות', 'יועץ נגישות', 'יועץ קרקע', 'יועץ איטום', 'יועץ אקוסטיקה', 'יועץ מעליות', 'יועץ תנועה', 'אדריכל נוף', 'מודד', 'קבלן ראשי', 'קבלן משנה'];
   const teamLine = (m) => (m.role ? m.role + ': ' : '') + m.name;
   function projectTeam(pid) { const p = pid && byId(db.projects, pid); return (p && p.team) || []; }
   // "role: name" lines (one per line) -> [{ role, name }]; lines with a role and no name are left out.
@@ -6861,9 +6888,101 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (pn) (db.contacts || []).filter((c) => c.projects && normName(c.projects).includes(pn)).forEach((c) => add(c.role || c.category, c.name, c.phone));
     return out.slice(0, 30);
   }
-  const teamRowHtml = (m) => `<div class="team-row"><input class="input" data-tk="role" list="teamRoleList" placeholder="תפקיד, למשל: אדריכל" value="${esc(m.role || '')}"><input class="input" data-tk="name" list="teamNameList" placeholder="שם / משרד" value="${esc(m.name || '')}"><input class="input" data-tk="phone" dir="ltr" placeholder="טלפון (לא חובה)" value="${esc(m.phone || '')}"><button type="button" class="btn sm" data-tdel title="הסרה">✕</button></div>`;
+  const teamRowHtml = (m) => `<div class="team-row" data-ck="${esc(m.contactKey || '')}"><input class="input" data-tk="role" list="teamRoleList" placeholder="תפקיד, למשל: אדריכל" value="${esc(m.role || '')}"><input class="input" data-tk="name" list="teamNameList" placeholder="שם / משרד" value="${esc(m.name || '')}"><input class="input" data-tk="phone" dir="ltr" placeholder="טלפון (לא חובה)" value="${esc(m.phone || '')}"><button type="button" class="btn sm" data-tdel title="הסרה">✕</button></div>`;
   const teamDatalists = () => `<datalist id="teamRoleList">${TEAM_ROLES.map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
     <datalist id="teamNameList">${(db.contacts || []).map((c) => `<option value="${esc(c.name)}">${esc(c.role || c.category || '')}</option>`).join('')}</datalist>`;
+  // ---------- Project contacts: the side panel on the project page ----------
+  // Each team member can be tied to a contact in the general pool (contactKey). The panel shows the details
+  // from the pool, so a phone or mail changed there shows here too; members typed by name alone are matched by name.
+  const exactContact = (name) => { const n = normName(name); return n ? (db.contacts || []).find((x) => normName(x.name) === n) || null : null; };
+  function teamContact(m) { return (m && m.contactKey && contactByKey(m.contactKey)) || contactFor(m && m.name); }
+  function teamPerson(m) {
+    const c = teamContact(m);
+    const org = c ? [c.company, c.role].filter((x, i, a) => x && normName(x) !== normName(m.role) && a.indexOf(x) === i).join(' · ') : '';
+    const email = String((c && c.email) || m.email || '').split(/[\s,;]+/).find((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || '';
+    return { c, name: m.name || (c && c.name) || '', role: m.role || '', org, phone: (c && c.phone) || m.phone || '', email };
+  }
+  // The team grouped by role: the usual roles first, in their order, then the others, then those with no role.
+  function teamByRole(team) {
+    const groups = new Map();
+    (team || []).forEach((m, i) => { const r = (m.role || '').trim(); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); });
+    const rank = (r) => { if (!r) return 9999; const i = TEAM_ROLES.indexOf(r); return i < 0 ? 999 : i; };
+    return [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'he')).map((r) => ({ role: r, idx: groups.get(r) }));
+  }
+  function projContactsHtml(p) {
+    const team = p.team || [];
+    const sugg = teamSuggestions(p, team).slice(0, 8);
+    return `<aside class="card pc-side" data-pcside>
+      <div class="pc-head"><h3>👥 אנשי קשר בפרויקט${team.length ? ` <small class="hint">(${team.length})</small>` : ''}</h3><button type="button" class="btn sm primary" data-pcadd title="קישור איש קשר מהמאגר הכללי לפרויקט, לפי תפקיד">+ הוספה</button></div>
+      ${team.length ? teamByRole(team).map((g) => `<div class="pc-grp"><div class="pc-role">${esc(g.role || 'ללא תפקיד')}</div>${g.idx.map((i) => {
+        const x = teamPerson(team[i]);
+        return `<div class="pc-row">
+          <div class="pc-who"><a href="#" class="pc-name" data-pcview="${i}" title="${x.c ? 'פתיחת כרטיס איש הקשר' : 'איש הקשר עוד לא במאגר: לחצו כדי לעדכן'}">${esc(x.name)}</a>${x.org ? `<small>${esc(x.org)}</small>` : ''}
+            ${x.phone || x.email ? `<span class="pc-links">${x.phone ? `<a href="tel:${esc(telOf(x.phone))}" dir="ltr">📞 ${esc(x.phone)}</a><a href="https://wa.me/${esc(waOf(x.phone))}" target="_blank" rel="noopener" title="WhatsApp">💬</a>` : ''}${x.email ? `<a href="mailto:${esc(x.email)}" title="${esc(x.email)}">✉️</a>` : ''}</span>` : ''}</div>
+          <span class="pc-acts"><button type="button" class="pc-ic" data-pcedit="${i}" title="שינוי התפקיד או איש הקשר">✏️</button><button type="button" class="pc-ic" data-pcdel="${i}" title="הסרה מהפרויקט (איש הקשר נשאר במאגר)">✕</button></span>
+        </div>`;
+      }).join('')}</div>`).join('') : '<div class="hint">עוד לא קושרו אנשי קשר לפרויקט. לחצו "+ הוספה" ובחרו מהמאגר הכללי לפי תפקיד, למשל: עירייה, אדריכל, קבלן ראשי.</div>'}
+      ${sugg.length ? `<div class="pc-sugg"><span class="hint">מוצעים (מדוחות קודמים ומאנשי הקשר):</span>${sugg.map((m, i) => `<button type="button" class="tp-chip sugg" data-pcsugg="${i}">+ ${esc(teamLine(m))}</button>`).join('')}</div>` : ''}
+      <div class="hint pc-foot">בכל דוח או סיכום של הפרויקט בוחרים מהרשימה הזאת את המשתתפים ואת נמעני המייל.</div>
+    </aside>`;
+  }
+  function bindProjContacts(p, el) {
+    const box = $('[data-pcside]', el); if (!box) return;
+    const sugg = teamSuggestions(p, p.team || []).slice(0, 8);
+    $('[data-pcadd]', box).addEventListener('click', () => openTeamMemberForm(p));
+    $$('[data-pcsugg]', box).forEach((b) => b.addEventListener('click', () => openTeamMemberForm(p, null, sugg[+b.dataset.pcsugg])));
+    $$('[data-pcedit]', box).forEach((b) => b.addEventListener('click', () => openTeamMemberForm(p, +b.dataset.pcedit)));
+    $$('[data-pcview]', box).forEach((a) => a.addEventListener('click', (e) => {
+      e.preventDefault(); const i = +a.dataset.pcview, c = teamContact((p.team || [])[i]);
+      if (c) openContactView(c); else openTeamMemberForm(p, i);
+    }));
+    $$('[data-pcdel]', box).forEach((b) => b.addEventListener('click', () => {
+      const i = +b.dataset.pcdel, m = (p.team || [])[i]; if (!m) return;
+      p.team = p.team.filter((x, j) => j !== i); save(); render(); toast('הוסר מהפרויקט: ' + teamLine(m));
+    }));
+  }
+  // Link a contact to the project with a role: picked from the general pool, or a new one that joins the pool.
+  function openTeamMemberForm(p, idx, preset) {
+    const editing = idx != null && (p.team || [])[idx];
+    const m = editing || preset || {};
+    openModal(editing ? 'עריכת איש קשר בפרויקט' : 'קישור איש קשר לפרויקט', `
+      <div class="field"><label>תפקיד בפרויקט *</label><input class="input" name="role" list="teamRoleList" required placeholder="למשל: עירייה, אדריכל, קבלן ראשי" value="${esc(m.role || '')}"></div>
+      <div class="field"><label>איש קשר מהמאגר *</label><input class="input" name="name" list="teamNameList" required autocomplete="off" placeholder="הקלידו שם לחיפוש במאגר" value="${esc(m.name || '')}"></div>
+      <div class="field full"><div class="hint" data-tmst></div></div>
+      <div class="field full" data-tmnew style="display:none"><div class="tm-new">
+        <input class="input" name="ncOrg" placeholder="ארגון / חברה, למשל: עיריית נתיבות">
+        <input class="input" name="ncPhone" type="tel" dir="ltr" placeholder="טלפון" value="${esc(m.phone || '')}">
+        <input class="input" name="ncEmail" type="email" dir="ltr" placeholder="מייל"></div></div>
+      ${teamDatalists()}`,
+    (data) => {
+      const name = (data.name || '').trim(), role = (data.role || '').trim(); if (!name) return;
+      let c = (editing && editing.contactKey && normName(editing.name) === normName(name) && contactByKey(editing.contactKey)) || exactContact(name);
+      if (!c) {
+        const key = saveContact(null, { name, role: data.ncOrg || '', category: role, phone: data.ncPhone || '', email: data.ncEmail || '', projects: p.name || '' });
+        c = contactByKey(key);
+        toast('איש הקשר נוסף למאגר הכללי');
+      }
+      const rec = { role, name: c ? c.name : name };
+      if (c) { rec.contactKey = c.key; if (c.phone) rec.phone = c.phone; }
+      const team = (p.team || []).slice();
+      if (editing) team[idx] = rec;
+      else { const dup = team.findIndex((x) => normName(x.name) === normName(rec.name) && (x.role || '') === role); if (dup >= 0) team[dup] = rec; else team.push(rec); }
+      p.team = team; save(); render(); toast((editing ? 'עודכן: ' : 'נוסף לפרויקט: ') + teamLine(rec));
+    });
+    const body = $('#modalBody'), nm = $('[name="name"]', body), rl = $('[name="role"]', body), st = $('[data-tmst]', body), nw = $('[data-tmnew]', body);
+    const show = () => {
+      const v = nm.value.trim(), c = exactContact(v);
+      if (c) {
+        const x = teamPerson({ name: c.name, contactKey: c.key });
+        st.innerHTML = '✓ מהמאגר: <b>' + esc(c.name) + '</b>' + [x.org, x.phone, x.email].filter(Boolean).map((y) => ' · ' + esc(y)).join('');
+        nw.style.display = 'none';
+        if (!rl.value.trim() && (c.category || c.role)) rl.value = c.category || c.role;
+      } else if (v) { st.textContent = 'לא נמצא במאגר. איש קשר חדש יתווסף למאגר הכללי עם הפרטים האלה:'; nw.style.display = ''; }
+      else { st.textContent = 'בחרו מהרשימה שנפתחת בהקלדה. אפשר לקשר את אותו איש קשר לכמה פרויקטים ובכמה תפקידים.'; nw.style.display = 'none'; }
+    };
+    nm.addEventListener('input', show); show();
+    if (!m.role) rl.focus(); else nm.focus();
+  }
 
   function openProjectForm(proj) {
     const p = proj || { name: '', client: '', location: '', manager: '', status: 'planning', progress: 0, start: todayStr(), end: '', budget: '', notes: '' };
@@ -7099,8 +7218,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const inp = $('#modalBody [name="gdocLink"]'); if (inp) inp.focus();
   }
   function readTeamRows(root) {
-    return $$('[data-team] .team-row', root).map((r) => ({ role: $('[data-tk="role"]', r).value.trim(), name: $('[data-tk="name"]', r).value.trim(), phone: $('[data-tk="phone"]', r).value.trim() }))
-      .filter((m) => m.name).map((m) => { if (!m.phone) delete m.phone; return m; });
+    return $$('[data-team] .team-row', root).map((r) => {
+      const m = { role: $('[data-tk="role"]', r).value.trim(), name: $('[data-tk="name"]', r).value.trim(), phone: $('[data-tk="phone"]', r).value.trim() };
+      // The link to the general pool stays while the name is the contact's; a name typed over it is matched again.
+      const c = (r.dataset.ck && contactByKey(r.dataset.ck)) || null;
+      const linked = c && normName(c.name) === normName(m.name) ? c : exactContact(m.name);
+      if (linked) m.contactKey = linked.key;
+      return m;
+    }).filter((m) => m.name).map((m) => { if (!m.phone) delete m.phone; return m; });
   }
   // The team rows in the project form: add, remove, and one-click suggestions from earlier documents and contacts.
   function wireTeamEditor(root, p) {
@@ -9104,7 +9229,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
         <div class="pf-mail-row"><input class="input" name="emailTo" dir="ltr" value="${esc(p.emailTo)}" placeholder="name@example.com, ...">
         <button type="button" class="btn primary" data-savemail>שמירה ושליחה במייל</button></div>
-        <span class="hint" data-mail-hint>${autoMail ? 'הנמענים מהפעם הקודמת בפרויקט. אפשר להוסיף או למחוק כתובות, מופרדות בפסיק.' : 'כתובות מייל מופרדות בפסיק. בפעם הבאה בפרויקט הן ימולאו מראש.'}</span></div>
+        <span class="hint" data-mail-hint>${autoMail ? 'הנמענים מהפעם הקודמת בפרויקט. אפשר להוסיף או למחוק כתובות, מופרדות בפסיק.' : 'כתובות מייל מופרדות בפסיק. בפעם הבאה בפרויקט הן ימולאו מראש.'}</span><div data-mailpick></div></div>
       </div>`,
     (data) => {
       const saved = persist(data, false);
@@ -9131,7 +9256,27 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // Participants: tick who took part, from the people linked to the project; each adds / removes a "role: name" line.
     const partBox = $('[name="participants"]', body);
     let teamAdding = false;
+    // Recipients: tick which of the project's contacts (with a mail in the general pool) get the document.
+    function drawMailPick() {
+      const el = $('[data-mailpick]', body), to = $('[name="emailTo"]', body); if (!el || !to) return;
+      const proj = projSel.value && byId(db.projects, projSel.value);
+      const people = proj ? (proj.team || []).map(teamPerson).filter((x) => x.email) : [];
+      if (!people.length) { el.innerHTML = ''; return; }
+      const cur = () => cleanEmails(to.value).split(',').filter(Boolean);
+      const has = (m) => cur().some((x) => x.toLowerCase() === m.toLowerCase());
+      el.innerHTML = `<div class="tp-box"><span class="hint">מאנשי הקשר בפרויקט:</span>${people.map((x, i) => `<label class="tp-chip ${has(x.email) ? 'on' : ''}" title="${esc(x.email)}"><input type="checkbox" data-mp="${i}" ${has(x.email) ? 'checked' : ''}>${x.role ? `<small>${esc(x.role)}:</small>` : ''} ${esc(x.name)}</label>`).join('')}</div>`;
+      $$('[data-mp]', el).forEach((cb) => cb.addEventListener('change', () => {
+        const m = people[+cb.dataset.mp].email;
+        const list = cur().filter((x) => x.toLowerCase() !== m.toLowerCase());
+        if (cb.checked) list.push(m);
+        to.value = list.join(', ');
+        to.dispatchEvent(new Event('input', { bubbles: true }));
+        drawMailPick();
+      }));
+    }
+    { const to = $('[name="emailTo"]', body); if (to) to.addEventListener('change', drawMailPick); }
     function drawTeamPick() {
+      drawMailPick();
       const el = $('[data-teampick]', body); if (!el) return;
       const proj = projSel.value && byId(db.projects, projSel.value);
       if (!proj) { el.innerHTML = ''; return; }
@@ -9175,6 +9320,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const m = { role: r.value.trim(), name: nm.value.trim() };
         if (!m.name) { nm.focus(); return; }
         const c = contactFor(m.name); if (c && c.phone) m.phone = c.phone;
+        const ec = exactContact(m.name); if (ec) m.contactKey = ec.key;
         proj.team = (proj.team || []).filter((x) => normName(x.name) !== normName(m.name)).concat(m);
         save(); teamAdding = false; setLine(m, true); drawTeamPick(); toast('נוסף לאנשי הפרויקט: ' + teamLine(m));
       };
