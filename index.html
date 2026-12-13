@@ -1007,6 +1007,7 @@ label.ptk-photo { margin: 0; }
 .pi-photos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .pi-ph { position: relative; }
 .pi-ph img { width: 84px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); display: block; background: var(--surface-2); }
+.pi-ph .pi-phmk { inset-inline-end: auto; inset-inline-start: -6px; background: #1e88e5; }
 .pi-ph button { position: absolute; top: -6px; inset-inline-end: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #ef4444; color: #fff; font-size: 11px; cursor: pointer; line-height: 20px; padding: 0; }
 .pi-phadd { cursor: pointer; }
 #docQueueBar { position: fixed; bottom: 14px; inset-inline: 14px; z-index: 2000; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff7e6; border: 1px solid #f3c77a; color: #7a4a00; border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 14px; }
@@ -7984,6 +7985,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     await idbDo('readwrite', (st) => st.put(data, id)).catch(() => {});
     if (CLOUD && cloud && cloud.putPhoto) await cloud.putPhoto(id, data);
   }
+  // A photo that is already in a report or summary: marked in the photo editor; the marked copy takes its place. -> new id
+  async function markSavedPhoto(id) {
+    if (!window.photoMarkup) return null;
+    let blob = null;
+    try { const data = await photoGet(id); if (data) blob = await (await fetch(data)).blob(); } catch (e) {}
+    if (!blob) { toast('לא ניתן לטעון את התמונה לסימון'); return null; }
+    const r = await window.photoMarkup.edit(new File([blob], 'photo.jpg', { type: blob.type || 'image/jpeg' }), { saveLabel: '✓ שמירה בדוח', noSkip: true, needMark: true });
+    if (!r || r.cancel || !r.file) return null;
+    try { return await makePhoto(r.file); } catch (e) { toast('לא ניתן לשמור את התמונה המסומנת'); return null; }
+  }
   // local: only this browser's copy (not from the shared Drive folder).
   async function photoGet(id, local) {
     if (photoCache.has(id)) return photoCache.get(id);
@@ -9945,7 +9956,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const ids = photoIds(inp.value);
       if (!ids.length) { pos.value = ''; scl.value = ''; }
       const left = pos.value === 'left', sz = photoScaleOf({ photoScale: scl.value });
-      box.innerHTML = ids.map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')
+      box.innerHTML = ids.map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). המסומנת מחליפה אותה בדוח">✏️</button></span>`).join('')
         + (ids.length ? `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${left ? '' : ' primary'}" data-genpos="">⬇ מתחת למלל</button><button type="button" class="btn sm${left ? ' primary' : ''}" data-genpos="left">⬅ משמאל למלל</button></span>
           <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-gensz="-10" title="הקטנה">−</button><b>${sz}%</b><button type="button" class="btn sm" data-gensz="10" title="הגדלה">+</button></span>` : '')
         + `<label class="btn sm pi-phadd" title="צילום במצלמה, לתוך הסטטוס הכללי">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phin></label>`
@@ -9954,6 +9965,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       fillPhotos(box);
       const setIds = (list) => { inp.value = list.join(','); drawGenPhotos(); inp.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
       $$('[data-phdel]', box).forEach((b) => b.addEventListener('click', () => setIds(photoIds(inp.value).filter((x) => x !== b.dataset.phdel))));
+      $$('[data-phmk]', box).forEach((b) => b.addEventListener('click', async () => { const nid = await markSavedPhoto(b.dataset.phmk); if (nid) setIds(photoIds(inp.value).map((x) => (x === b.dataset.phmk ? nid : x))); }));
       const setOpt = (f, v) => { f.value = v; drawGenPhotos(); f.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
       $$('[data-genpos]', box).forEach((b) => b.addEventListener('click', () => setOpt(pos, b.dataset.genpos)));
       $$('[data-gensz]', box).forEach((b) => b.addEventListener('click', () => { const v = Math.max(20, Math.min(150, sz + Number(b.dataset.gensz))); setOpt(scl, v === 100 ? '' : String(v)); }));
@@ -10335,7 +10347,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="pi-fields pi-${tpl}"${isHd(n) ? ' hidden' : ''}>${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
-      <div class="pi-photos"${isHd(n) ? ' hidden' : ''}>${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button></span>`).join('')}
+      <div class="pi-photos"${isHd(n) ? ' hidden' : ''}>${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). המסומנת מחליפה אותה בדוח">✏️</button></span>`).join('')}
         <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
         <label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phadd></label>
         <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
@@ -10472,6 +10484,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (ids.length) { setPhotos((cur) => cur.concat(ids)); toast('בחרו את מיקום התמונה: בתחתית הסעיף או משמאל למלל'); }
       });
       $$('[data-phdel]', row).forEach((b) => b.addEventListener('click', () => setPhotos((cur) => cur.filter((x) => x !== b.dataset.phdel))));
+      $$('[data-phmk]', row).forEach((b) => b.addEventListener('click', async () => { const nid = await markSavedPhoto(b.dataset.phmk); if (nid) setPhotos((cur) => cur.map((x) => (x === b.dataset.phmk ? nid : x))); }));
       // Camera: into the section, and into the project's "תיעוד ביצוע" folder in Drive (the report's date).
       $('[data-phcam]', row).addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
