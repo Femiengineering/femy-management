@@ -74,6 +74,7 @@
     const m = named.match(/^HEADING_(\d)$/);
     // Pictures: the paragraph's inline images (their object ids), and where new content goes at its end.
     const imgs = els.filter((e) => e.inlineObjectElement).map((e) => e.inlineObjectElement.inlineObjectId);
+    els.forEach((e) => { if (e.inlineObjectElement && readParagraph.at) readParagraph.at[e.inlineObjectElement.inlineObjectId] = e.startIndex; });
     const last = els[els.length - 1];
     return { ro, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
       imgs, end: last ? last.endIndex - 1 : 0, filled: !!text || imgs.length > 0 };
@@ -104,6 +105,8 @@
   }
   // The document's body (its first tab) -> { rev, title, blocks }.
   function fromDoc(doc) {
+    // Where each inline picture is in the document (object id -> index), filled while the paragraphs are read.
+    const at = {}; readParagraph.at = at;
     const body = doc.body || (doc.tabs && doc.tabs[0] && doc.tabs[0].documentTab && doc.tabs[0].documentTab.body) || { content: [] };
     const blocks = [];
     (body.content || []).forEach((el) => {
@@ -122,6 +125,8 @@
       const w = e.size && e.size.width && e.size.width.magnitude;
       pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0 };
     });
+    readParagraph.at = null;
+    Object.keys(pics).forEach((k) => { if (at[k] != null) pics[k].at = at[k]; });
     return { rev: doc.revisionId || '', title: doc.title || '', blocks, pics };
   }
   // A unit of the document by its key: 'i' (a paragraph) or 'i.row.col' (a table cell) -> the live paragraph / cell.

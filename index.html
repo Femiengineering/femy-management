@@ -385,6 +385,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-pg { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .crep-pg img { max-width: 240px; max-height: 180px; border-radius: 4px; background: #fff; cursor: pointer; }
 .crep-pg-empty { color: #fff; font-size: 15px; max-width: 520px; text-align: center; line-height: 1.6; }
+.crep-picbar { display: inline-flex; gap: 3px; }
 .crep-pics { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 4px; }
 .crep-pic { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
 .crep-pic img { max-width: 120px; max-height: 90px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff; }
@@ -4632,6 +4633,64 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (ok) toast(files.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
     });
   }
+  // A picture of the file made smaller or bigger (factor): Google Docs can't change a picture's size in place, so
+  // the same picture is put again at the new size, in the same place.
+  async function repPicResize(name, objId, factor) {
+    const rep = clientRep(name); if (!rep || !rep.docId) return;
+    let blob = null;
+    try { const lv0 = CDoc.fromDoc(await G.docs.get(rep.docId)); const p0 = lv0.pics[objId]; if (p0 && p0.uri) blob = await repPicBlob(p0.uri); }
+    catch (e) { toast(docsErr(e)); return; }
+    if (!blob) { toast('לא ניתן לטעון את התמונה'); return; }
+    toast(factor > 1 ? 'מגדיל את התמונה בקובץ...' : 'מקטין את התמונה בקובץ...');
+    await repPicOp(name, async (lv, docId) => {
+      const p = lv.pics[objId]; if (!p || p.at == null) throw new Error('התמונה כבר לא נמצאת בקובץ. טענו מחדש ונסו שוב');
+      const w = Math.round(Math.max(40, Math.min(480, (p.w || 170) * factor)));
+      await repPicWrite(docId, lv.rev, [blob], (uris) => [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } },
+        { insertInlineImage: { location: { index: p.at }, uri: uris[0], objectSize: { width: { magnitude: w, unit: 'PT' } } } }]);
+    });
+  }
+  // Where a new picture comes from: the computer / phone, or the documentation photos of one of the client's projects.
+  function repPicSource(name, key, anchor) {
+    const projs = clientData(slotClient(name)).projects.filter((p) => docOk(p));
+    if (!projs.length || !anchor) { repPicAdd(name, key); return; }
+    setTimeout(() => mbMenu(anchor, [{ label: '🖼 מהמחשב / מהגלריה / צילום', fn: () => repPicAdd(name, key) }, { sep: true }]
+      .concat(projs.map((p) => ({ label: '🗂 מתמונות הפרויקט: ' + p.name, fn: () => repDrivePick(name, key, p) }))), { align: 'end', title: 'הוספת תמונה מ:' }), 0);
+  }
+  // The project's documentation photos in Drive: chosen ones go through the photo editor and into the file.
+  async function repDrivePick(name, key, pj) {
+    const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb';
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🗂 תמונות הפרויקט ${esc(pj.name)} · בוחרים תמונות ולוחצים "הוספה"</span><button type="button" class="lb-mk lb-pri" data-dpadd disabled>הוספה</button><button type="button" class="lb-x" title="סגירה">✕</button></div>
+      <div class="crep-pics-grid crep-dp"><div class="crep-pg-empty">טוען את התמונות...</div></div>`;
+    document.body.appendChild(bg);
+    const close = () => { document.removeEventListener('keydown', esck, true); if (bg.parentNode) bg.parentNode.removeChild(bg); };
+    const esck = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', esck, true);
+    $('.lb-x', bg).addEventListener('click', close);
+    const grid = $('.crep-dp', bg); const addB = $('[data-dpadd]', bg);
+    let res;
+    try { res = await docList(pj); } catch (x) { grid.innerHTML = `<div class="crep-pg-empty">${esc(docErr(x))}</div>`; return; }
+    if (!res.files.length) { grid.innerHTML = `<div class="crep-pg-empty">אין עדיין תמונות בתיקיית ${esc(G.drive.docName)} של הפרויקט.</div>`; return; }
+    const files = res.files.slice(0, 80);
+    grid.innerHTML = files.map((f) => docThumb(f)).join('');
+    fixDocThumbs(grid);
+    const count = () => { const n = $$('.doc-th.sel', grid).length; addB.disabled = !n; addB.textContent = n ? 'הוספה (' + n + ')' : 'הוספה'; };
+    grid.addEventListener('click', (e) => { const b = e.target.closest('.doc-th'); if (!b) return; b.classList.toggle('sel'); count(); });
+    addB.addEventListener('click', async () => {
+      const chosen = $$('.doc-th.sel', grid).map((b) => files.find((f) => f.id === b.dataset.docid)).filter(Boolean);
+      close(); if (!chosen.length) return;
+      toast('טוען את התמונות מ-Drive...');
+      let list = [];
+      for (const f of chosen) { try { const b = await G.drive.readBlob(f.id); list.push(new File([b], f.name || 'photo.jpg', { type: b.type || 'image/jpeg' })); } catch (x) { toast('לא ניתן לטעון את ' + (f.name || 'התמונה')); } }
+      if (list.length && window.photoMarkup) list = await window.photoMarkup.files(list);
+      if (!list.length) return;
+      toast(list.length > 1 ? 'מוסיף ' + list.length + ' תמונות לקובץ...' : 'מוסיף את התמונה לקובץ...');
+      const ok = await repPicOp(name, async (lv, docId) => {
+        const u = CDoc.unitAt(lv, key); if (!u) throw new Error('המקום של התמונה לא נמצא בקובץ. טענו מחדש ונסו שוב');
+        await repPicWrite(docId, lv.rev, list, (uris) => CDoc.imageInsertRequests(lv, key, uris, repPicWidth(lv, u, key.indexOf('.') > 0)));
+      });
+      if (ok) toast(list.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
+    });
+  }
   // All the pictures of the file in one window, wherever they are in it (also in a table inside a table): marking one
   // puts the marked picture in its place.
   async function openRepPics(name) {
@@ -4644,14 +4703,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const floating = Object.keys(doc.positionedObjects || {}).length;
     const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb';
     bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})${floating ? ` · ${floating} תמונות "צפות" (מיקום חופשי בעמוד) נערכות רק ב-Google Docs` : ''}</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
-      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img src="${esc(live.pics[id].uri)}" alt="" loading="lazy" data-picmk="${esc(id)}"><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button></div>`).join('')
+      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img src="${esc(live.pics[id].uri)}" alt="" loading="lazy" data-picmk="${esc(id)}"><span><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="0.8" title="הקטנה">−</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="1.25" title="הגדלה">+</button></span>${live.pics[id].w ? `<small style="color:#cfe0f5">${Math.round(live.pics[id].w / 72 * 2.54 * 10) / 10} ס"מ רוחב</small>` : ''}</div>`).join('')
         : '<div class="crep-pg-empty">אין בקובץ תמונות שאפשר לסמן. מוסיפים תמונה ב-➕ תמונה ליד תא, או ב-⋯ של שורה ← "🖼 הוספת תמונה".</div>'}</div>`;
     document.body.appendChild(bg);
     const close = () => { document.removeEventListener('keydown', key, true); bg.parentNode && bg.parentNode.removeChild(bg); };
     const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     document.addEventListener('keydown', key, true);
     $('.lb-x', bg).addEventListener('click', close);
-    bg.addEventListener('click', (e) => { if (e.target === bg) { close(); return; } const b = e.target.closest('[data-picmk]'); if (!b) return; close(); repPicMark(name, null, b.dataset.picmk); });
+    bg.addEventListener('click', (e) => { if (e.target === bg) { close(); return; } const z = e.target.closest('[data-picsz]'); if (z) { close(); repPicResize(name, z.dataset.picsz, Number(z.dataset.f)); return; } const b = e.target.closest('[data-picmk]'); if (!b) return; close(); repPicMark(name, null, b.dataset.picmk); });
   }
   // The pictures of the units that hold them: small, each with "✏️ סימון", and "➕" to add one more there.
   function fillRepPics(page, name) {
@@ -4671,7 +4730,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       box.dataset.sig = sig;
       if (!live) return;
       box.innerHTML = ids.map((id) => { const p = live.pics[id] || {};
-        return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). התמונה המסומנת מחליפה אותה בקובץ, באותו מקום ובאותו גודל">✏️ סימון</button></span>`; }).join('')
+        return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<span class="crep-picbar"><button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). התמונה המסומנת מחליפה אותה בקובץ, באותו מקום ובאותו גודל">✏️ סימון</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span></span>`; }).join('')
         + `<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>`;
     });
   }
@@ -5089,10 +5148,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       }, true);
       // Pictures: marking one that is in the file, or adding one.
       box.addEventListener('click', (e) => {
-        const mk = e.target.closest('[data-picmk]'), ad = e.target.closest('[data-picadd]'); if (!mk && !ad) return;
+        const mk = e.target.closest('[data-picmk]'), ad = e.target.closest('[data-picadd]'), sz = e.target.closest('[data-picsz]'); if (!mk && !ad && !sz) return;
         e.preventDefault(); e.stopPropagation();
         const key = (e.target.closest('[data-pics]') || {}).dataset; if (!key) return;
-        if (mk) repPicMark(name, key.pics, mk.dataset.picmk); else repPicAdd(name, key.pics);
+        if (sz) repPicResize(name, sz.dataset.picsz, Number(sz.dataset.f));
+        else if (mk) repPicMark(name, key.pics, mk.dataset.picmk); else repPicSource(name, key.pics, ad);
       }, true);
       let lastTa = null;
       box.addEventListener('focusin', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) { lastTa = ta; repFollow(page, ta); } });
@@ -5121,7 +5181,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           { label: '⚫ החזרה לשחור', fn: fmt(blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור') },
           { label: '𝐁 הדגשה (Bold) של הטקסט המסומן', fn: fmt(boldToggle, 'סמנו קודם בשורה את הטקסט להדגשה, ואז בחרו "הדגשה"') },
         ];
-        const picItem = GOOGLE && window.photoMarkup ? { label: '🖼 הוספת תמונה' + (scope.matches('tr') ? ' (בתא שבו עורכים, או בתא האחרון)' : ''), fn: () => { const k = picKey(scope); if (k) repPicAdd(name, k); } } : null;
+        const picItem = GOOGLE && window.photoMarkup ? { label: '🖼 הוספת תמונה' + (scope.matches('tr') ? ' (בתא שבו עורכים, או בתא האחרון)' : ''), fn: () => { const k = picKey(scope); if (k) repPicSource(name, k, ob); } } : null;
         if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : []), { align: 'end' }); return; }
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
