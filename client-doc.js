@@ -72,7 +72,11 @@
     });
     const named = (par.paragraphStyle && par.paragraphStyle.namedStyleType) || '';
     const m = named.match(/^HEADING_(\d)$/);
-    return { ro, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold) };
+    // Pictures: the paragraph's inline images (their object ids), and where new content goes at its end.
+    const imgs = els.filter((e) => e.inlineObjectElement).map((e) => e.inlineObjectElement.inlineObjectId);
+    const last = els[els.length - 1];
+    return { ro, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
+      imgs, end: last ? last.endIndex - 1 : 0, filled: !!text || imgs.length > 0 };
   }
   const rgb = (c) => {
     const v = c && c.color && c.color.rgbColor; if (!v) return '';
@@ -91,7 +95,9 @@
         const ro = content.some((x) => !x.paragraph) || pars.some((p) => p.ro);
         // A cell's lines: its paragraphs, each split at its soft line breaks.
         const lines = [].concat(...pars.map((p) => p.lines));
-        return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold) };
+        const lp = pars[pars.length - 1];
+        return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold),
+          imgs: [].concat(...pars.map((p) => p.imgs)), end: lp ? lp.end : 0, filled: !!(lp && lp.filled) };
       }),
     }));
     return { t: 'tbl', start: el.startIndex, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
@@ -104,11 +110,37 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, imgs: p.imgs, end: p.end, filled: p.filled });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
-    return { rev: doc.revisionId || '', title: doc.title || '', blocks };
+    // The document's inline images: object id -> { uri (a short-lived link to the picture), w (its width, pt) }.
+    const pics = {};
+    Object.keys(doc.inlineObjects || {}).forEach((k) => {
+      const e = doc.inlineObjects[k].inlineObjectProperties && doc.inlineObjects[k].inlineObjectProperties.embeddedObject;
+      if (!e || !e.imageProperties) return;
+      const w = e.size && e.size.width && e.size.width.magnitude;
+      pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0 };
+    });
+    return { rev: doc.revisionId || '', title: doc.title || '', blocks, pics };
+  }
+  // A unit of the document by its key: 'i' (a paragraph) or 'i.row.col' (a table cell) -> the live paragraph / cell.
+  function unitAt(live, key) {
+    const [i, ri, ci] = String(key).split('.').map(Number);
+    const b = live && live.blocks[i]; if (!b) return null;
+    if (ri == null || isNaN(ri)) return b.t === 'p' ? b : null;
+    return (b.t === 'tbl' && b.rows[ri] && b.rows[ri].cells[ci]) || null;
+  }
+  // Requests that put pictures (public links, in order) at the end of a unit, on a line of their own.
+  // width: in pt (the height follows the picture's proportions).
+  function imageInsertRequests(live, key, uris, width) {
+    const u = unitAt(live, key); if (!u || u.hid) return null;
+    const cell = String(key).indexOf('.') > 0;
+    const out = []; let at = u.end;
+    // A new line first (a paragraph in a cell, a soft break in a paragraph of the body, so the layout stays the same).
+    if (u.filled) { out.push({ insertText: { location: { index: at }, text: cell ? '\n' : '\u000b' } }); at += 1; }
+    uris.slice().reverse().forEach((uri) => out.push({ insertInlineImage: { location: { index: at }, uri, objectSize: { width: { magnitude: width, unit: 'PT' } } } }));
+    return out;
   }
 
   // ---------- The site's model ----------
@@ -340,7 +372,7 @@
   // A new row for a table: as many empty cells as the row it is added after.
   const newRow = (like) => ({ id: rid(), c: (like ? like.c : [{}]).map(() => ({ x: '', b: '' })) });
 
-  const api = { fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
+  const api = { unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

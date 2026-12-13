@@ -875,6 +875,20 @@
     files.sort((a, b) => (b.day + b.createdTime).localeCompare(a.day + a.createdTime));
     return { root, files };
   }
+  // A picture for Google Docs: Docs takes pictures only from a public link, so the picture is uploaded to Drive,
+  // opened to anyone with the link, and removed (with remove) once Docs has copied it into the document.
+  // -> { id, uris: [links to try, the best first] }
+  async function publicImage(blob, name) {
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name: name || 'femy-picture.jpg' })], { type: 'application/json' }));
+    form.append('file', blob);
+    const f = await json(`${UP}?uploadType=multipart&fields=id&supportsAllDrives=true`, { method: 'POST', body: form });
+    try {
+      await json(`${DAPI}/${encodeURIComponent(f.id)}/permissions?supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+    } catch (e) { await remove(f.id).catch(() => {}); throw e; }
+    const q = encodeURIComponent(f.id);
+    return { id: f.id, uris: [`https://lh3.googleusercontent.com/d/${q}`, `https://drive.google.com/uc?export=download&id=${q}`, `https://drive.google.com/uc?export=view&id=${q}`] };
+  }
   // The file itself, as a Blob (to put a photo from Drive into a report).
   async function readBlob(id) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).blob(); }
 
@@ -983,7 +997,7 @@
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
     docs: { get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
-    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
+    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
       shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME } },
   };
 })();

@@ -380,6 +380,10 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
 .crep-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 40%); gap: 16px; align-items: start; }
 .crep-split > .crep { min-width: 0; }
+.crep-pics { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.crep-pic { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+.crep-pic img { max-width: 120px; max-height: 90px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff; }
+.crep-pics .btn.sm { padding: 2px 8px; font-size: 12px; }
 .crep-pv { position: sticky; top: 12px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .crep-pv iframe { width: 100%; height: calc(100vh - 140px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
@@ -4415,7 +4419,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     try {
       if (o.interactive) await G.token();
       let live = CDoc.fromDoc(await G.docs.get(id));
-      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.err = ''; st.conflict = false; save(); };
+      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; save(); };
       if (!rep.blocks || o.reload) {
         loadAnew();
         const r0 = cur(); if (r0 && applyNewDates(r0)) { save(); st.again = true; }
@@ -4459,7 +4463,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const creq = CDoc.colorRequests(work, live);
       if (creq.length) await G.docs.update(id, creq, live.rev);
       const r = cur(); if (!r) return;
-      r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now();
+      r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now(); st.live = live;
       if (t.requests.length || sreq.length || creq.length || merged) r.editedAt = Date.now();
       st.err = ''; st.conflict = false; st.tries = 0;
       save();
@@ -4471,6 +4475,172 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       st.busy = false; updateRepView(name);
       if (st.again) { st.again = false; scheduleRepSync(name, 2500); }
     }
+  }
+  // ---------- Previews that follow the editing: the preview moves to the text being edited, and marks it ----------
+  // The same in every editor of a report or a summary (the site's reports and summaries, and the client's files).
+  const pvNorm = (s) => String(s == null ? '' : s).replace(/\{\{|\}\}|\*\*/g, '').replace(/[\s ‎‏‪-‮]+/g, ' ').trim();
+  // The line the cursor is on (else the field's longest line).
+  function pvCaretLine(f) {
+    const v = String(f.value || ''); const lines = v.split('\n');
+    const pos = typeof f.selectionStart === 'number' ? f.selectionStart : 0;
+    let k = 0, acc = 0; while (k < lines.length - 1 && pos > acc + lines[k].length) { acc += lines[k].length + 1; k++; }
+    const line = lines[k] || '';
+    return pvNorm(line).length >= 3 ? line : lines.reduce((a, b) => (pvNorm(b).length > pvNorm(a).length ? b : a), '');
+  }
+  // Scrolls the preview (a page of the site in an iframe) to the nth place that shows the text. -> found
+  function pvFollow(fr, text, nth) {
+    let d, w; try { d = fr.contentDocument; w = fr.contentWindow; } catch (e) { return false; }
+    if (!d || !d.body || !w) return false;
+    const full = pvNorm(text); if (full.length < 2) return false;
+    for (const len of [40, 20, 10]) {
+      const needle = full.slice(0, len); if (needle.length < Math.min(len, full.length)) continue;
+      // The innermost elements that hold the text, in the order of the page.
+      const hits = Array.from(d.body.querySelectorAll('*')).filter((el) => !/^(SCRIPT|STYLE|HEAD)$/.test(el.tagName) && pvNorm(el.textContent).includes(needle)
+        && !Array.from(el.children).some((c) => pvNorm(c.textContent).includes(needle)));
+      if (!hits.length) continue;
+      const el = hits[Math.min(nth || 0, hits.length - 1)];
+      const top = el.getBoundingClientRect().top + w.scrollY - w.innerHeight / 3;
+      try { w.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
+      if (!d.getElementById('pv-follow-css')) { const st = d.createElement('style'); st.id = 'pv-follow-css'; st.textContent = '.pv-follow{outline:3px solid #f59e0b!important;outline-offset:2px;background-color:#fff3c4!important;transition:background-color .4s}'; (d.head || d.body).appendChild(st); }
+      d.querySelectorAll('.pv-follow').forEach((x) => x.classList.remove('pv-follow'));
+      el.classList.add('pv-follow'); clearTimeout(fr.__hl); fr.__hl = setTimeout(() => { try { el.classList.remove('pv-follow'); } catch (e) {} }, 1800);
+      return true;
+    }
+    return false;
+  }
+  // Follows a field of the form (fields: all the form's fields, in order, to tell apart texts that repeat).
+  function pvFollowField(fr, f, fields) {
+    if (!fr || !f) return;
+    clearTimeout(fr.__ft);
+    fr.__ft = setTimeout(() => {
+      const line = pvCaretLine(f); const n = pvNorm(line).slice(0, 40); if (n.length < 2) return;
+      const nth = fields.slice(0, fields.indexOf(f)).filter((x) => pvNorm(x.value).includes(n)).length;
+      pvFollow(fr, line, nth);
+    }, 120);
+  }
+  const repFollow = (page, ta) => pvFollowField($('[data-repframe]', page), ta, $$('textarea[data-u]', page));
+  // The client's file in the preview: the file itself as a page (exported from Google Docs), so it can follow the
+  // editing. Without a silent sign-in to Google: Google's own preview of the file (which can't follow).
+  async function loadRepPreview(fr, docId, page) {
+    const gen = (fr.__gen = (fr.__gen || 0) + 1);
+    const google = () => { fr.removeAttribute('srcdoc'); fr.src = 'https://docs.google.com/document/d/' + encodeURIComponent(docId) + '/preview'; };
+    if (!(GOOGLE && G.silent() && G.drive && G.drive.exportFile)) { if (!fr.getAttribute('src')) google(); return; }
+    try {
+      const html = new TextDecoder().decode(await G.drive.exportFile(docId, 'text/html'));
+      if (fr.__gen !== gen) return;
+      let keep = 0; try { keep = fr.contentWindow.scrollY || 0; } catch (e) {}
+      fr.onload = () => {
+        const a = document.activeElement;
+        if (a && a.matches && a.matches('textarea[data-u]') && page.contains(a)) repFollow(page, a);
+        else { try { fr.contentWindow.scrollTo(0, keep); } catch (e) {} }
+      };
+      fr.removeAttribute('src');
+      fr.srcdoc = html.replace(/<\/head>/i, '<base target="_blank"><style>html{background:#fff}body{margin:0 auto!important;padding:24px!important}img{max-width:100%}</style></head>');
+    } catch (e) { if (fr.__gen === gen) google(); }
+  }
+  // ---------- Pictures in the client's report / summary (Google Docs) ----------
+  // A picture that is already in the file: marked in the site's photo editor (pen, circle, arrow...) and put back in
+  // its place, at its size. A new picture: added at the end of a row's cell (or of a paragraph), on a line of its own.
+  // Google Docs takes pictures only from a public link: each one goes through a file in Drive that is open to anyone
+  // with the link for a moment, and is deleted once the picture is in the document.
+  const waitRepIdle = async (name) => { for (let k = 0; k < 100 && repSt(name).busy; k++) await new Promise((res) => setTimeout(res, 300)); };
+  async function repPicBlob(uri) {
+    try { const x = await fetch(uri); if (x.ok) return await x.blob(); } catch (e) { /* with the sign-in below */ }
+    const tok = await G.token().catch(() => '');
+    if (tok) { try { const x = await fetch(uri, { headers: { Authorization: 'Bearer ' + (tok.token || tok) } }); if (x.ok) return await x.blob(); } catch (e) {} }
+    return null;
+  }
+  // Writes the site's pending text first, then runs fn(live, doc id) on the document as it is now, then loads the result.
+  async function repPicOp(name, fn) {
+    const rep = clientRep(name); const st = repSt(name);
+    if (!rep || !rep.docId || !CDoc || !GOOGLE) return false;
+    try {
+      await G.token();
+      await waitRepIdle(name);
+      if (rep.blocks && !CDoc.isClean(rep.blocks)) { await syncClientRep(name, { interactive: true }); await waitRepIdle(name); }
+      const cur = clientRep(name);
+      if (!cur || cur.docId !== rep.docId || (cur.blocks && !CDoc.isClean(cur.blocks))) { toast(st.err || 'השינויים בטקסט עוד לא נכתבו לקובץ. נסו שוב בעוד רגע'); return false; }
+      st.busy = true; updateRepView(name);
+      const live = CDoc.fromDoc(await G.docs.get(rep.docId));
+      if (cur.blocks && !CDoc.sameStruct(cur.blocks, live)) throw new Error('המבנה של הקובץ שונה ב-Google Docs. טענו את הקובץ מחדש ונסו שוב');
+      await fn(live, rep.docId);
+      cur.editedAt = Date.now(); save();
+      return true;
+    } catch (e) {
+      toast(docsErr(e));
+      return false;
+    } finally {
+      st.busy = false;
+      await syncClientRep(name, { interactive: true });
+    }
+  }
+  // Sends requests that need a picture's link (reqs(uri) -> requests): tries each kind of public link in turn.
+  async function repPicWrite(docId, rev, blobs, reqsFor) {
+    const ups = [];
+    try {
+      for (const b of blobs) ups.push(await G.drive.publicImage(b, 'femy-temp-picture-' + Date.now() + '.jpg'));
+      let err = null;
+      for (let k = 0; k < ups[0].uris.length; k++) {
+        try { await G.docs.update(docId, reqsFor(ups.map((u) => u.uris[k])), rev); return; }
+        catch (e) { err = e; if (e && e.status !== 400) throw e; if (/revision/i.test(String(e.message || ''))) throw e; }
+      }
+      throw Object.assign(new Error('Google Docs לא הצליח לקרוא את התמונה מ-Drive. נסו שוב, או הוסיפו אותה ישירות ב-Google Docs'), { cause: err });
+    } finally {
+      ups.forEach((u) => G.drive.remove(u.id).catch(() => {}));
+    }
+  }
+  async function repPicMark(name, key, objId) {
+    const rep = clientRep(name); if (!rep || !rep.docId || !window.photoMarkup) return;
+    toast('טוען את התמונה...');
+    let blob = null, live;
+    try { live = CDoc.fromDoc(await G.docs.get(rep.docId)); const pic = live.pics[objId]; if (pic && pic.uri) blob = await repPicBlob(pic.uri); }
+    catch (e) { toast(docsErr(e)); return; }
+    if (!blob) { toast('לא ניתן לטעון את התמונה לסימון'); return; }
+    const file = new File([blob], 'picture.jpg', { type: blob.type || 'image/jpeg' });
+    const r = await window.photoMarkup.edit(file, { saveLabel: '✓ שמירה בקובץ', noSkip: true, needMark: true });
+    if (!r || r.cancel || !r.file) return;
+    toast('שומר את התמונה המסומנת בקובץ...');
+    const ok = await repPicOp(name, async (lv, docId) => {
+      const u = CDoc.unitAt(lv, key);
+      if (!u || !(u.imgs || []).includes(objId)) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
+      await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]);
+    });
+    if (ok) toast('התמונה המסומנת נשמרה בקובץ');
+  }
+  // The width for a new picture: as the pictures already in the same place, else as the others in the file.
+  function repPicWidth(live, u, cell) {
+    const ws = (ids) => ids.map((id) => (live.pics[id] || {}).w).filter((w) => w > 0);
+    const own = ws(u.imgs || []); if (own.length) return Math.round(own[own.length - 1]);
+    const all = ws(Object.keys(live.pics)).sort((a, b) => a - b);
+    if (all.length) return Math.round(all[Math.floor(all.length / 2)]);
+    return cell ? 170 : 300;
+  }
+  function repPicAdd(name, key) {
+    pickPhotos(async (files) => {
+      toast(files.length > 1 ? 'מוסיף ' + files.length + ' תמונות לקובץ...' : 'מוסיף את התמונה לקובץ...');
+      const ok = await repPicOp(name, async (lv, docId) => {
+        const u = CDoc.unitAt(lv, key); if (!u) throw new Error('המקום של התמונה לא נמצא בקובץ. טענו מחדש ונסו שוב');
+        const w = repPicWidth(lv, u, key.indexOf('.') > 0);
+        await repPicWrite(docId, lv.rev, files, (uris) => CDoc.imageInsertRequests(lv, key, uris, w));
+      });
+      if (ok) toast(files.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
+    });
+  }
+  // The pictures of the units that hold them: small, each with "✏️ סימון", and "➕" to add one more there.
+  function fillRepPics(page, name) {
+    const st = repSt(name); const r = clientRep(name);
+    const live = st.live && r && r.blocks && CDoc.sameStruct(r.blocks, st.live) ? st.live : null;
+    $$('[data-pics]', page).forEach((box) => {
+      const u = live && CDoc.unitAt(live, box.dataset.pics);
+      const ids = (u && u.imgs) || [];
+      const sig = ids.map((id) => id + '@' + ((live.pics[id] || {}).uri || '')).join(',') || (live ? '-' : '');
+      if (box.dataset.sig === sig) return;
+      box.dataset.sig = sig;
+      if (!live) return;
+      box.innerHTML = ids.map((id) => { const p = live.pics[id] || {};
+        return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). התמונה המסומנת מחליפה אותה בקובץ, באותו מקום ובאותו גודל">✏️ סימון</button></span>`; }).join('')
+        + `<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>`;
+    });
   }
   const repRouteKey = () => (ui.clientSec === 'meet' ? SLOT_MEET + ui.clientName : ui.clientSec === 'report' ? ui.clientName : null);
   function updateRepView(name) { if (currentView() === 'client' && repRouteKey() === name) renderClientRep(content(), name); }
@@ -4694,7 +4864,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (b.t === 'p') {
       if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
-      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: נערכת רק ב-Google Docs">${b.x ? esc(b.x) + ' ' : ''}🖼️</div>`;
+      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${b.x ? esc(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
       const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>${REP_COLORS}<button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט והדגשה">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
@@ -4707,7 +4877,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const rows = b.rows.map((r, ri) => `<tr${rowCls(r) ? ` class="${rowCls(r)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
-      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: נערך רק ב-Google Docs">${esc(c.x) || '🖼️'}</div>`
+      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${esc(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
     }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
@@ -4780,7 +4950,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $$('[data-repsync]', ed).forEach((b) => { b.disabled = !!st.busy; });
       // The preview shows the file itself: loaded again after each sync that wrote to it.
       const fr = $('[data-repframe]', ed);
-      if (fr && r && !st.busy && String(r.syncedAt || '') !== fr.dataset.at) { fr.dataset.at = String(r.syncedAt || ''); fr.src = 'https://docs.google.com/document/d/' + encodeURIComponent(r.docId) + '/preview'; }
+      if (fr && r && !st.busy && String(r.syncedAt || '') !== fr.dataset.at) { fr.dataset.at = String(r.syncedAt || ''); loadRepPreview(fr, r.docId, ed); }
+      fillRepPics(ed, name);
       return;
     }
     const lg = clientLogo(cname);
@@ -4813,8 +4984,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
           <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
-            <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">הקובץ עצמו, בעיצוב שלו. מתעדכן אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
-              <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}" src="https://docs.google.com/document/d/${encodeURIComponent(id)}/preview"></iframe></div></div>`}
+            <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">הקובץ עצמו, בעיצוב שלו. מתעדכן אחרי כל שמירה, ועובר לבד למקום שעורכים.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
+              <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}"></iframe></div></div>`}
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>📂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)} (${hist.length})</h2></div>
         ${hist.map((it) => { const g = gdocOf(it); const curDoc = g && id && g.id === id;
@@ -4822,6 +4993,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </div>` : ''}
     </div>`;
     const page = $('.crep-page', el);
+    fillRepPics(page, name);
+    const rfr = $('[data-repframe]', page); if (rfr && id) loadRepPreview(rfr, id, page);
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
     const rnb = $('[data-repnew]', page); if (rnb) rnb.addEventListener('click', () => newSlotDoc(name));
@@ -4879,6 +5052,27 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const red = cb.matches('[data-fmtred]');
         if (!f || !(red ? redToggle(f) : blackSet(f))) toast(red ? 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז לחצו על A האדום' : 'סמנו בשורה טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       }, true);
+      // Pictures: marking one that is in the file, or adding one.
+      box.addEventListener('click', (e) => {
+        const mk = e.target.closest('[data-picmk]'), ad = e.target.closest('[data-picadd]'); if (!mk && !ad) return;
+        e.preventDefault(); e.stopPropagation();
+        const key = (e.target.closest('[data-pics]') || {}).dataset; if (!key) return;
+        if (mk) repPicMark(name, key.pics, mk.dataset.picmk); else repPicAdd(name, key.pics);
+      }, true);
+      let lastTa = null;
+      box.addEventListener('focusin', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) { lastTa = ta; repFollow(page, ta); } });
+      box.addEventListener('click', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) repFollow(page, ta); });
+      box.addEventListener('keyup', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta && /^(Arrow(Up|Down)|PageUp|PageDown|Enter)$/.test(e.key)) repFollow(page, ta); });
+      // Where a picture added from the row's menu goes: the cell last edited in the row, else a cell that already
+      // has pictures, else the row's last cell.
+      const picKey = (scope) => {
+        const f = rowField(scope) || (lastTa && scope.contains(lastTa) ? lastTa : null);
+        if (f) return f.dataset.u;
+        const withPics = $$('[data-pics]', scope).find((x) => $('.crep-pic', x));
+        if (withPics) return withPics.dataset.pics;
+        const all = $$('textarea[data-u], [data-pics]', scope); const last = all[all.length - 1];
+        return last ? last.dataset.u || last.dataset.pics : '';
+      };
       box.addEventListener('click', (e) => {
         const ob = e.target.closest('[data-rowopt]'); if (!ob) return;
         e.preventDefault(); e.stopPropagation();
@@ -4892,10 +5086,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           { label: '⚫ החזרה לשחור', fn: fmt(blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור') },
           { label: '𝐁 הדגשה (Bold) של הטקסט המסומן', fn: fmt(boldToggle, 'סמנו קודם בשורה את הטקסט להדגשה, ואז בחרו "הדגשה"') },
         ];
-        if (!hid) { mbMenu(ob, fmtItems, { align: 'end' }); return; }
+        const picItem = GOOGLE && window.photoMarkup ? { label: '🖼 הוספת תמונה' + (scope.matches('tr') ? ' (בתא שבו עורכים, או בתא האחרון)' : ''), fn: () => { const k = picKey(scope); if (k) repPicAdd(name, k); } } : null;
+        if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : []), { align: 'end' }); return; }
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
-          { sep: true }, ...fmtItems, { sep: true },
+          { sep: true }, ...fmtItems, { sep: true }, picItem,
           { label: '➕ הוספת שורה מתחת', fn: go('[data-addrow]') },
           { label: '▲ הזזה למעלה', fn: go('[data-mvrow$=".-1"]') },
           { label: '▼ הזזה למטה', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') },
@@ -9774,10 +9969,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const sj = $('[data-subject]', body); if (sj) sj.placeholder = protoAutoSubject(Object.assign({}, p, data));
       const keep = pvFrame.contentWindow ? pvFrame.contentWindow.scrollY : 0;
-      pvFrame.onload = () => { try { pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {} };
+      // Back where it was, and on to the text being edited (as it is now).
+      pvFrame.onload = () => { try { pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {} const a = document.activeElement; if (pvField(a)) pvFollowField(pvFrame, a, pvFields()); };
       pvFrame.srcdoc = protoPrintHtml(protoFormFinish(Object.assign({}, p, data)), true);
     };
     const schedulePreview = () => { clearTimeout(pvTimer); pvTimer = setTimeout(drawPreview, 350); };
+    // The preview follows the editing: it moves to the text of the field being edited, and marks it for a moment.
+    const pvFields = () => $$('textarea, input[type="text"], input:not([type])', body).filter((x) => x.offsetParent !== null);
+    const pvField = (a) => !!(a && a.matches && a.matches('textarea, input[type="text"], input:not([type])') && body.contains(a));
+    const follow = (e) => { if (pvField(e.target) && pvFrame.style.display !== 'none') pvFollowField(pvFrame, e.target, pvFields()); };
+    body.addEventListener('focusin', follow);
+    body.addEventListener('click', follow);
+    body.addEventListener('keyup', (e) => { if (/^(Arrow(Up|Down)|PageUp|PageDown|Enter)$/.test(e.key)) follow(e); });
     pvBtn.addEventListener('click', () => {
       const show = pvFrame.style.display === 'none';
       pvFrame.style.display = show ? '' : 'none';
