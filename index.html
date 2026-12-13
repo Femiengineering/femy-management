@@ -380,6 +380,11 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
 .crep-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 40%); gap: 16px; align-items: start; }
 .crep-split > .crep { min-width: 0; }
+.crep-pics-lb { flex-direction: column; justify-content: flex-start; padding-top: 64px; overflow: auto; }
+.crep-pics-grid { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding: 10px 16px 24px; }
+.crep-pg { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.crep-pg img { max-width: 240px; max-height: 180px; border-radius: 4px; background: #fff; cursor: pointer; }
+.crep-pg-empty { color: #fff; font-size: 15px; max-width: 520px; text-align: center; line-height: 1.6; }
 .crep-pics { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 4px; }
 .crep-pic { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
 .crep-pic img { max-width: 120px; max-height: 90px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff; }
@@ -4601,8 +4606,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (!r || r.cancel || !r.file) return;
     toast('שומר את התמונה המסומנת בקובץ...');
     const ok = await repPicOp(name, async (lv, docId) => {
-      const u = CDoc.unitAt(lv, key);
-      if (!u || !(u.imgs || []).includes(objId)) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
+      const u = key ? CDoc.unitAt(lv, key) : null;
+      if (key ? !u || !(u.imgs || []).includes(objId) : !lv.pics[objId]) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
       await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]);
     });
     if (ok) toast('התמונה המסומנת נשמרה בקובץ');
@@ -4626,10 +4631,37 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (ok) toast(files.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
     });
   }
+  // All the pictures of the file in one window, wherever they are in it (also in a table inside a table): marking one
+  // puts the marked picture in its place.
+  async function openRepPics(name) {
+    const rep = clientRep(name); if (!rep || !rep.docId) return;
+    toast('טוען את התמונות מהקובץ...');
+    let doc;
+    try { await G.token(); doc = await G.docs.get(rep.docId); } catch (e) { toast(docsErr(e)); return; }
+    const live = CDoc.fromDoc(doc); repSt(name).live = live;
+    const ids = Object.keys(live.pics).filter((id) => live.pics[id].uri);
+    const floating = Object.keys(doc.positionedObjects || {}).length;
+    const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb';
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})${floating ? ` · ${floating} תמונות "צפות" (מיקום חופשי בעמוד) נערכות רק ב-Google Docs` : ''}</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
+      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img src="${esc(live.pics[id].uri)}" alt="" loading="lazy" data-picmk="${esc(id)}"><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button></div>`).join('')
+        : '<div class="crep-pg-empty">אין בקובץ תמונות שאפשר לסמן. מוסיפים תמונה ב-➕ תמונה ליד תא, או ב-⋯ של שורה ← "🖼 הוספת תמונה".</div>'}</div>`;
+    document.body.appendChild(bg);
+    const close = () => { document.removeEventListener('keydown', key, true); bg.parentNode && bg.parentNode.removeChild(bg); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', key, true);
+    $('.lb-x', bg).addEventListener('click', close);
+    bg.addEventListener('click', (e) => { if (e.target === bg) { close(); return; } const b = e.target.closest('[data-picmk]'); if (!b) return; close(); repPicMark(name, null, b.dataset.picmk); });
+  }
   // The pictures of the units that hold them: small, each with "✏️ סימון", and "➕" to add one more there.
   function fillRepPics(page, name) {
     const st = repSt(name); const r = clientRep(name);
     const live = st.live && r && r.blocks && CDoc.sameStruct(r.blocks, st.live) ? st.live : null;
+    // Not read yet in this visit (no sync ran): the file is read now, only to show its pictures.
+    if (!live && r && r.docId && r.blocks && GOOGLE && G.silent() && !st.busy && !st.picLoad) {
+      st.picLoad = true;
+      G.docs.get(r.docId).then((doc) => { const c = clientRep(name); if (c && c.docId === r.docId) { st.live = CDoc.fromDoc(doc); if (document.body.contains(page)) fillRepPics(page, name); } })
+        .catch(() => {}).finally(() => { setTimeout(() => { st.picLoad = false; }, 30000); });
+    }
     $$('[data-pics]', page).forEach((box) => {
       const u = live && CDoc.unitAt(live, box.dataset.pics);
       const ids = (u && u.imgs) || [];
@@ -4967,6 +4999,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repmail title="שליחה במייל מחלון המייל של האתר, עם ה-PDF מצורף">✉️ שליחה</button>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
+          ${id && GOOGLE && r.blocks ? '<button type="button" class="btn sm" data-reppics title="כל התמונות שבקובץ: סימון על תמונה (עט, עיגול, ריבוע, חץ), שנשמר בקובץ במקומה">🖼 עריכת תמונות</button>' : ''}
           <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
           ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
         </div>
@@ -4997,6 +5030,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const rfr = $('[data-repframe]', page); if (rfr && id) loadRepPreview(rfr, id, page);
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
+    const rpb = $('[data-reppics]', page); if (rpb) rpb.addEventListener('click', () => openRepPics(name));
     const rnb = $('[data-repnew]', page); if (rnb) rnb.addEventListener('click', () => newSlotDoc(name));
     const pvb = $('[data-reppv]', page);
     if (pvb) pvb.addEventListener('click', () => { const sp = pvb.closest('.crep-split'); const off = sp.classList.toggle('pv-off'); pvb.textContent = off ? 'הצגה' : 'הסתרה'; });
