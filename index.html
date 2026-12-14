@@ -6721,9 +6721,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // The installed helper's version: 1 opens files, 2 also hands a file to WhatsApp, 3 opens WhatsApp's contact list,
   // 4 finds files whose names Google Drive for desktop changed on disk (" : * ? at the end of a name...),
   // 5 hands WhatsApp a file the site has just downloaded (a mail attachment, a Google Doc), 6 opens WhatsApp with
-  // no text in the message box (the file's name there was sent instead of the file) and shows a Windows notice. 0: not installed.
-  const OPEN_HELPER_VER = 6;
-  const WA_HELPER = 6; // the helper version WhatsApp sending needs
+  // no text in the message box (the file's name there was sent instead of the file) and shows a Windows notice,
+  // 7 opens Windows' share window with the file itself (pick WhatsApp and the chat: no pasting). 0: not installed.
+  const OPEN_HELPER_VER = 7;
+  const WA_HELPER = 7; // the helper version WhatsApp sending needs
   const helperVer = () => { try { return Number(localStorage.getItem(OPEN_HELPER_KEY)) || 0; } catch (e) { return 0; } };
   const openHelper = () => helperVer() > 0;
   const setOpenHelper = (on) => { try { if (on) localStorage.setItem(OPEN_HELPER_KEY, String(on === true ? OPEN_HELPER_VER : on)); else localStorage.removeItem(OPEN_HELPER_KEY); } catch (e) {} };
@@ -7153,7 +7154,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // downloaded under its own name, and the helper (version 5) takes it from the Downloads folder, copies it and
   // opens WhatsApp's contact list, the same as a file from the projects folder. (Windows' share window is not
   // used: WhatsApp got the file there under a broken name.) A second tap on the same file does not download it again.
-  const WA_STEPS = 'הקובץ הועתק ווואטסאפ נפתח: פתחו את הצ\'אט, לחצו Ctrl+V כדי להדביק את הקובץ, ואז Enter';
+  const WA_STEPS = 'נפתח חלון השיתוף של Windows עם הקובץ: בחרו WhatsApp ואת הצ\'אט, והקובץ מצורף. (אם נפתח ישר וואטסאפ: Ctrl+V בצ\'אט מצרף את הקובץ)';
   const waDl = { key: '', name: '' };
   async function waViaDownload(key, getFile, w) {
     w = w || window;
@@ -7257,6 +7258,78 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // The one-time Windows setup: writes a small script to %LOCALAPPDATA%\FemyOpen and registers femy-open: for this
   // user only (HKCU, no admin rights). The script opens only an existing file or folder on a local drive, and never
   // a program or script, so a link from another site cannot run anything with it.
+  // Windows' share window for a file on this computer, written next to the helper (see share.ps1 in the helper).
+  const SHARE_PS1 = String.raw`# Femy: opens the Windows share window with a file from this computer (WhatsApp is in it when installed), so that
+# the file itself, under its own name, goes to the chat chosen there. Exit code 0: the share window opened.
+param([string]$Path)
+$ErrorActionPreference = 'Stop'
+try {
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { exit 2 }
+  Add-Type -AssemblyName System.Windows.Forms
+  $wm = Join-Path $env:windir 'System32\WinMetadata'
+  $fw = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+  $refs = @('System.Windows.Forms', 'System.Drawing') + (@(
+    (Join-Path $wm 'Windows.ApplicationModel.winmd'), (Join-Path $wm 'Windows.Storage.winmd'), (Join-Path $wm 'Windows.Foundation.winmd'),
+    (Join-Path $fw 'System.Runtime.dll'), (Join-Path $fw 'System.Runtime.WindowsRuntime.dll'), (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll')
+  ) | Where-Object { Test-Path -LiteralPath $_ })
+  Add-Type -ReferencedAssemblies $refs -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading;
+using System.Windows.Forms;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
+using Windows.Storage;
+namespace FemyShare {
+  [ComImport, Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IDataTransferManagerInterop {
+    DataTransferManager GetForWindow([In] IntPtr appWindow, [In] ref Guid riid);
+    void ShowShareUIForWindow(IntPtr appWindow);
+  }
+  public static class Share {
+    public static int Run(string path) {
+      IAsyncOperation<StorageFile> op = StorageFile.GetFileFromPathAsync(path);
+      for (int i = 0; op.Status == AsyncStatus.Started && i < 1500; i++) Thread.Sleep(20);
+      if (op.Status != AsyncStatus.Completed) return 3;
+      StorageFile file = op.GetResults();
+      Form form = new Form();
+      form.Text = "Femy"; form.ShowInTaskbar = false; form.FormBorderStyle = FormBorderStyle.None;
+      form.StartPosition = FormStartPosition.CenterScreen; form.Size = new System.Drawing.Size(2, 2); form.Opacity = 0.01; form.TopMost = true;
+      int result = 4; bool requested = false;
+      form.Shown += delegate {
+        try {
+          form.Activate();
+          IDataTransferManagerInterop interop = (IDataTransferManagerInterop)WindowsRuntimeMarshal.GetActivationFactory(typeof(DataTransferManager));
+          Guid iid = new Guid(0xa5caee9b, 0x8708, 0x49d1, 0x8d, 0x36, 0x67, 0xd2, 0x5a, 0x8d, 0xa0, 0x0c);
+          DataTransferManager dtm = interop.GetForWindow(form.Handle, ref iid);
+          dtm.DataRequested += delegate (DataTransferManager s, DataRequestedEventArgs e) {
+            requested = true;
+            DataPackage dp = e.Request.Data;
+            dp.Properties.Title = file.Name;
+            dp.SetStorageItems(new IStorageItem[] { file });
+            dp.ShareCompleted += delegate { form.BeginInvoke((MethodInvoker)delegate { form.Close(); }); };
+          };
+          interop.ShowShareUIForWindow(form.Handle);
+          result = 0;
+        } catch (Exception) { result = 5; form.Close(); }
+      };
+      // The share window did not ask for the file: it did not open (the caller falls back to copy and paste).
+      System.Windows.Forms.Timer check = new System.Windows.Forms.Timer(); check.Interval = 6000;
+      check.Tick += delegate { check.Stop(); if (!requested) { result = 6; form.Close(); } };
+      // The share window stays open while the person picks a chat; the helper ends after 5 minutes at most.
+      System.Windows.Forms.Timer end = new System.Windows.Forms.Timer(); end.Interval = 300000;
+      end.Tick += delegate { form.Close(); };
+      check.Start(); end.Start();
+      Application.Run(form);
+      return result;
+    }
+  }
+}
+'@
+  exit ([FemyShare.Share]::Run($Path))
+} catch { exit 1 }
+`;
   function openHelperSetup() {
     const js = String.raw`var sh = new ActiveXObject('WScript.Shell');
 function say(t) { sh.Popup(t, 0, 'Femy', 48); }
@@ -7323,6 +7396,11 @@ if (!has(p)) {
 }
 if (has(p) && act === 'wa' && fso.FileExists(p)) {
   var q = String.fromCharCode(39), dq = String.fromCharCode(34);
+  // First Windows' share window with the file itself (share.ps1): WhatsApp is in it, and the file goes to the chat
+  // picked there under its own name. Where it does not open, the file is copied and WhatsApp opens (Ctrl+V pastes it).
+  var ps1 = sh.ExpandEnvironmentStrings('%LOCALAPPDATA%') + '\FemyOpen\share.ps1', rc = 1;
+  if (fso.FileExists(ps1)) { try { rc = sh.Run('powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ' + dq + ps1 + dq + ' ' + dq + p + dq, 0, true); } catch (e) { rc = 1; } }
+  if (rc === 0) WScript.Quit(0);
   sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Set-Clipboard -LiteralPath ' + q + p.split(q).join(q + q) + q + dq, 0, true);
   // WhatsApp opens with nothing typed: a text there (the file's name) was sent instead of the file. The file is in
   // the clipboard: Ctrl+V in the chat attaches it. A Windows notice says so, without taking the focus from WhatsApp.
@@ -7334,12 +7412,20 @@ if (has(p) && act === 'wa' && fso.FileExists(p)) {
 else if (has(p)) new ActiveXObject('Shell.Application').ShellExecute(p, '', '', 'open', 1);
 else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');`.split('\n').join('\r\n').replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
     const b64 = btoa(js);
+    const b64File = (name, data) => {
+      const out = [`type nul > "%D%\\${name}.b64"`];
+      for (let i = 0; i < data.length; i += 4000) out.push(`>>"%D%\\${name}.b64" echo ${data.slice(i, i + 4000)}`);
+      out.push(`powershell -NoProfile -ExecutionPolicy Bypass -Command "$f = $env:LOCALAPPDATA + '\\FemyOpen\\${name}'; [IO.File]::WriteAllBytes($f, [Convert]::FromBase64String(((Get-Content -Raw -LiteralPath ($f + '.b64')) -replace '\\s', '')))"`, `del "%D%\\${name}.b64"`);
+      return out;
+    };
     return [
       '@echo off',
       'rem Femy: lets the site open Drive files in their own program on this computer (current user only).',
       'set "D=%LOCALAPPDATA%\\FemyOpen"',
       'if not exist "%D%" mkdir "%D%"',
-      `powershell -NoProfile -ExecutionPolicy Bypass -Command "[IO.File]::WriteAllBytes($env:LOCALAPPDATA + '\\FemyOpen\\open.js', [Convert]::FromBase64String('${b64}'))"`,
+      // Each file is written in lines of 4000 characters (a line in a .cmd file is cut after 8191).
+      ...b64File('open.js', b64),
+      ...b64File('share.ps1', btoa(SHARE_PS1)),
       'reg add "HKCU\\Software\\Classes\\femy-open" /ve /d "URL:Femy Open" /f >nul',
       'reg add "HKCU\\Software\\Classes\\femy-open" /v "URL Protocol" /d "" /f >nul',
       'reg add "HKCU\\Software\\Classes\\femy-open\\shell\\open\\command" /ve /d "wscript.exe //E:jscript \\"%D%\\open.js\\" \\"%%1\\"" /f >nul',
