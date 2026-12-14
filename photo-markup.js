@@ -151,20 +151,28 @@
 
   // Any image <input type="file"> of the page: the editor opens before the page's own handler gets the files.
   // The handler then gets the marked files in place of the originals.
+  // Whether this browser can put other files into a file input (older Safari on the iPhone cannot). When it cannot,
+  // the photos go to the page as they are, without the editor, instead of being held back.
+  let swap = null;
+  const canSwap = () => {
+    if (swap !== null) return swap;
+    try { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'x.txt', { type: 'text/plain' })); swap = dt.files.length === 1; } catch (x) { swap = false; }
+    return swap;
+  };
   const SKIP = (inp) => inp.id === 'logoFile' || inp.hasAttribute('data-nomark');
   async function intercept(e) {
     const inp = e.target;
     if (!(inp instanceof HTMLInputElement) || inp.type !== 'file' || !/image/.test(inp.accept || '') || SKIP(inp)) return;
     if (inp.__pmPass) { inp.__pmPass = false; return; }
-    const files = Array.from(inp.files || []); if (!files.length || typeof DataTransfer === 'undefined') return;
+    const files = Array.from(inp.files || []); if (!files.length || !canSwap()) return;
     e.stopImmediatePropagation();
-    const out = await markupFiles(files);
-    let dt;
-    try { dt = new DataTransfer(); out.forEach((f) => dt.items.add(f)); inp.files = dt.files; } catch (x) { return; }
+    let out = files;
+    try { out = await markupFiles(files); } catch (x) { out = files; }
     if (!out.length) { inp.value = ''; return; }
+    // The page's handler gets the files in any case: the marked ones, or the originals when they cannot be swapped.
+    try { const dt = new DataTransfer(); out.forEach((f) => dt.items.add(f)); inp.files = dt.files; } catch (x) { /* the originals stay */ }
     inp.__pmPass = true;
-    inp.dispatchEvent(new Event('change', { bubbles: true }));
-    inp.__pmPass = false;
+    try { inp.dispatchEvent(new Event('change', { bubbles: true })); } finally { inp.__pmPass = false; }
   }
   // Capture on window: before any handler on the input itself or its parents.
   window.addEventListener('change', intercept, true);

@@ -2221,6 +2221,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function psRedraw(v0) {
     const v = currentView();
     if (v !== v0 || !['dashboard', 'protocols', 'project', 'client'].includes(v)) return;
+    if (picking()) { setTimeout(() => psRedraw(v0), 3000); return; }
     const a = document.activeElement;
     if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
       if (!psPending) { psPending = true; a.addEventListener('blur', () => { psPending = false; render(); }, { once: true }); }
@@ -2491,6 +2492,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const v = currentView();
     if (v !== v0 || v === 'mail' || v === 'google') return;
     if ($('#modalBg') && $('#modalBg').classList.contains('show')) { updateBadge(); return; }
+    if (picking()) { setTimeout(() => ssRedraw(v0), 3000); return; }
     const a = document.activeElement;
     if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
       if (!ssPending) { ssPending = true; a.addEventListener('blur', () => { ssPending = false; render(); }, { once: true }); }
@@ -2603,6 +2605,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
   const content = () => $('#content');
+  // A camera / gallery picker is open (or was closed a moment ago). On a phone the page goes to the background while
+  // the picker is open, and coming back starts the background syncs and the new-version check: a redraw or a reload
+  // at that moment takes the page (and the input) away from under the picker, and the chosen photos are lost.
+  // So while picking, the page is not redrawn or reloaded by itself.
+  let pickAt = 0, pickEnd = 0;
+  const picking = () => (pickAt && Date.now() - pickAt < 5 * 60 * 1000) || Date.now() - pickEnd < 4000;
+  document.addEventListener('click', (e) => { const t = e.target; if (t instanceof HTMLInputElement && t.type === 'file') pickAt = Date.now(); }, true);
+  const pickDone = () => { if (pickAt) { pickAt = 0; pickEnd = Date.now(); } };
+  window.addEventListener('change', (e) => { if (e.target instanceof HTMLInputElement && e.target.type === 'file') pickDone(); }, true);
+  window.addEventListener('cancel', (e) => { if (e.target instanceof HTMLInputElement && e.target.type === 'file') pickDone(); }, true);
 
   function currentView() {
     const h = location.hash.replace('#', '');
@@ -5976,8 +5988,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     mbMenu(anchor, items, { align: 'end', title: 'הוספת תמונה אל:' });
   }
   function pickPhotos(fn) {
+    // In the page (hidden), not only in memory: Safari on the iPhone does not always tell an input that is not in
+    // the page which photos were chosen. data-nomark: the photos go through the editor here, by hand.
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
-    inp.addEventListener('change', async () => { let files = Array.from(inp.files || []); if (files.length && window.photoMarkup) files = await window.photoMarkup.files(files); if (files.length) fn(files); });
+    inp.setAttribute('data-nomark', ''); inp.hidden = true; document.body.appendChild(inp);
+    inp.addEventListener('change', async () => { let files = Array.from(inp.files || []); inp.remove(); if (files.length && window.photoMarkup) files = await window.photoMarkup.files(files); if (files.length) fn(files); });
+    inp.addEventListener('cancel', () => inp.remove());
     inp.click();
   }
   async function photosFrom(files) {
@@ -14902,7 +14918,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function watchVersion() {
     if (location.protocol === 'file:') return;
     let base = null, fresh = false;
-    const busy = () => (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const busy = () => picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const reload = () => { if (!busy()) location.reload(); };
     function bar() {
       if ($('#newVersionBar')) return;
@@ -14919,7 +14935,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (base === null) { base = txt; return; }
       if (txt === base) return;
       fresh = true;
-      if (document.visibilityState === 'hidden' || !busy()) reload();
+      if ((document.visibilityState === 'hidden' && !picking()) || !busy()) reload();
       if (!busy()) return;
       bar();
     }
@@ -14977,7 +14993,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The linked Google Docs (management and client reports) catch up once Google is connected, and the open
     // client report brings in what was changed directly in its Doc when the site comes back to the screen.
     G.onChange(() => { if (G.silent()) scheduleDocAutoSync(3000); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && currentView() === 'client' && repRouteKey()) renderClientRep(content(), repRouteKey()); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !picking() && currentView() === 'client' && repRouteKey()) renderClientRep(content(), repRouteKey()); });
     if (CLOUD) { render(); startCloud(); }
     else if (!localSession) { localGate(); }
     else {
