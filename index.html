@@ -6628,8 +6628,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const gKind = (f) => { const m = fileMime(f); return m.startsWith(GAPPS) ? m.slice(GAPPS.length) : ''; };
   const OPEN_HELPER_KEY = 'femy-open-helper';
   // The installed helper's version: 1 opens files, 2 also hands a file to WhatsApp, 3 opens WhatsApp's contact list,
-  // 4 finds files whose names Google Drive for desktop changed on disk (" : * ? at the end of a name...). 0: not installed.
-  const OPEN_HELPER_VER = 4;
+  // 4 finds files whose names Google Drive for desktop changed on disk (" : * ? at the end of a name...),
+  // 5 hands WhatsApp a file the site has just downloaded (a mail attachment, a Google Doc). 0: not installed.
+  const OPEN_HELPER_VER = 5;
   const helperVer = () => { try { return Number(localStorage.getItem(OPEN_HELPER_KEY)) || 0; } catch (e) { return 0; } };
   const openHelper = () => helperVer() > 0;
   const setOpenHelper = (on) => { try { if (on) localStorage.setItem(OPEN_HELPER_KEY, String(on === true ? OPEN_HELPER_VER : on)); else localStorage.removeItem(OPEN_HELPER_KEY); } catch (e) {} };
@@ -6640,7 +6641,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
     setTimeout(() => toast('הפתיחה הישירה הופעלה: "פתיחה" יפתח קבצים ישר בתוכנה במחשב'), 1200);
   }
-  const fpv = { f: null, parts: null, hasParts: false, url: '', blob: null, row: null, el: null, win: null };
+  const fpv = { f: null, parts: null, hasParts: false, url: '', blob: null, row: null, el: null, win: null, local: null };
   // The preview in its own small browser window (one window, reused for every file). Not used now: the
   // preview is a panel on the left of the page.
   function previewWindow() {
@@ -6718,7 +6719,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     el.classList.remove('fpv-half');
     if (fpv.row) fpv.row.classList.remove('fp-on');
     if (fpv.url) URL.revokeObjectURL(fpv.url);
-    Object.assign(fpv, { f, parts: Promise.resolve(parts || null), hasParts: !!parts, url: '', blob: null, row: row || null, el });
+    Object.assign(fpv, { f, parts: Promise.resolve(parts || null), hasParts: !!parts, url: '', blob: null, row: row || null, el, local: null });
+    // A file opened without its place in the projects folder (a report's or protocol's PDF): its path on the
+    // computer is looked up in Drive right away, so that WhatsApp gets the file itself on the tap.
+    if (!parts && !IS_MOBILE && helperVer() >= 3 && !gKind(f)) fpv.local = driveLocalPath(f);
     if (fpv.win) try { fpv.win.document.title = f.name; } catch (e) {}
     if (row) row.classList.add('fp-on');
     const mime = fileMime(f); const kind = gKind(f);
@@ -6736,7 +6740,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </div>
       ${meta ? `<div class="fpv-meta">${esc(meta)}</div>` : ''}
       <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>
-      ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: פתיחת קבצים עם " או : בשם, ושליחה בוואטסאפ' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
+      ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: שליחה ישירה בוואטסאפ גם של קבצים מצורפים ממייל ומסמכי Google' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
     requestAnimationFrame(() => el.classList.add('show'));
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     const doc = el.ownerDocument;
@@ -6865,7 +6869,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     el.classList.add('fpv-half');
     if (fpv.row) fpv.row.classList.remove('fp-on');
     if (fpv.url) URL.revokeObjectURL(fpv.url);
-    Object.assign(fpv, { f, parts: Promise.resolve(null), hasParts: false, url: '', blob: null, row: row || null, el });
+    Object.assign(fpv, { f, parts: Promise.resolve(null), hasParts: false, url: '', blob: null, row: row || null, el, local: null });
     if (row) row.classList.add('fp-on');
     const pdf = !/^image\//i.test(f.mime || '');
     el.innerHTML = `<div class="fpv-head"><span>${pdf ? '📕' : '🖼'}</span><div class="fpv-title">${esc(f.name)}</div><button type="button" class="fpv-x" data-fpclose title="סגירה (Esc)" aria-label="סגירה">×</button></div>
@@ -6886,22 +6890,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const read = G.gmail.attachment(m.id, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
     $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
-    // By mail: a new message with the file attached. By WhatsApp: the share sheet with the file itself where the
-    // browser can share files (phones, and Chrome/Edge on Windows, where WhatsApp is in the computer's share window);
-    // otherwise WhatsApp opens with the file's name. Nothing is saved on the computer.
+    // By mail: a new message with the file attached. By WhatsApp: on a phone, the share sheet with the file itself;
+    // on a computer, the file is downloaded under its own name and handed to WhatsApp (see waViaDownload).
     $('[data-fpmail]', el).addEventListener('click', () => mbCompose({ subject: f.name, fwdFiles: [{ name: f.name, size: f.size, src: { mid: m.id, f } }] }));
     const fb = $('[data-fpfile]', el); if (fb) fb.addEventListener('click', () => fileMailAttachments(m, [f], false));
     $('[data-fpwa]', el).addEventListener('click', async () => {
+      if (!IS_MOBILE) { waViaDownload('mail:' + m.id + ':' + f.name, async () => ({ name: f.name, blob: await read })); return; }
       let b; try { b = await read; } catch (x) { toast('הקובץ לא נטען: ' + gErr(x)); return; }
-      if (navigator.share && navigator.canShare) {
-        const file = new File([b], f.name, { type: b.type || 'application/octet-stream' });
-        if (navigator.canShare({ files: [file] })) {
-          try { await navigator.share({ files: [file] }); } catch (e) { if (!e || e.name !== 'AbortError') toast('השיתוף נכשל: ' + ((e && e.message) || '')); }
-          return;
-        }
-      }
+      if (await shareFiles(navigator, f.name, b)) return;
       window.open('https://wa.me/?text=' + encodeURIComponent(f.name), '_blank', 'noopener');
-      toast('הדפדפן הזה לא יכול לשתף קבצים ישירות: וואטסאפ נפתח עם שם הקובץ');
+      toast('הדפדפן הזה לא יכול לשתף את הקובץ ישירות: וואטסאפ נפתח עם שם הקובץ');
     });
     const pb = $('[data-fpprint]', el);
     if (pb) pb.addEventListener('click', () => {
@@ -6992,58 +6990,116 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       else mbCompose({ subject: f.name, html: `<a href="${esc(driveFileUrl(f))}">${esc(f.name)}</a>` });
     }, 400);
   }
-  // By WhatsApp: the computer's share window with the file itself (WhatsApp is in it when installed);
-  // where the browser cannot share files, WhatsApp opens with a link to the file in Drive.
+  // A file's path on this computer (Google Drive for desktop), from its folders in Drive: under the projects folder
+  // when it is there, else under My Drive (the helper also looks under shared drives). '' when not found.
+  const localPathCache = {};
+  function driveLocalPath(f) {
+    if (localPathCache[f.id]) return localPathCache[f.id];
+    if (!GOOGLE || !G.valid() || !f.id) return Promise.resolve('');
+    const root = (window.FEMY_GOOGLE && window.FEMY_GOOGLE.projectsFolderId) || '';
+    const pr = (async () => {
+      const names = []; let at = f.id;
+      for (let g = 0; at && g < 30; g++) {
+        if (at === root) return names.length ? localPath(names) : '';
+        const m = await G.drive.meta(at, 'id,name,parents');
+        if (!m || !m.name) return '';
+        const up = (m.parents || [])[0] || '';
+        if (!up) return names.length ? [localDrive().letter + ':', 'My Drive'].concat(names.map(winName)).join('\\') : ''; // the top folder itself is not part of the path
+        names.unshift(m.name); at = up;
+      }
+      return '';
+    })().catch(() => '');
+    localPathCache[f.id] = pr;
+    pr.then((x) => { if (!x) delete localPathCache[f.id]; });
+    return pr;
+  }
+  // Opens a femy-open: link (the helper installed on this computer).
+  function launchHelper(arg, w) {
+    const d = (w || window).document; const a = d.createElement('a'); a.href = 'femy-open:' + arg;
+    d.body.appendChild(a); a.click(); a.remove();
+  }
+  // A name the browser, Windows and WhatsApp keep as it is: no / \ : * ? " < > |, no ".." and no spaces or dots at the end.
+  const shareName = (n) => String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.{2,}/g, '.').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '') || 'file';
+  // The types Chrome's share sheet takes, each with the exact type it asks for (any other type is refused there).
+  const SHARE_MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+    bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml', txt: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm',
+    mpeg: 'video/mpeg', mpg: 'video/mpeg', mp3: 'audio/mpeg', m4a: 'audio/x-m4a', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg' };
+  // The phone's share sheet with the file itself, under its clear name. true: shared or cancelled by the person;
+  // false: this browser cannot share it (a Word/Excel file in Chrome, an old browser), and the caller sends a link.
+  async function shareFiles(nav, name, blob, Fc) {
+    if (!nav.share || !nav.canShare || !blob) return false;
+    const n = shareName(name);
+    const ext = ((n.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+    const file = new (Fc || File)([blob], n, { type: SHARE_MIME[ext] || blob.type || 'application/octet-stream' });
+    if (!nav.canShare({ files: [file] })) return false;
+    try { await nav.share({ files: [file] }); return true; }
+    catch (e) { return !!(e && e.name === 'AbortError'); }
+  }
+  // On a computer, a file that is not in Google Drive for desktop (a mail attachment, a Google Doc): it is
+  // downloaded under its own name, and the helper (version 5) takes it from the Downloads folder, copies it and
+  // opens WhatsApp's contact list, the same as a file from the projects folder. (Windows' share window is not
+  // used: WhatsApp got the file there under a broken name.) A second tap on the same file does not download it again.
+  const waDl = { key: '', name: '' };
+  async function waViaDownload(key, getFile, w) {
+    w = w || window;
+    if (waDl.key === key && helperVer() >= 5) { launchHelper('wadl/' + encodeURIComponent(waDl.name), w); fpvToast('וואטסאפ נפתח: בחרו איש קשר, Ctrl+V מדביק את הקובץ ו-Enter שולח'); return; }
+    const t0 = Date.now();
+    fpvToast('מכין את הקובץ לוואטסאפ...');
+    let x = null; try { x = await getFile(); } catch (e) { fpvToast('הקובץ לא נטען: ' + gErr(e)); return; }
+    if (!x || !x.blob) { fpvToast('את הקובץ הזה אפשר לשלוח רק מ-Google Drive'); return; }
+    const name = shareName(x.name);
+    downloadBlob(name, x.blob);
+    if (helperVer() < 5) {
+      askOpenHelper();
+      fpvToast('הקובץ ירד למחשב בשם "' + name + '": גררו אותו משורת ההורדות לצ\'אט בוואטסאפ. לשליחה ישירה, ' + (openHelper() ? 'עדכנו פעם אחת את הפתיחה הישירה' : 'התקינו פעם אחת את הפתיחה הישירה') + ' (בחלון הקובץ, למטה)');
+      return;
+    }
+    Object.assign(waDl, { key, name });
+    // The browser opens the helper only right after a click: when the file took long to read, the person taps again.
+    if (Date.now() - t0 > 4000) { fpvToast('הקובץ מוכן: לחצו שוב על וואטסאפ'); return; }
+    launchHelper('wadl/' + encodeURIComponent(name), w);
+    fpvToast('וואטסאפ נפתח: בחרו איש קשר, Ctrl+V מדביק את הקובץ ו-Enter שולח');
+  }
+  // By WhatsApp, on a computer: the helper copies the file itself from Google Drive for desktop and opens WhatsApp's
+  // contact list (Ctrl+V pastes the file, under its own name). The file's place on the computer is the one from the
+  // projects list, else it is looked up in Drive (a report's or protocol's PDF). Google Docs and files that are not
+  // on the computer go through the Downloads folder (waViaDownload).
   async function shareFileWhatsApp(f, w) {
     w = w || window;
     if (IS_MOBILE) { shareFileMobile(f); return; }
-    if (helperVer() >= 3 && !gKind(f)) {
-      const parts = await fpv.parts;
-      if (parts && parts.length) {
-        const d = w.document; const a = d.createElement('a'); a.href = 'femy-open:wa/' + encodeURIComponent(localPath(parts));
-        d.body.appendChild(a); a.click(); a.remove();
-        fpvToast('וואטסאפ נפתח: בחרו איש קשר ושלחו, ואז Ctrl+V מדביק את הקובץ עצמו ו-Enter שולח אותו');
-        return;
-      }
-    }
-    // Without the updated helper, the file is not sent through the browser's share window (WhatsApp got it there
-    // with a broken Hebrew name): the panel shows the one-time install/update instead.
-    if (!gKind(f) && helperVer() < 3) {
+    if (helperVer() < 3) {
       askOpenHelper();
       fpvToast(openHelper() ? 'כדי לשלוח בוואטסאפ את הקובץ המקורי, עדכנו פעם אחת את הפתיחה הישירה (הכפתור בתחתית החלון)' : 'כדי לשלוח בוואטסאפ את הקובץ המקורי, צריך התקנה חד-פעמית קטנה (פרטים בתחתית החלון)');
       return;
     }
-    const nav = w.navigator;
-    if (nav.share && nav.canShare) {
-      try {
-        const x = await driveFileBlob(f);
-        if (x) {
-          const file = new w.File([x.blob], x.name, { type: x.blob.type || 'application/octet-stream' });
-          if (nav.canShare({ files: [file] })) { await nav.share({ files: [file], title: x.name }); return; }
-        }
-      } catch (e) { if (e && e.name === 'AbortError') return; }
+    if (!gKind(f)) {
+      let path = '';
+      const parts = fpv.f === f ? await fpv.parts : null;
+      if (parts && parts.length) path = localPath(parts);
+      if (!path) path = await (fpv.f === f && fpv.local ? fpv.local : driveLocalPath(f));
+      if (path) {
+        launchHelper('wa/' + encodeURIComponent(path), w);
+        fpvToast('וואטסאפ נפתח: בחרו איש קשר ושלחו, ואז Ctrl+V מדביק את הקובץ עצמו ו-Enter שולח אותו');
+        return;
+      }
     }
-    w.open('https://wa.me/?text=' + encodeURIComponent(f.name + '\n' + driveFileUrl(f)), '_blank', 'noopener');
+    if (gKind(f) && !GEXPORT[gKind(f)]) { w.open('https://wa.me/?text=' + encodeURIComponent(f.name + '\n' + driveFileUrl(f)), '_blank', 'noopener'); return; }
+    waViaDownload('drive:' + f.id, () => driveFileBlob(f), w);
   }
-  // On a phone: the phone's share sheet with the file itself (WhatsApp is in it). The file was read ahead when the
-  // preview opened, so the sheet opens on the tap; when it is not ready yet, the person taps again.
+  // On a phone: the phone's share sheet with the file itself, under its clear name (WhatsApp is in it). The file was
+  // read ahead when the preview opened, so the sheet opens on the tap; when it is not ready yet, the person taps again.
+  // A file the phone's browser cannot share (Word/Excel in Chrome) goes to WhatsApp as a link to it in Drive.
   async function shareFileMobile(f) {
     const nav = navigator;
     const ex = GEXPORT[gKind(f)];
     const name = ex && !new RegExp('\\.' + ex[1] + '$', 'i').test(f.name) ? f.name + '.' + ex[1] : f.name;
-    if (fpv.f === f && fpv.blob && nav.share && nav.canShare) {
-      const file = new File([fpv.blob], name, { type: fpv.blob.type || 'application/octet-stream' });
-      if (nav.canShare({ files: [file] })) {
-        try { await nav.share({ files: [file] }); } catch (e) { if (!e || e.name !== 'AbortError') fpvToast('השיתוף נכשל: ' + ((e && e.message) || '')); }
-        return;
-      }
-    }
-    if (fpv.f === f && !fpv.blob && GOOGLE && G.valid() && nav.share) {
+    if (fpv.f === f && fpv.blob && await shareFiles(nav, name, fpv.blob)) return;
+    if (fpv.f === f && !fpv.blob && GOOGLE && G.valid() && nav.share && nav.canShare && !(gKind(f) && !ex)) {
       fpvToast('מכין את הקובץ... לחצו שוב על וואטסאפ בעוד רגע');
       driveFileBlob(f).then(() => fpvToast('הקובץ מוכן: לחצו על וואטסאפ')).catch(() => {});
       return;
     }
-    // No file sharing in this browser: WhatsApp with a link to the file in Drive.
+    // No file sharing for this file in this browser: WhatsApp with a link to the file in Drive.
     location.href = 'https://wa.me/?text=' + encodeURIComponent(f.name + '\n' + driveFileUrl(f));
   }
   async function downloadDriveFile(f, toOpen) {
@@ -7083,16 +7139,37 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 function say(t) { sh.Popup(t, 0, 'Femy', 48); }
 var a = WScript.Arguments.length ? String(WScript.Arguments(0)) : '';
 var p = a.replace(/^femy-open:(\/\/)?/i, '').replace(/\/$/, '');
-var act = 'open'; if (/^wa\//i.test(p)) { act = 'wa'; p = p.slice(3); }
+var act = 'open'; if (/^wadl\//i.test(p)) { act = 'wadl'; p = p.slice(5); } else if (/^wa\//i.test(p)) { act = 'wa'; p = p.slice(3); }
 try { p = decodeURIComponent(p); } catch (e) { p = ''; }
-p = p.replace(/\//g, '\\');
-var BAD = /\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|wsc|msi|msp|mst|lnk|scr|hta|reg|cpl|jar|pif|url|scf|inf|dll|sys|ocx|application|appref-ms|msc|gadget|settingcontent-ms|library-ms|search-ms|diagcab|appx|appxbundle|msix|msixbundle|appinstaller|iso|img|vhd|vhdx|chm|theme|themepack|xll|xla|xlam|ppa|ppam|website|mht|mhtml|ws)$/i;
-if (!/^[A-Za-z]:\\[^:*?"<>|]*$/.test(p) || /(^|\\)\.\.(\\|$)/.test(p) || BAD.test(p)) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }
 var fso = new ActiveXObject('Scripting.FileSystemObject');
-function has(x) { return fso.FileExists(x) || fso.FolderExists(x); }
 // A name as Google Drive for desktop may keep it on disk: characters Windows does not allow in names (" : * ? < > |)
 // become _ there, and spaces or dots at the end are dropped. Names are compared without them.
 function nm(s) { return String(s).replace(/[\s.:*?"<>|_\/‎‏‪-‮]+/g, '').toLowerCase(); }
+// wadl/<name>: a file the site has just downloaded. It is looked for in the Downloads folder only (the newest file of
+// that name, also "name (1).pdf"), waiting until the download ends; then it goes to WhatsApp like any other file.
+if (act === 'wadl') {
+  if (!p || /[\\\/:*?"<>|]/.test(p) || /\.\./.test(p)) p = '';
+  var dl = '';
+  try { dl = sh.ExpandEnvironmentStrings(sh.RegRead('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-B4C4E8D3C9B9}')); } catch (e) { dl = ''; }
+  if (!dl || !fso.FolderExists(dl)) dl = sh.ExpandEnvironmentStrings('%USERPROFILE%') + '\\Downloads';
+  var want = nm(p), got = '';
+  for (var t = 0; p && t < 120 && !got; t++) {
+    var best = 0;
+    try {
+      for (var e = new Enumerator(fso.GetFolder(dl).Files); !e.atEnd(); e.moveNext()) {
+        var it = e.item(), when = new Date(it.DateLastModified).getTime();
+        if (nm(String(it.Name).replace(/ \(\d+\)(\.[^.]*)?$/, '$1')) === want && when > best && new Date().getTime() - when < 600000) { best = when; got = it.Path; }
+      }
+    } catch (x) {}
+    if (!got) WScript.Sleep(500);
+  }
+  if (!got) { say('הקובץ לא נמצא בתיקיית ההורדות:\n' + dl + '\\' + p + '\n\nאפשר לגרור אותו משורת ההורדות של הדפדפן לצ\'אט בוואטסאפ.'); WScript.Quit(1); }
+  p = got; act = 'wa';
+}
+p = p.replace(/\//g, '\\');
+var BAD = /\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|wsc|msi|msp|mst|lnk|scr|hta|reg|cpl|jar|pif|url|scf|inf|dll|sys|ocx|application|appref-ms|msc|gadget|settingcontent-ms|library-ms|search-ms|diagcab|appx|appxbundle|msix|msixbundle|appinstaller|iso|img|vhd|vhdx|chm|theme|themepack|xll|xla|xlam|ppa|ppam|website|mht|mhtml|ws)$/i;
+if (!/^[A-Za-z]:\\[^:*?"<>|]*$/.test(p) || /(^|\\)\.\.(\\|$)/.test(p) || BAD.test(p)) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }
+function has(x) { return fso.FileExists(x) || fso.FolderExists(x); }
 // The path one folder at a time: a name that is not there exactly is looked for among the folder's own items.
 function fuzzy(x) {
   var BS = String.fromCharCode(92), s = x.split(BS), cur = s[0] + BS;
