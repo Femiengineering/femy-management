@@ -6689,8 +6689,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const OPEN_HELPER_KEY = 'femy-open-helper';
   // The installed helper's version: 1 opens files, 2 also hands a file to WhatsApp, 3 opens WhatsApp's contact list,
   // 4 finds files whose names Google Drive for desktop changed on disk (" : * ? at the end of a name...),
-  // 5 hands WhatsApp a file the site has just downloaded (a mail attachment, a Google Doc). 0: not installed.
-  const OPEN_HELPER_VER = 5;
+  // 5 hands WhatsApp a file the site has just downloaded (a mail attachment, a Google Doc), 6 opens WhatsApp with
+  // no text in the message box (the file's name there was sent instead of the file) and shows a Windows notice. 0: not installed.
+  const OPEN_HELPER_VER = 6;
+  const WA_HELPER = 6; // the helper version WhatsApp sending needs
   const helperVer = () => { try { return Number(localStorage.getItem(OPEN_HELPER_KEY)) || 0; } catch (e) { return 0; } };
   const openHelper = () => helperVer() > 0;
   const setOpenHelper = (on) => { try { if (on) localStorage.setItem(OPEN_HELPER_KEY, String(on === true ? OPEN_HELPER_VER : on)); else localStorage.removeItem(OPEN_HELPER_KEY); } catch (e) {} };
@@ -6800,7 +6802,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </div>
       ${meta ? `<div class="fpv-meta">${esc(meta)}</div>` : ''}
       <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>
-      ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: שליחה ישירה בוואטסאפ גם של קבצים מצורפים ממייל ומסמכי Google' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
+      ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: שליחת הקובץ עצמו בוואטסאפ' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
     requestAnimationFrame(() => el.classList.add('show'));
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     const doc = el.ownerDocument;
@@ -7120,17 +7122,18 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // downloaded under its own name, and the helper (version 5) takes it from the Downloads folder, copies it and
   // opens WhatsApp's contact list, the same as a file from the projects folder. (Windows' share window is not
   // used: WhatsApp got the file there under a broken name.) A second tap on the same file does not download it again.
+  const WA_STEPS = 'הקובץ הועתק ווואטסאפ נפתח: פתחו את הצ\'אט, לחצו Ctrl+V כדי להדביק את הקובץ, ואז Enter';
   const waDl = { key: '', name: '' };
   async function waViaDownload(key, getFile, w) {
     w = w || window;
-    if (waDl.key === key && helperVer() >= 5) { launchHelper('wadl/' + encodeURIComponent(waDl.name), w); fpvToast('וואטסאפ נפתח: בחרו איש קשר, Ctrl+V מדביק את הקובץ ו-Enter שולח'); return; }
+    if (waDl.key === key && helperVer() >= WA_HELPER) { launchHelper('wadl/' + encodeURIComponent(waDl.name), w); fpvToast(WA_STEPS); return; }
     const t0 = Date.now();
     fpvToast('מכין את הקובץ לוואטסאפ...');
     let x = null; try { x = await getFile(); } catch (e) { fpvToast('הקובץ לא נטען: ' + gErr(e)); return; }
     if (!x || !x.blob) { fpvToast('את הקובץ הזה אפשר לשלוח רק מ-Google Drive'); return; }
     const name = shareName(x.name);
     downloadBlob(name, x.blob);
-    if (helperVer() < 5) {
+    if (helperVer() < WA_HELPER) {
       askOpenHelper();
       fpvToast('הקובץ ירד למחשב בשם "' + name + '": גררו אותו משורת ההורדות לצ\'אט בוואטסאפ. לשליחה ישירה, ' + (openHelper() ? 'עדכנו פעם אחת את הפתיחה הישירה' : 'התקינו פעם אחת את הפתיחה הישירה') + ' (בחלון הקובץ, למטה)');
       return;
@@ -7139,7 +7142,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // The browser opens the helper only right after a click: when the file took long to read, the person taps again.
     if (Date.now() - t0 > 4000) { fpvToast('הקובץ מוכן: לחצו שוב על וואטסאפ'); return; }
     launchHelper('wadl/' + encodeURIComponent(name), w);
-    fpvToast('וואטסאפ נפתח: בחרו איש קשר, Ctrl+V מדביק את הקובץ ו-Enter שולח');
+    fpvToast(WA_STEPS);
   }
   // By WhatsApp, on a computer: the helper copies the file itself from Google Drive for desktop and opens WhatsApp's
   // contact list (Ctrl+V pastes the file, under its own name). The file's place on the computer is the one from the
@@ -7148,7 +7151,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   async function shareFileWhatsApp(f, w) {
     w = w || window;
     if (IS_MOBILE) { shareFileMobile(f); return; }
-    if (helperVer() < 3) {
+    if (helperVer() < WA_HELPER) {
       askOpenHelper();
       fpvToast(openHelper() ? 'כדי לשלוח בוואטסאפ את הקובץ המקורי, עדכנו פעם אחת את הפתיחה הישירה (הכפתור בתחתית החלון)' : 'כדי לשלוח בוואטסאפ את הקובץ המקורי, צריך התקנה חד-פעמית קטנה (פרטים בתחתית החלון)');
       return;
@@ -7160,7 +7163,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (!path) path = await (fpv.f === f && fpv.local ? fpv.local : driveLocalPath(f));
       if (path) {
         launchHelper('wa/' + encodeURIComponent(path), w);
-        fpvToast('וואטסאפ נפתח: בחרו איש קשר ושלחו, ואז Ctrl+V מדביק את הקובץ עצמו ו-Enter שולח אותו');
+        fpvToast(WA_STEPS);
         return;
       }
     }
@@ -7290,9 +7293,12 @@ if (!has(p)) {
 if (has(p) && act === 'wa' && fso.FileExists(p)) {
   var q = String.fromCharCode(39), dq = String.fromCharCode(34);
   sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Set-Clipboard -LiteralPath ' + q + p.split(q).join(q + q) + q + dq, 0, true);
-  // With a text, WhatsApp opens its 'send to' list to pick a contact; the file name is that text.
-  try { new ActiveXObject('Shell.Application').ShellExecute('whatsapp://send?text=' + encodeURIComponent(p.split(String.fromCharCode(92)).pop()), '', '', 'open', 1); }
-  catch (e) { say('WhatsApp לא מותקן במחשב. הקובץ הועתק: אפשר להדביק אותו (Ctrl+V) בכל מקום.'); }
+  // WhatsApp opens with nothing typed: a text there (the file's name) was sent instead of the file. The file is in
+  // the clipboard: Ctrl+V in the chat attaches it. A Windows notice says so, without taking the focus from WhatsApp.
+  try { new ActiveXObject('Shell.Application').ShellExecute('whatsapp://', '', '', 'open', 1); }
+  catch (e) { say('WhatsApp לא מותקן במחשב. הקובץ הועתק: אפשר להדביק אותו (Ctrl+V) בכל מקום.'); WScript.Quit(0); }
+  var fn = p.split(String.fromCharCode(92)).pop().split(q).join(q + q);
+  try { sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(10000, ' + q + 'Femy: הקובץ מוכן לוואטסאפ' + q + ', ' + q + fn + q + ' + [char]10 + ' + q + 'פתחו את הצ' + q + q + 'אט, Ctrl+V מדביק את הקובץ, ו-Enter שולח' + q + ', ' + q + 'Info' + q + '); Start-Sleep -Seconds 11; $n.Dispose()' + dq, 0, false); } catch (e) {}
 }
 else if (has(p)) new ActiveXObject('Shell.Application').ShellExecute(p, '', '', 'open', 1);
 else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');`.split('\n').join('\r\n').replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
