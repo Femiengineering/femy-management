@@ -8477,7 +8477,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const by = new Map(); files.forEach((f) => { if (!by.has(f.day)) by.set(f.day, []); by.get(f.day).push(f); });
     return Array.from(by.entries());
   };
-  const photoImg = (id, cls, sc) => { const v = photoCache.get(id); return `<img class="${cls}" data-photo="${esc(id)}" ${v ? `src="${v}"` : ''}${sc && sc !== 1 ? ` style="max-width:${Math.min(100, Math.round(sc * 100))}%;max-height:${Math.round(240 * sc)}px"` : ''} alt="">`; };
+  // sc: the chosen size (1 = 100%). fr: a photo moved to a wide row under its row (enlarged), the share of that row
+  // that its own cell had, so it grows from the size it had there.
+  const photoImg = (id, cls, sc, fr) => { const v = photoCache.get(id); return `<img class="${cls}" data-photo="${esc(id)}" ${v ? `src="${v}"` : ''}${sc && sc !== 1 ? ` style="max-width:${Math.min(100, Math.round(sc * 100 * (fr || 1)))}%;max-height:${Math.round(240 * sc)}px"` : ''} alt="">`; };
+  // Photos beside the text (at its left): enlarged, their column is wider (42% of the cell at 100%, at most 70%).
+  const sideShare = (side) => Math.min(0.7, 0.42 * Math.max(1, ...side.map((l) => l.sc || 1)));
   // The size of a topic's photos in the document, in percent of the usual size (photoScale, 20 to 150).
   const photoScaleOf = (it) => { const n = parseInt(it && it.photoScale, 10); return n >= 20 && n <= 150 ? n : 100; };
   // photoPos "left": the photos beside the text, at its left (the text keeps the right side). Otherwise under it.
@@ -8517,6 +8521,27 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       rows.push(full(it, n));
     });
     return rows;
+  }
+  // Photos under the text that were enlarged (גודל above 100%): the details cell is narrow, and a photo that is wider
+  // than tall already fills it at 100%, so "+" did not make it any bigger. Such photos go to a row of their own right
+  // under their row (its number and topic cells merged with it), across the details column and the columns after it.
+  // fr: the share of that wide cell that the details cell has, so the photo grows from the size it had there.
+  function protoWidePhotos(cols, rows) {
+    const di = cols.findIndex((c) => c[2] === 'details');
+    if (di < 0 || di === cols.length - 1) return rows;
+    const fr = cols[di][1] / cols.slice(di).reduce((a, c) => a + c[1], 0);
+    const out = [];
+    rows.forEach((r) => {
+      out.push(r);
+      if (r.section || r.spanLast || !r[di]) return;
+      const big = r[di].filter((l) => l.img && !l.side && (l.sc || 1) > 1);
+      if (!big.length) return;
+      r[di] = r[di].filter((l) => big.indexOf(l) < 0);
+      const pr = cols.slice(0, di + 1).map((c, i) => (i === di ? big.map((l) => Object.assign({}, l, { fr })) : []));
+      pr.cont = true; pr.spanLast = cols.length - di;
+      out.push(pr);
+    });
+    return out;
   }
   // The topic of item n: a split row has the topic of the row it continues.
   function protoTopicAt(items, n) {
@@ -8578,8 +8603,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         // "הנחיות" is red as a whole, unless colors were chosen in it ({{ }}): then only its red parts are red.
         const cell = (it, k) => cellOf(it[k], (k === 'topic' && pr.template === 'meeting') || k === 'instructions', k === 'instructions' && !instrColored(it[k]) && it.instrMarked !== '1' ? { r: true } : null)
           .concat(k === 'details' ? photoLines(it) : []);
-        rows.push(...protoSplitRows(items, (it, n) => cols.map((c) => (c[2] === 'num' ? cellOf(n + '.') : cell(it, c[2]))),
-          (it) => cols.map((c) => (PROTO_MERGED.includes(c[2]) ? [] : cell(it, c[2]))), isSection));
+        rows.push(...protoWidePhotos(cols, protoSplitRows(items, (it, n) => cols.map((c) => (c[2] === 'num' ? cellOf(n + '.') : cell(it, c[2]))),
+          (it) => cols.map((c) => (PROTO_MERGED.includes(c[2]) ? [] : cell(it, c[2]))), isSection)));
         blocks.push({ kind: 'table', cols, rows });
       }
     }
@@ -8637,11 +8662,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // HTML for the card and for the PDF print view.
   const cellHtml = (cell) => {
     const side = cell.filter((l) => l.img && l.side);
-    if (side.length) return `<div class="pd-split"><div class="pd-split-t">${cellHtml(cell.filter((l) => !(l.img && l.side)))}</div><div class="pd-split-i">${side.map((l) => photoImg(l.img, 'pd-img', l.sc)).join('')}</div></div>`;
+    if (side.length) { const sh = sideShare(side); return `<div class="pd-split"><div class="pd-split-t">${cellHtml(cell.filter((l) => !(l.img && l.side)))}</div><div class="pd-split-i"${sh > 0.42 ? ` style="flex-basis:${Math.round(sh * 100)}%"` : ''}>${side.map((l) => photoImg(l.img, 'pd-img', l.sc)).join('')}</div></div>`; }
     return cellLinesHtml(cell);
   };
   const cellLinesHtml = (cell) => cell.map((l) => {
-    if (l.img) return { h: photoImg(l.img, 'pd-img', l.sc) };
+    if (l.img) return { h: photoImg(l.img, 'pd-img', l.sc, l.fr) };
     const bul = BUL_RE.test(l.t); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
     let h = l.r ? esc(noRed(t)) : redParts(t).map(([x, r, bo]) => { const e = bo ? `<b>${esc(x)}</b>` : esc(x); return r ? `<span class="red">${e}</span>` : e; }).join('');
     if (l.u) h = `<u>${h}</u>`;
@@ -11050,14 +11075,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // A cell is a list of lines [{ t, b, u, r }]; o: fill, color, bold, size, center, vcenter, span.
   // A photo in a cell, as wide as the cell allows and at most 6.4 cm high. The image files are added by buildProtocolDocx.
   let wImgs = null;
-  function wImgPara(id, cellW, sc) {
+  function wImgPara(id, cellW, sc, fr) {
     const data = photoCache.get(id);
     if (!data || !wImgs) return '';
     const n = wImgs.length + 1; const rid = 'rIdPhoto' + n;
     wImgs.push({ rid, name: 'photo' + n + '.jpeg', data });
     const [pw, ph] = photoSize(id);
     const kw = Math.max(600, cellW - 220) * 635 / pw; // as wide as the cell
-    const k = Math.min(kw, Math.min(kw, 2300000 / ph) * (sc || 1)); // the chosen size, never wider than the cell
+    // At 100%: as wide as its own cell, at most 6.4 cm high (a photo moved to a wide row: its own cell was fr of it).
+    const k0 = fr ? Math.max(600, cellW * fr - 220) * 635 / pw : kw;
+    const k = Math.min(kw, Math.min(k0, 2300000 / ph) * (sc || 1)); // the chosen size, never wider than the cell
     const cx = Math.round(pw * k), cy = Math.round(ph * k);
     return `<w:p><w:pPr><w:bidi/><w:spacing w:before="40" w:after="40"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${1000 + n}" name="Photo ${n}"/>`
       + `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">`
@@ -11065,7 +11092,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   }
   const wLines = (lines, w, o) => (lines && lines.length ? lines : [{ t: '' }]).map((l) => {
-    if (l.img) return wImgPara(l.img, w, l.sc);
+    if (l.img) return wImgPara(l.img, w, l.sc, l.fr);
     // A bullet line: the bullet, a tab, and the text, with a hanging indent (wrapped lines start under the text).
     const bul = BUL_RE.test(l.t || ''); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
     // Text that is not red is written black on purpose: in the design of a Google Doc (the project's file) the
@@ -11076,7 +11103,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }).join('');
   // Photos at the left of the text: a borderless table of two cells inside the cell (the text at the right).
   function wSplit(w, text, imgs, o) {
-    const inner = Math.max(1200, w - 160); const iw = Math.round(inner * 0.42), tw = inner - iw;
+    const inner = Math.max(1200, w - 160); const iw = Math.round(inner * sideShare(imgs)), tw = inner - iw;
     const nil = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((x) => `<w:${x} w:val="nil"/>`).join('');
     const tc = (cw, paras) => `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/></w:tcPr>${paras}</w:tc>`;
     return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="${inner}" w:type="dxa"/><w:tblBorders>${nil}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>`
