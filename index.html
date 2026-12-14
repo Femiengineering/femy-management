@@ -5812,7 +5812,22 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     for (const [d, l] of by) n += await docUpload(p, d, l, camera);
     return { n, days: Array.from(by.keys()).sort() };
   }
+  // A copy in memory of each photo (see photo-markup.js): on Android a photo read later from the phone's storage
+  // can no longer be sent, and the upload failed as if there were no connection.
+  // Some Android pickers hand a photo without its type: Drive then keeps it as a plain file and it does not show in the gallery.
+  const imgType = (n) => { const x = (/\.(\w+)$/.exec(n || '') || [])[1]; return { png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif' }[(x || '').toLowerCase()] || 'image/jpeg'; };
+  async function photosInMemory(files) {
+    const out = [];
+    for (const f of files) {
+      if (f.__pmMem || typeof f.arrayBuffer !== 'function') { out.push(f); continue; }
+      try { const c = new File([await f.arrayBuffer()], f.name || 'photo.jpg', { type: f.type || imgType(f.name), lastModified: f.lastModified || Date.now() }); c.__pmMem = true; out.push(c); }
+      catch (e) { toast('לא ניתן לקרוא את ' + (f.name || 'התמונה') + ' מהטלפון. נסו לבחור אותה שוב'); }
+    }
+    return out;
+  }
   async function docAddPhotos(p, files, camera) {
+    files = await photosInMemory(files);
+    if (!files.length) return { n: 0, days: [] };
     toast(files.length > 1 ? 'מעלה ' + files.length + ' תמונות ל-Drive...' : 'מעלה את התמונה ל-Drive...');
     const r = await docUploadByDate(p, files, camera);
     if (r.n) toast((r.n === 1 ? 'התמונה נשמרה' : r.n + ' תמונות נשמרו') + ' בתיקיית ' + G.drive.docName + ' / ' + r.days.join(', '));

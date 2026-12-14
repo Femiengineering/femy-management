@@ -135,6 +135,19 @@
     });
   }
 
+  // A copy of the photo in memory. On Android the chosen file is only a pointer to the photo in the phone's storage,
+  // and Chrome refuses to send it once the phone has touched that photo (a photo just taken is still being written, the
+  // gallery updates it, or it comes from the cloud): the upload then fails as if there were no connection. Read
+  // right away, the photo can be sent at any later time.
+  // Some Android pickers hand a photo without its type: Drive then keeps it as a plain file and it does not show in the gallery.
+  const imgType = (n) => { const x = (/\.(\w+)$/.exec(n || '') || [])[1]; return { png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif' }[(x || '').toLowerCase()] || 'image/jpeg'; };
+  async function inMemory(f) {
+    if (!f || f.__pmMem || typeof f.arrayBuffer !== 'function') return f;
+    const c = new File([await f.arrayBuffer()], f.name || 'photo.jpg', { type: f.type || imgType(f.name), lastModified: f.lastModified || Date.now() });
+    c.__pmMem = true; return c;
+  }
+  const allInMemory = (files) => Promise.all(Array.from(files || []).map((f) => inMemory(f).catch(() => f)));
+
   // Photos through the editor one by one. Returns the files to save (marked or original); a cancelled photo is left out.
   async function markupFiles(files) {
     const out = []; let rest = false;
@@ -166,8 +179,9 @@
     if (inp.__pmPass) { inp.__pmPass = false; return; }
     const files = Array.from(inp.files || []); if (!files.length || !canSwap()) return;
     e.stopImmediatePropagation();
-    let out = files;
-    try { out = await markupFiles(files); } catch (x) { out = files; }
+    const mem = await allInMemory(files);
+    let out = mem;
+    try { out = await markupFiles(mem); } catch (x) { out = mem; }
     if (!out.length) { inp.value = ''; return; }
     // The page's handler gets the files in any case: the marked ones, or the originals when they cannot be swapped.
     try { const dt = new DataTransfer(); out.forEach((f) => dt.items.add(f)); inp.files = dt.files; } catch (x) { /* the originals stay */ }
@@ -178,5 +192,5 @@
   window.addEventListener('change', intercept, true);
 
   // A photo that is not attached to the page (an input made in code): the same, by hand.
-  window.photoMarkup = { files: markupFiles, edit: editOne, intercept };
+  window.photoMarkup = { files: async (files) => markupFiles(await allInMemory(files)), edit: editOne, intercept, inMemory: allInMemory };
 })();

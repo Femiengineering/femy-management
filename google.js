@@ -855,7 +855,9 @@
   async function docUpload(projectFolder, date, name, blob) {
     const day = await childFolder(await docRoot(projectFolder, true), date, true);
     const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify({ name, parents: [day] })], { type: 'application/json' }));
+    // A photo without a type (some Android pickers): saved as a JPEG image, so it shows in the gallery.
+    const meta = { name, parents: [day] }; if (!blob.type || !/^image\//.test(blob.type)) meta.mimeType = /\.png$/i.test(name) ? 'image/png' : 'image/jpeg';
+    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
     form.append('file', blob);
     const f = await json(`${UP}?uploadType=multipart&fields=id,name,webViewLink,thumbnailLink&supportsAllDrives=true`, { method: 'POST', body: form });
     return Object.assign(f, { day: date, folderId: day });
