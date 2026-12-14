@@ -1015,6 +1015,7 @@ label.ptk-photo { margin: 0; }
 #docQueueBar span { flex: 1 1 220px; }
 .pi-docpick { flex-basis: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--gray-soft); }
 .pi-docpick-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.pi-docpick-bar.top { margin: 0 0 8px; }
 .doc-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .doc-acts label { cursor: pointer; }
 .doc-day + .doc-day { margin-top: 10px; }
@@ -10548,11 +10549,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!res.files.length) { pick.innerHTML = `<div class="hint">אין עדיין תמונות בתיקיית ${esc(G.drive.docName)} של הפרויקט. צלמו מעמוד הפרויקט או בכפתור "📷 צילום".</div>`; return; }
     const lbl = 'הוספה ' + where;
     const shown = docDays(res.files.slice(0, 60));
-    pick.innerHTML = shown.map(([d, l]) => `<div class="doc-day"><h3>${esc(fmtDate(d) || d)}</h3><div class="doc-grid">${l.map((f) => docThumb(f)).join('')}</div></div>`).join('')
-      + `<div class="pi-docpick-bar"><button type="button" class="btn sm primary" data-docadd disabled>${esc(lbl)}</button><button type="button" class="btn sm" data-docx>סגירה</button><span class="hint">לחצו על תמונה לתצוגה מקדימה, סימון והוספה. ✓ בפינה בוחר כמה תמונות יחד</span></div>`;
+    // The add and close buttons both above the photos and under them, so they are at hand without scrolling.
+    const barHtml = (top) => `<div class="pi-docpick-bar${top ? ' top' : ''}"><button type="button" class="btn sm primary" data-docadd disabled>${esc(lbl)}</button><button type="button" class="btn sm" data-docx>סגירה</button>${top ? '' : '<span class="hint">לחצו על תמונה לתצוגה מקדימה, סימון והוספה. ✓ בפינה בוחר כמה תמונות יחד</span>'}</div>`;
+    pick.innerHTML = barHtml(true) + shown.map(([d, l]) => `<div class="doc-day"><h3>${esc(fmtDate(d) || d)}</h3><div class="doc-grid">${l.map((f) => docThumb(f)).join('')}</div></div>`).join('')
+      + barHtml(false);
     fixDocThumbs(pick);
-    const addB = $('[data-docadd]', pick);
-    const count = () => { const n = $$('.doc-th.sel', pick).length; addB.disabled = !n; addB.textContent = n ? lbl + ' (' + n + ')' : lbl; };
+    const addBs = $$('[data-docadd]', pick);
+    const count = () => { const n = $$('.doc-th.sel', pick).length; addBs.forEach((b) => { b.disabled = !n; b.textContent = n ? lbl + ' (' + n + ')' : lbl; }); };
     // A click opens the photo in a preview: mark it and add it, add it as it is, or select it. The corner ✓ selects it here.
     const all = shown.reduce((a, x) => a.concat(x[1]), []);
     const thumbs = $$('.doc-th', pick);
@@ -10577,15 +10580,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (all[i]) openLightbox(all, i, lbOpts);
       });
     });
-    $('[data-docx]', pick).addEventListener('click', () => pick.remove());
-    addB.addEventListener('click', async () => {
+    $$('[data-docx]', pick).forEach((b) => b.addEventListener('click', () => pick.remove()));
+    addBs.forEach((addB) => addB.addEventListener('click', async () => {
       const sel = $$('.doc-th.sel', pick).map((b) => b.dataset.docid);
-      addB.disabled = true; addB.textContent = 'מוסיף ' + sel.length + '...';
+      addBs.forEach((b) => { b.disabled = true; b.textContent = 'מוסיף ' + sel.length + '...'; });
       const ids = [];
       for (const id of sel) { try { ids.push(await makePhoto(await G.drive.readBlob(id))); } catch (x) { toast('לא ניתן להוריד תמונה מה-Drive'); } }
       if (ids.length) { onIds(ids); toast(ids.length === 1 ? 'התמונה נוספה ' + where : ids.length + ' תמונות נוספו ' + where); }
       else count();
-    });
+    }));
   }
   function drawProtoItems(tpl, items) {
     const t = PROTO_TPL[tpl];
