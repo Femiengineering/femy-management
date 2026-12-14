@@ -4507,7 +4507,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return pvNorm(line).length >= 3 ? line : lines.reduce((a, b) => (pvNorm(b).length > pvNorm(a).length ? b : a), '');
   }
   // Scrolls the preview (a page of the site in an iframe) to the nth place that shows the text. -> found
-  function pvFollow(fr, text, nth) {
+  function pvFollow(fr, text, nth, quiet) {
     let d, w; try { d = fr.contentDocument; w = fr.contentWindow; } catch (e) { return false; }
     if (!d || !d.body || !w) return false;
     const full = pvNorm(text); if (full.length < 2) return false;
@@ -4520,6 +4520,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const el = hits[Math.min(nth || 0, hits.length - 1)];
       const top = el.getBoundingClientRect().top + w.scrollY - w.innerHeight / 3;
       try { w.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
+      if (quiet) return true;
       if (!d.getElementById('pv-follow-css')) { const st = d.createElement('style'); st.id = 'pv-follow-css'; st.textContent = '.pv-follow{outline:3px solid #f59e0b!important;outline-offset:2px;background-color:#fff3c4!important;transition:background-color .4s}'; (d.head || d.body).appendChild(st); }
       d.querySelectorAll('.pv-follow').forEach((x) => x.classList.remove('pv-follow'));
       el.classList.add('pv-follow'); clearTimeout(fr.__hl); fr.__hl = setTimeout(() => { try { el.classList.remove('pv-follow'); } catch (e) {} }, 1800);
@@ -4528,14 +4529,45 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return false;
   }
   // Follows a field of the form (fields: all the form's fields, in order, to tell apart texts that repeat).
-  function pvFollowField(fr, f, fields) {
+  // line: the text to look for (default: the line the cursor is on); quiet: without marking it (when scrolling).
+  function pvFollowField(fr, f, fields, line, quiet) {
     if (!fr || !f) return;
     clearTimeout(fr.__ft);
+    if (!quiet) fr.__byField = Date.now();
     fr.__ft = setTimeout(() => {
-      const line = pvCaretLine(f); const n = pvNorm(line).slice(0, 40); if (n.length < 2) return;
+      if (line == null) line = pvCaretLine(f); const n = pvNorm(line).slice(0, 40); if (n.length < 2) return;
       const nth = fields.slice(0, fields.indexOf(f)).filter((x) => pvNorm(x.value).includes(n)).length;
-      pvFollow(fr, line, nth);
-    }, 120);
+      pvFollow(fr, line, nth, quiet);
+    }, quiet ? 0 : 120);
+  }
+  // Scrolling the editing moves the preview with it: to the text at the top of what is seen of the editing.
+  // The same in every editor of a report or a summary. root: the editing (or its page); fields(): its text fields.
+  function pvScrollSync(root, fr, fields) {
+    let t = null;
+    const onScroll = (e) => {
+      if (!root.isConnected || !fr.isConnected) { document.removeEventListener('scroll', onScroll, true); return; }
+      const tg = e.target; const el = tg && tg.nodeType === 1 && tg !== document.documentElement && tg !== document.body ? tg : null;
+      if (el && !el.contains(root) && !root.contains(el)) return;
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (!fr.isConnected || fr.style.display === 'none' || !fr.offsetParent) return;
+        // Right after the preview went to a field that was clicked / typed in (the page also scrolls to it then).
+        if (Date.now() - (fr.__byField || 0) < 600) return;
+        const fs = fields(); if (!fs.length) return;
+        // The top of what is seen of the editing: the box that scrolled, the editing itself, or the screen.
+        const box = el && !/^(TEXTAREA|INPUT)$/.test(el.tagName) ? el : null;
+        const top = Math.max(0, root.getBoundingClientRect().top, box ? box.getBoundingClientRect().top : 0) + 8;
+        const f = fs.find((x) => { const r = x.getBoundingClientRect(); return r.height && r.bottom > top && pvNorm(x.value).length >= 2; });
+        if (!f) return;
+        // A long field that is partly above: its line that is at the top.
+        const r = f.getBoundingClientRect(); const lines = String(f.value).split('\n');
+        const at = r.top < top ? Math.min(lines.length - 1, Math.floor(((top - r.top + f.scrollTop) / Math.max(1, f.scrollHeight || r.height)) * lines.length)) : 0;
+        let line = ''; for (let k = at; k < lines.length && pvNorm(line).length < 3; k++) line = lines[k];
+        if (pvNorm(line).length < 3) line = lines.reduce((a, b) => (pvNorm(b).length > pvNorm(a).length ? b : a), '');
+        pvFollowField(fr, f, fs, line, true);
+      }, 140);
+    };
+    document.addEventListener('scroll', onScroll, true);
   }
   const repFollow = (page, ta) => pvFollowField($('[data-repframe]', page), ta, $$('textarea[data-u]', page));
   // The client's file in the preview: the file itself as a page (exported from Google Docs), so it can follow the
@@ -5170,6 +5202,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       box.addEventListener('focusin', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) { lastTa = ta; repFollow(page, ta); } });
       box.addEventListener('click', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) repFollow(page, ta); });
       box.addEventListener('keyup', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta && /^(Arrow(Up|Down)|PageUp|PageDown|Enter)$/.test(e.key)) repFollow(page, ta); });
+      { const fr = $('[data-repframe]', page); if (fr) pvScrollSync(box, fr, () => $$('textarea[data-u]', page)); }
       // Where a picture added from the row's menu goes: the cell last edited in the row, else a cell that already
       // has pictures, else the row's last cell.
       const picKey = (scope) => {
@@ -10103,6 +10136,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     body.addEventListener('focusin', follow);
     body.addEventListener('click', follow);
     body.addEventListener('keyup', (e) => { if (/^(Arrow(Up|Down)|PageUp|PageDown|Enter)$/.test(e.key)) follow(e); });
+    pvScrollSync(body, pvFrame, pvFields);
     pvBtn.addEventListener('click', () => {
       const show = pvFrame.style.display === 'none';
       pvFrame.style.display = show ? '' : 'none';
