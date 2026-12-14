@@ -8263,9 +8263,24 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // there into any section of a report.
   const docOk = (p) => !!(p && p.driveFolder && GOOGLE && G.valid() && G.drive && G.drive.docUpload);
   const docCache = {};
+  // Photos saved from this browser in the last minutes: Drive's search finds a new file only after a while, so
+  // right after an upload some of the photos were missing from the gallery (as if they had not been saved).
+  // They are added to the list until Drive's search shows them.
+  const docJust = {};
   const docList = (p, fresh) => {
-    if (fresh || !docCache[p.driveFolder]) docCache[p.driveFolder] = G.drive.docPhotos(p.driveFolder, 600, 80).catch((e) => { delete docCache[p.driveFolder]; throw e; });
-    return docCache[p.driveFolder];
+    const key = p.driveFolder;
+    if (fresh || !docCache[key]) {
+      docCache[key] = G.drive.docPhotos(key, 600, 80).then((res) => {
+        const since = Date.now() - 10 * 60 * 1000;
+        const just = (docJust[key] = (docJust[key] || []).filter((f) => f.at > since));
+        const have = new Set(res.files.map((f) => f.id));
+        const add = just.filter((f) => !have.has(f.id));
+        if (!add.length) return res;
+        const files = add.concat(res.files).sort((a, b) => (b.day + b.createdTime).localeCompare(a.day + a.createdTime));
+        return Object.assign({}, res, { files });
+      }).catch((e) => { delete docCache[key]; throw e; });
+    }
+    return docCache[key];
   };
   const two = (n) => String(n).padStart(2, '0');
   // A photo straight from the camera is called by the time it was taken ("2026-11-25 14-32-05.jpg"); a photo from
@@ -8287,7 +8302,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let ok = 0;
     while (docQueue.length) {
       const q = docQueue[0];
-      try { await G.drive.docUpload(q.folder, q.date, q.name, q.file); docQueue.shift(); ok++; delete docCache[q.folder]; }
+      try {
+        const up = await G.drive.docUpload(q.folder, q.date, q.name, q.file); docQueue.shift(); ok++; delete docCache[q.folder];
+        if (up && up.id) { docBlobUrl.set(up.id, URL.createObjectURL(q.file)); (docJust[q.folder] = docJust[q.folder] || []).push(Object.assign({ mimeType: q.file.type || 'image/jpeg', createdTime: new Date().toISOString(), at: Date.now() }, up)); }
+      }
       catch (e) {
         if (docNet(e) && ++q.tries < 40) { docRetryT = setTimeout(docFlush, 30000); break; }
         docQueue.shift(); toast(docErr(e));
@@ -8327,7 +8345,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const f = files[i], name = docFileName(f, date, camera && files.length === 1);
       let err = null;
       for (let t = 0; t < 2; t++) {
-        try { await G.drive.docUpload(p.driveFolder, date, name, f); ok++; err = null; break; }
+        try {
+          const up = await G.drive.docUpload(p.driveFolder, date, name, f); ok++; err = null;
+          if (up && up.id) docBlobUrl.set(up.id, URL.createObjectURL(f));
+          if (up && up.id) (docJust[p.driveFolder] = docJust[p.driveFolder] || []).push(Object.assign({ mimeType: f.type || 'image/jpeg', createdTime: new Date().toISOString(), at: Date.now() }, up));
+          break;
+        }
         catch (e) { err = e; if (!docNet(e)) break; await new Promise((r) => setTimeout(r, 2500)); }
       }
       if (!err) continue;
@@ -8350,10 +8373,32 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const docThumbUrl = (f) => (f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s400') : '');
   const docThumb = (f, attrs) => `<button type="button" class="doc-th" data-docid="${esc(f.id)}" ${attrs || ''} title="${esc(f.name)}"><img alt="" loading="lazy" referrerpolicy="no-referrer" ${docThumbUrl(f) ? `src="${esc(docThumbUrl(f))}"` : ''} data-docimg="${esc(f.id)}"></button>`;
   // A thumbnail Drive does not hand over (or not yet made): the file itself.
+  // The photo itself, for a thumbnail Drive does not hand over: kept by id (a redraw does not download it again), and a
+  // photo uploaded from this browser shows from the phone's copy at once. The downloads are full-size photos, so
+  // only the ones on the screen are loaded, three at a time (before, all of them at once made the gallery slow).
+  const docBlobUrl = new Map();
+  const docBlobWait = []; let docBlobRun = 0;
+  function docBlobNext() {
+    while (docBlobRun < 3 && docBlobWait.length) {
+      const [id, cb] = docBlobWait.shift();
+      if (docBlobUrl.has(id)) { cb(docBlobUrl.get(id)); continue; }
+      docBlobRun++;
+      G.drive.readBlob(id).then((b) => { const u = URL.createObjectURL(b); docBlobUrl.set(id, u); cb(u); }).catch(() => {})
+        .finally(() => { docBlobRun--; docBlobNext(); });
+    }
+  }
+  const docBlobGet = (id, cb) => { if (docBlobUrl.has(id)) cb(docBlobUrl.get(id)); else { docBlobWait.push([id, cb]); docBlobNext(); } };
+  const docSeen = typeof IntersectionObserver === 'function' ? new IntersectionObserver((ents) => ents.forEach((e) => {
+    if (!e.isIntersecting) return; docSeen.unobserve(e.target); e.target.__docLoad && e.target.__docLoad();
+  }), { rootMargin: '300px' }) : null;
   function fixDocThumbs(root) {
     $$('img[data-docimg]', root).forEach((im) => {
-      const load = () => { if (im.dataset.tried) return; im.dataset.tried = '1'; G.drive.readBlob(im.dataset.docimg).then((b) => { im.src = URL.createObjectURL(b); }).catch(() => {}); };
-      if (!im.getAttribute('src')) load(); else im.addEventListener('error', load, { once: true });
+      const id = im.dataset.docimg;
+      if (docBlobUrl.has(id) && !im.getAttribute('src')) { im.src = docBlobUrl.get(id); im.dataset.tried = '1'; }
+      const load = () => { if (im.dataset.tried) return; im.dataset.tried = '1'; docBlobGet(id, (u) => { if (im.dataset.docimg === id) im.src = u; }); };
+      const later = () => { if (docSeen) { im.__docLoad = load; docSeen.observe(im); } else load(); };
+      if (!im.getAttribute('src')) later();
+      else im.addEventListener('error', () => { if (docBlobUrl.has(id)) { im.src = docBlobUrl.get(id); im.dataset.tried = '1'; } else load(); }, { once: true });
     });
   }
   const docDays = (files) => {
