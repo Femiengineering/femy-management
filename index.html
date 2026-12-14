@@ -5808,29 +5808,46 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   async function docUploadByDate(p, files, camera) {
     const by = new Map();
     files.forEach((f) => { const d = camera || !f.lastModified ? todayStr() : toISO(new Date(f.lastModified)); if (!by.has(d)) by.set(d, []); by.get(d).push(f); });
-    let n = 0;
-    for (const [d, l] of by) n += await docUpload(p, d, l, camera);
-    return { n, days: Array.from(by.keys()).sort() };
+    let n = 0; const st = { queued: 0, bad: [] };
+    for (const [d, l] of by) n += await docUpload(p, d, l, camera, st);
+    return { n, days: Array.from(by.keys()).sort(), queued: st.queued, bad: st.bad };
   }
   // A copy in memory of each photo (see photo-markup.js): on Android a photo read later from the phone's storage
   // can no longer be sent, and the upload failed as if there were no connection.
   // Some Android pickers hand a photo without its type: Drive then keeps it as a plain file and it does not show in the gallery.
   const imgType = (n) => { const x = (/\.(\w+)$/.exec(n || '') || [])[1]; return { png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif' }[(x || '').toLowerCase()] || 'image/jpeg'; };
+  // -> the copies; .unread: the names of the photos that could not be read.
   async function photosInMemory(files) {
-    const out = [];
+    const out = [], unread = [];
     for (const f of files) {
       if (f.__pmMem || typeof f.arrayBuffer !== 'function') { out.push(f); continue; }
-      try { const c = new File([await f.arrayBuffer()], f.name || 'photo.jpg', { type: f.type || imgType(f.name), lastModified: f.lastModified || Date.now() }); c.__pmMem = true; out.push(c); }
-      catch (e) { toast('לא ניתן לקרוא את ' + (f.name || 'התמונה') + ' מהטלפון. נסו לבחור אותה שוב'); }
+      let c = null;
+      // A photo that was just taken may still be being written: tried again a moment later.
+      for (let t = 0; t < 3 && !c; t++) {
+        try { c = new File([await f.arrayBuffer()], f.name || 'photo.jpg', { type: f.type || imgType(f.name), lastModified: f.lastModified || Date.now() }); }
+        catch (e) { if (t < 2) await new Promise((r) => setTimeout(r, 800)); }
+      }
+      if (c) { c.__pmMem = true; out.push(c); } else unread.push(f.name || 'תמונה');
     }
+    out.unread = unread;
     return out;
   }
   async function docAddPhotos(p, files, camera) {
+    const all = files;
     files = await photosInMemory(files);
-    if (!files.length) return { n: 0, days: [] };
+    const unread = files.unread;
+    if (!files.length) { toast('לא ניתן לקרוא את התמונות מהטלפון. נסו לבחור אותן שוב', 6000); return { n: 0, days: [] }; }
     toast(files.length > 1 ? 'מעלה ' + files.length + ' תמונות ל-Drive...' : 'מעלה את התמונה ל-Drive...');
     const r = await docUploadByDate(p, files, camera);
-    if (r.n) toast((r.n === 1 ? 'התמונה נשמרה' : r.n + ' תמונות נשמרו') + ' בתיקיית ' + G.drive.docName + ' / ' + r.days.join(', '));
+    if (unread.length) r.bad.push(...unread.map((nm) => [nm, { message: 'לא ניתן לקרוא אותה מהטלפון' }]));
+    if (r.n === all.length) toast((r.n === 1 ? 'התמונה נשמרה' : r.n + ' תמונות נשמרו') + ' בתיקיית ' + G.drive.docName + ' / ' + r.days.join(', '));
+    else {
+      // Not all of them: one message that says how many were saved, how many wait for the connection and which failed.
+      const parts = [all.length > 1 ? `${r.n} מתוך ${all.length} תמונות נשמרו ב-Drive` : 'התמונה לא נשמרה ב-Drive'];
+      if (r.queued) parts.push((r.queued === 1 ? 'תמונה אחת ממתינה' : r.queued + ' ממתינות') + ' לחיבור ל-Google ותישמר אוטומטית (השאירו את האתר פתוח)');
+      if (r.bad.length) parts.push('לא נשמרו: ' + r.bad.map((x) => x[0]).join(', ') + ' (' + (r.bad[0][1].status ? docErr(r.bad[0][1]) : r.bad[0][1].message || docErr(r.bad[0][1])) + ')');
+      toast(parts.join('. '), 9000);
+    }
     return r;
   }
   const docBigUrl = (f) => (f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s1600') : '');
@@ -8299,20 +8316,34 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const mailGoing = typeof mbPending !== 'undefined' && mbPending.size;
     if (docQueue.length || mailOpen || mailGoing) { e.preventDefault(); e.returnValue = ''; }
   });
-  async function docUpload(p, date, files, camera) {
-    let ok = 0;
+  // Each photo on its own: one that fails does not stop the ones after it (before, the first failure dropped all the
+  // rest, so only part of a batch from the phone was saved). A photo that fails for the connection is tried once
+  // more after a moment, then waits in the queue; a photo that fails for another reason is named at the end.
+  // st (optional): { queued, bad } add up there, and the caller tells the user once (no toasts here).
+  async function docUpload(p, date, files, camera, st) {
+    let ok = 0, queued = 0; const bad = [];
+    const queue = (x, name) => { docQueue.push({ folder: p.driveFolder, date, name, file: x, tries: 0 }); queued++; };
     for (let i = 0; i < files.length; i++) {
       const f = files[i], name = docFileName(f, date, camera && files.length === 1);
-      try { await G.drive.docUpload(p.driveFolder, date, name, f); ok++; }
-      catch (e) {
-        if (docNet(e)) {
-          files.slice(i).forEach((x, j) => docQueue.push({ folder: p.driveFolder, date, name: j ? docFileName(x, date, false) : name, file: x, tries: 0 }));
-          toast('אין כרגע חיבור ל-Google. ' + (files.length - i === 1 ? 'התמונה תישמר' : 'התמונות יישמרו') + ' ב-Drive אוטומטית כשהחיבור יחזור (השאירו את האתר פתוח)');
-          clearTimeout(docRetryT); docRetryT = setTimeout(docFlush, 8000); docBar();
-        } else toast(docErr(e));
+      let err = null;
+      for (let t = 0; t < 2; t++) {
+        try { await G.drive.docUpload(p.driveFolder, date, name, f); ok++; err = null; break; }
+        catch (e) { err = e; if (!docNet(e)) break; await new Promise((r) => setTimeout(r, 2500)); }
+      }
+      if (!err) continue;
+      if (docNet(err)) {
+        // The connection is down: this photo and the rest wait, instead of each one waiting for its own retries.
+        queue(f, name); files.slice(i + 1).forEach((x) => queue(x, docFileName(x, date, false)));
         break;
       }
+      bad.push([f.name || 'תמונה', err]);
     }
+    if (st) { st.queued += queued; st.bad.push(...bad); if (queued) { clearTimeout(docRetryT); docRetryT = setTimeout(docFlush, 8000); docBar(); } }
+    else if (queued) {
+      toast('אין כרגע חיבור ל-Google. ' + (queued === 1 ? 'תמונה אחת תישמר' : queued + ' תמונות יישמרו') + ' ב-Drive אוטומטית כשהחיבור יחזור (השאירו את האתר פתוח)');
+      clearTimeout(docRetryT); docRetryT = setTimeout(docFlush, 8000); docBar();
+    }
+    if (!st && bad.length) toast(bad.length === 1 ? docErr(bad[0][1]) + ' (' + bad[0][0] + ')' : bad.length + ' תמונות לא נשמרו: ' + bad.map((x) => x[0]).join(', ') + '. ' + docErr(bad[0][1]));
     if (ok) delete docCache[p.driveFolder];
     return ok;
   }
@@ -15032,9 +15063,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2200);
   }
   // ---------- A new version of the site ----------
   // A page left open keeps running the code it was loaded with, so a fix (like sharing the protocols) reached a
