@@ -691,6 +691,7 @@ label.ptk-photo { margin: 0; }
 .gal-new h3 { color: var(--primary); }
 .gal-day h3 { font-size: 14px; margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .gal-day h3 small { color: var(--muted); font-weight: 500; }
+.gal-day h3 .gal-dl { float: inline-end; font-size: 12px; padding: 2px 8px; min-height: 0; }
 .gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 6px; }
 .gal-grid .doc-th, .gal-grid .doc-up { width: auto; height: auto; aspect-ratio: 4 / 3; }
 @media (max-width: 700px) { .gal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; } }
@@ -5861,6 +5862,28 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   //   (which returns true to close the preview). plainAdd: also a button that adds the photo as it is (file = null).
   //   isSel / onSel: a "בחירה" button that marks the photo for adding several at once.
   // Without opts the marked photo can only be downloaded.
+  // A photo's name for download: its name in Drive, with an extension.
+  const docDlName = (f) => { const n = (f.name || 'photo').trim(); return /\.\w{2,5}$/.test(n) ? n : n + '.jpg'; };
+  // All the photos of one day in one ZIP file ("<project> <date>.zip"), the originals from Drive.
+  async function docDownloadDay(p, day, files, btn) {
+    if (btn) { if (btn.disabled) return; btn.disabled = true; }
+    const label = btn ? btn.textContent : '';
+    try {
+      const JSZip = await loadJSZip(); const zip = new JSZip(); const used = new Set(); let n = 0;
+      for (const f of files) {
+        if (btn) btn.textContent = `⬇ ${n + 1}/${files.length}...`;
+        try {
+          const base = docDlName(f); let name = base;
+          for (let k = 2; used.has(name); k++) name = base.replace(/(\.\w+)$/, ` (${k})$1`);
+          used.add(name); zip.file(name, await G.drive.readBlob(f.id)); n++;
+        } catch (x) { /* a photo that cannot be read is left out */ }
+      }
+      if (!n) { toast('לא ניתן להוריד את התמונות'); return; }
+      downloadBlob(`${(p.name || 'תמונות').replace(/[\\/:*?"<>|]/g, ' ').trim()} ${day}.zip`, await zip.generateAsync({ type: 'blob' }));
+      toast(n === files.length ? `${n} תמונות הורדו` : `${n} מתוך ${files.length} תמונות הורדו`);
+    } catch (x) { toast('ההורדה נכשלה'); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
+  }
   function openLightbox(files, i, opts) {
     opts = opts || {};
     const bg = document.createElement('div'); bg.className = 'lb';
@@ -5869,6 +5892,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <button type="button" class="lb-mk${add ? ' lb-pri' : ''}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ)${add ? ' ואז ' + esc(opts.addLabel || 'הוספה') : ' והורדה'}">✏️ ${add ? 'סימון והוספה' : 'סימון והורדה'}</button>
       ${add && opts.plainAdd ? `<button type="button" class="lb-mk" data-lbadd title="בלי סימון">➕ ${esc(opts.addLabel || 'הוספה')}</button>` : ''}
       ${opts.onSel ? '<button type="button" class="lb-mk" data-lbsel title="בחירת התמונה, כדי להוסיף כמה תמונות יחד"></button>' : ''}
+      <button type="button" class="lb-mk" data-lbdl title="הורדת התמונה המקורית למחשב או לטלפון">⬇ הורדה</button>
       <a class="lb-a" target="_blank" rel="noopener">פתיחה ב-Drive ↗</a><button type="button" class="lb-x" title="סגירה (Esc)">✕</button></div>
       <button type="button" class="lb-nav lb-prev" title="הקודמת">›</button><img alt=""><button type="button" class="lb-nav lb-next" title="הבאה">‹</button>`;
     document.body.appendChild(bg);
@@ -5896,6 +5920,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       busy = true;
       try { if (await opts.onAdd(f, file)) close(); } finally { busy = false; }
     };
+    // The photo as it is in Drive (full size), downloaded under its own name.
+    $('[data-lbdl]', bg).addEventListener('click', async () => {
+      const f = files[i];
+      try { toast('מוריד את התמונה...'); downloadBlob(docDlName(f), await G.drive.readBlob(f.id)); }
+      catch (x) { toast('לא ניתן להוריד את התמונה'); }
+    });
     // Marking a saved photo: opens in the editor at full size; the marked copy is added (onAdd) or downloaded.
     $('.lb-mk', bg).addEventListener('click', async () => {
       if (busy) return;
@@ -5977,7 +6007,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const recent = days.length ? res.files.filter((f) => (f.createdTime || '') >= since && f.day !== days[0][0]).sort((a, b) => (b.createdTime || '').localeCompare(a.createdTime || '')) : [];
         box.innerHTML = (up || recent.length ? `<section class="gal-day gal-new"><h3>🆕 נוספו לאחרונה <small>${recent.length ? recent.length + ' תמונות · מופיעות גם בתאריך שבו צולמו' : ''}</small></h3><div class="gal-grid">${up}${recent.map((f) => docThumb(f)).join('')}</div></section>` : '')
           + (days.length ? `<nav class="gal-days">${days.map(([d, l]) => `<a href="#" data-galday="${esc(d)}">${esc(fmtDate(d) || d)} <small>${l.length}</small></a>`).join('')}</nav>` : '')
-          + days.map(([d, l]) => `<section class="gal-day" id="gal-${esc(d)}"><h3>${esc(dayLabel(d))} <small>${l.length} תמונות</small></h3><div class="gal-grid">${l.map((f) => docThumb(f)).join('')}</div></section>`).join('')
+          + days.map(([d, l]) => `<section class="gal-day" id="gal-${esc(d)}"><h3>${esc(dayLabel(d))} <small>${l.length} תמונות</small> <button type="button" class="btn sm gal-dl" data-galdl="${esc(d)}" title="הורדת כל התמונות של היום בקובץ ZIP אחד">⬇ הורדה</button></h3><div class="gal-grid">${l.map((f) => docThumb(f)).join('')}</div></section>`).join('')
           || `<div class="hint">עוד אין תמונות. לחצו "צילום" או "העלאת תמונות", והן יישמרו ב-Drive בתיקייה "${esc(p.name)} / ${esc(G.drive.docName)} / ${esc(todayStr())}" לפי התאריך.</div>`;
         fixDocThumbs(box);
         const all = days.reduce((a, x) => a.concat(x[1]), recent.slice());
@@ -5989,6 +6019,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           return n > 0;
         } };
         $$('.doc-th', box).forEach((b, i) => b.addEventListener('click', () => { if (all[i]) openLightbox(all, i, galAdd); }));
+        $$('[data-galdl]', box).forEach((b) => b.addEventListener('click', () => { const day = days.find((x) => x[0] === b.dataset.galdl); if (day) docDownloadDay(p, day[0], day[1], b); }));
         $$('[data-galday]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const s = document.getElementById('gal-' + a.dataset.galday); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
       }).catch((e) => { if (document.body.contains(box)) box.innerHTML = `<div class="hint">${esc(docErr(e))}</div>`; });
     };
