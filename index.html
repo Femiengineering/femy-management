@@ -6948,6 +6948,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const body = $('.fpv-body', el);
     const alive = () => fpv.f === f;
     const read = G.gmail.attachment(m.id, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
+    let ready = null; read.then((b) => { ready = b; }, () => {});
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
     $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
     // By mail: a new message with the file attached. By WhatsApp: on a phone, the share sheet with the file itself;
@@ -6956,10 +6957,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const fb = $('[data-fpfile]', el); if (fb) fb.addEventListener('click', () => fileMailAttachments(m, [f], false));
     $('[data-fpwa]', el).addEventListener('click', async () => {
       if (!IS_MOBILE) { waViaDownload('mail:' + m.id + ':' + f.name, async () => ({ name: f.name, blob: await read })); return; }
-      let b; try { b = await read; } catch (x) { toast('הקובץ לא נטען: ' + gErr(x)); return; }
-      if (await shareFiles(navigator, f.name, b)) return;
-      window.open('https://wa.me/?text=' + encodeURIComponent(f.name), '_blank', 'noopener');
-      toast('הדפדפן הזה לא יכול לשתף את הקובץ ישירות: וואטסאפ נפתח עם שם הקובץ');
+      if (!ready) { fpvToast('מכין את הקובץ... לחצו שוב על וואטסאפ בעוד רגע'); read.then(() => fpvToast('הקובץ מוכן: לחצו על וואטסאפ'), (x) => fpvToast('הקובץ לא נטען: ' + gErr(x))); return; }
+      const r = await shareFiles(navigator, f.name, ready);
+      if (r === 'again') fpvToast('הקובץ מוכן: לחצו שוב על וואטסאפ');
+      else if (r !== 'ok') waSaveOnPhone(f.name, ready, r === 'no' ? 'הדפדפן הזה לא משתף קבצים.' : '');
     });
     const pb = $('[data-fpprint]', el);
     if (pb) pb.addEventListener('click', () => {
@@ -7027,8 +7028,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     fpvToast('כדי שקבצים ייפתחו ישר בתוכנה במחשב, צריך התקנה חד-פעמית קטנה (פרטים בתחתית החלון)');
   }
   // The file itself (Google Docs/Sheets/Slides as Office files), with the name to send it under.
+  // On a phone, Google Docs/Sheets/Slides come as PDF: the phone shares PDF with WhatsApp, not Office files.
+  const gExportOf = (f) => { const ex = GEXPORT[gKind(f)]; return ex && IS_MOBILE ? ['application/pdf', 'pdf', ex[2]] : ex; };
   async function driveFileBlob(f) {
-    const ex = GEXPORT[gKind(f)];
+    const ex = gExportOf(f);
     if (gKind(f) && !ex) return null;
     const name = ex && !new RegExp('\\.' + ex[1] + '$', 'i').test(f.name) ? f.name + '.' + ex[1] : f.name;
     if (fpv.f === f && fpv.blob) return { name, blob: fpv.blob };
@@ -7084,16 +7087,34 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   const SHARE_MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
     bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml', txt: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm',
     mpeg: 'video/mpeg', mpg: 'video/mpeg', mp3: 'audio/mpeg', m4a: 'audio/x-m4a', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg' };
-  // The phone's share sheet with the file itself, under its clear name. true: shared or cancelled by the person;
-  // false: this browser cannot share it (a Word/Excel file in Chrome, an old browser), and the caller sends a link.
+  const EXT_OF_MIME = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'image/tiff': 'tif',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'text/plain': 'txt', 'text/csv': 'csv', 'audio/mpeg': 'mp3' };
+  // The name to share a file under: clear, and with its extension (WhatsApp and Chrome go by it).
+  const shareNameOf = (name, type) => { const n = shareName(name); const e = EXT_OF_MIME[String(type || '').split(';')[0].trim().toLowerCase()]; return /\.[a-z0-9]{1,5}$/i.test(n) || !e ? n : n + '.' + e; };
+  // The phone's share sheet with the file itself, under its clear name. 'ok': shared, or the person closed the
+  // sheet; 'type': Chrome on the phone does not share this kind of file (only PDF, pictures, video, audio, text: not
+  // Word, Excel, DWG, ZIP); 'again': the browser wants a fresh tap (the file took long to get ready); 'no': this
+  // browser cannot share files.
   async function shareFiles(nav, name, blob, Fc) {
-    if (!nav.share || !nav.canShare || !blob) return false;
-    const n = shareName(name);
+    if (!nav.share || !nav.canShare || !blob) return 'no';
+    const n = shareNameOf(name, blob.type);
     const ext = ((n.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+    if (!SHARE_MIME[ext] && !ios) return 'type';
     const file = new (Fc || File)([blob], n, { type: SHARE_MIME[ext] || blob.type || 'application/octet-stream' });
-    if (!nav.canShare({ files: [file] })) return false;
-    try { await nav.share({ files: [file] }); return true; }
-    catch (e) { return !!(e && e.name === 'AbortError'); }
+    if (!nav.canShare({ files: [file] })) return SHARE_MIME[ext] ? 'no' : 'type';
+    try { await nav.share({ files: [file] }); return 'ok'; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return 'ok';
+      if (e && e.name === 'NotAllowedError' && !(navigator.userActivation && navigator.userActivation.isActive)) return 'again';
+      return SHARE_MIME[ext] ? 'no' : 'type';
+    }
+  }
+  // A file the phone cannot hand to WhatsApp from the site: it is saved on the phone, and sent from WhatsApp's 📎.
+  function waSaveOnPhone(name, blob, why) {
+    const n = shareNameOf(name, blob.type);
+    downloadBlob(n, blob);
+    fpvToast((why || 'הטלפון לא מעביר קובץ מהסוג הזה מהאתר לוואטסאפ.') + ' הקובץ "' + n + '" נשמר בהורדות בטלפון: בוואטסאפ לחצו 📎 ← מסמך ובחרו אותו');
   }
   // On a computer, a file that is not in Google Drive for desktop (a mail attachment, a Google Doc): it is
   // downloaded under its own name, and the helper (version 5) takes it from the Downloads folder, copies it and
@@ -7148,18 +7169,26 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   // On a phone: the phone's share sheet with the file itself, under its clear name (WhatsApp is in it). The file was
   // read ahead when the preview opened, so the sheet opens on the tap; when it is not ready yet, the person taps again.
-  // A file the phone's browser cannot share (Word/Excel in Chrome) goes to WhatsApp as a link to it in Drive.
+  // A Google Doc goes as PDF. A file the phone's browser cannot share (Word, Excel, DWG in Chrome) is saved on the
+  // phone, to be sent from WhatsApp's 📎; WhatsApp gets a link to Drive only when the file cannot be read at all.
   async function shareFileMobile(f) {
     const nav = navigator;
-    const ex = GEXPORT[gKind(f)];
+    const ex = gExportOf(f);
     const name = ex && !new RegExp('\\.' + ex[1] + '$', 'i').test(f.name) ? f.name + '.' + ex[1] : f.name;
-    if (fpv.f === f && fpv.blob && await shareFiles(nav, name, fpv.blob)) return;
-    if (fpv.f === f && !fpv.blob && GOOGLE && G.valid() && nav.share && nav.canShare && !(gKind(f) && !ex)) {
-      fpvToast('מכין את הקובץ... לחצו שוב על וואטסאפ בעוד רגע');
-      driveFileBlob(f).then(() => fpvToast('הקובץ מוכן: לחצו על וואטסאפ')).catch(() => {});
+    const canRead = GOOGLE && G.valid() && !(gKind(f) && !ex);
+    if (fpv.f === f && fpv.blob) {
+      const r = await shareFiles(nav, name, fpv.blob);
+      if (r === 'ok') return;
+      if (r === 'again') { fpvToast('הקובץ מוכן: לחצו שוב על וואטסאפ'); return; }
+      waSaveOnPhone(name, fpv.blob, r === 'no' ? 'הדפדפן הזה לא משתף קבצים.' : '');
       return;
     }
-    // No file sharing for this file in this browser: WhatsApp with a link to the file in Drive.
+    if (canRead) {
+      fpvToast('מכין את הקובץ... לחצו שוב על וואטסאפ בעוד רגע');
+      driveFileBlob(f).then(() => fpvToast('הקובץ מוכן: לחצו על וואטסאפ'), (e) => fpvToast('הקובץ לא נטען: ' + gErr(e)));
+      return;
+    }
+    // The file cannot be read here (not connected to Google, a Google Form...): WhatsApp with a link to it in Drive.
     location.href = 'https://wa.me/?text=' + encodeURIComponent(f.name + '\n' + driveFileUrl(f));
   }
   async function downloadDriveFile(f, toOpen) {
