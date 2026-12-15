@@ -1348,6 +1348,8 @@ label.ptk-photo { margin: 0; }
 .dtiles .dfile .g-pick { position: absolute; top: 6px; inset-inline-end: 6px; padding: 2px; opacity: .35; transition: opacity .12s; }
 .dtiles .dfile:hover .g-pick, .dtiles .dfile .g-pick:focus-within, .picking .dfile .g-pick, .dfile.picked .g-pick { opacity: 1; }
 .dtiles .dfile.picked, .g-file.picked { background: var(--primary-soft); border-color: var(--primary); }
+.pick-frame { position: fixed; z-index: 90; pointer-events: none; border: 1.5px solid var(--primary); background: rgba(37,99,235,.12); border-radius: 4px; }
+.drag-picking, .drag-picking * { user-select: none; cursor: crosshair; }
 .pick-bar { position: sticky; bottom: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--primary); border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.14); }
 .pick-bar .pick-names { flex: 1; min-width: 120px; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 560px) { .dtiles .dfile { min-height: 96px; padding: 12px 6px 8px; } .dtiles .dfile .dt-ic { font-size: 30px; } }
@@ -7120,6 +7122,55 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $('[data-pkclear]', b).addEventListener('click', () => { sel.clear(); here.forEach((cb) => { cb.checked = false; cb.closest('.g-file').classList.remove('picked'); }); bar(); });
     }
     bar();
+    box._pdfHere = here; box._pdfBar = bar;
+    if (!box._pdfDrag) { box._pdfDrag = true; pdfDragSelect(box); }
+  }
+  // Drag selection: pressing the mouse on the list and dragging draws a frame; every PDF the frame touches is ticked
+  // (files already ticked stay ticked). A click without dragging works as before (preview, double click opens).
+  function pdfDragSelect(box) {
+    let st = null;
+    const rectOf = (e) => ({ l: Math.min(st.x, e.clientX), t: Math.min(st.y, e.clientY), r: Math.max(st.x, e.clientX), b: Math.max(st.y, e.clientY) });
+    const move = (e) => {
+      if (!st) return;
+      if (!st.on) {
+        if (Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) < 8) return;
+        st.on = true; box.classList.add('drag-picking');
+        st.frame = document.createElement('div'); st.frame.className = 'pick-frame'; document.body.appendChild(st.frame);
+        st.was = new Map((box._pdfHere || []).map((cb) => [cb, cb.checked]));
+        try { window.getSelection().removeAllRanges(); } catch (x) {}
+      }
+      e.preventDefault();
+      const q = rectOf(e);
+      Object.assign(st.frame.style, { left: q.l + 'px', top: q.t + 'px', width: (q.r - q.l) + 'px', height: (q.b - q.t) + 'px' });
+      let changed = false;
+      st.was.forEach((was, cb) => {
+        if (!document.body.contains(cb)) return;
+        const c = cb.closest('.g-file').getBoundingClientRect();
+        const want = was || (c.left < q.r && c.right > q.l && c.top < q.b && c.bottom > q.t);
+        if (cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change')); changed = true; }
+      });
+      if (changed && box._pdfBar) box._pdfBar();
+    };
+    const up = () => {
+      document.removeEventListener('mousemove', move, true);
+      document.removeEventListener('mouseup', up, true);
+      if (st && st.on) {
+        st.frame.remove(); box.classList.remove('drag-picking');
+        // The click that ends a drag does not open the preview.
+        const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+        document.addEventListener('click', stop, true);
+        setTimeout(() => document.removeEventListener('click', stop, true), 0);
+      }
+      st = null;
+    };
+    box.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || !(box._pdfHere || []).length) return;
+      if (e.target.closest('input,button,select,textarea,label,.pick-bar,.g-crumbs')) return;
+      if (e.target.closest('a')) e.preventDefault(); // no dragging of the file's link
+      st = { x: e.clientX, y: e.clientY, on: false };
+      document.addEventListener('mousemove', move, true);
+      document.addEventListener('mouseup', up, true);
+    });
   }
   async function openPdfsLocal(list) {
     if (!list.length) return;
