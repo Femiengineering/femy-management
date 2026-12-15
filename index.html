@@ -7055,7 +7055,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function fileTap(f, parts, row) {
     if (tap && tap.id === f.id) { clearTimeout(tap.t); tap = null; openFileLocal(f, false, parts); return; }
     if (tap) clearTimeout(tap.t);
-    tap = { id: f.id, t: setTimeout(() => { tap = null; openFilePreview(f, parts, row); }, 280) };
+    tap = { id: f.id, t: setTimeout(() => { tap = null; if (row && row.closest('.picking')) return; openFilePreview(f, parts, row); }, 280) };
   }
   async function openFileLocal(f, folder, partsIn, doc) {
     if (IS_MOBILE) { window.open(driveFileUrl(f), '_blank', 'noopener'); return; } // the Drive app opens it
@@ -7098,7 +7098,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           if (sel.size >= MULTI_MAX) { cb.checked = false; toast(`אפשר לפתוח עד ${MULTI_MAX} קבצים יחד`); return; }
           sel.set(en.f.id, { f: en.f, path: pickPath(en) });
         } else if (!cb.checked) sel.delete(en.f.id);
-        mark(); bar();
+        mark(); bar(); cb.blur();
         const pv = $('#filePreview'); if (sel.size && pv && pv.classList.contains('show')) closeFilePreview();
       });
       mark();
@@ -7145,6 +7145,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const rectOf = (e) => ({ l: Math.min(st.x, e.clientX), t: Math.min(st.y, e.clientY), r: Math.max(st.x, e.clientX), b: Math.max(st.y, e.clientY) });
     const move = (e) => {
       if (!st) return;
+      if (!e.buttons) { up(); return; } // the button was let go outside the page (or over the preview's PDF)
       if (!st.on) {
         if (Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) < 8) return;
         st.on = true; box.classList.add('drag-picking');
@@ -7167,8 +7168,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const up = () => {
       document.removeEventListener('mousemove', move, true);
       document.removeEventListener('mouseup', up, true);
+      window.removeEventListener('blur', up);
+      $$('.pick-frame').forEach((x) => x.remove()); box.classList.remove('drag-picking');
       if (st && st.on) {
-        st.frame.remove(); box.classList.remove('drag-picking');
         // The click that ends a drag does not open the preview.
         const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
         document.addEventListener('click', stop, true);
@@ -7180,9 +7182,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (e.button !== 0 || !(box._pdfHere || []).length) return;
       if (e.target.closest('input,button,select,textarea,label,.pick-bar,.g-crumbs')) return;
       if (e.target.closest('a')) e.preventDefault(); // no dragging of the file's link
+      if (st) up();
       st = { x: e.clientX, y: e.clientY, on: false };
       document.addEventListener('mousemove', move, true);
       document.addEventListener('mouseup', up, true);
+      window.addEventListener('blur', up);
     });
   }
   // Opening several files needs the helper's version 8: a window with the one-time update, and "installed" opens them.
