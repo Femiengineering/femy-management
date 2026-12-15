@@ -7186,7 +7186,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const more = S.items.some((it) => !it.cb.checked);
       b.innerHTML = `<b>נבחרו ${sel.size} קבצים</b>
         <span class="pick-names" title="${esc(all.map((x) => x.f.name).join('\n'))}">${esc(all.map((x) => x.f.name).join(' · '))}</span>
-        <button type="button" class="btn sm primary" data-pkopen title="כל הקבצים שנבחרו נפתחים בתוכנה שלהם במחשב (Enter)">📂 פתיחה יחד בתוכנה במחשב</button>
+        <button type="button" class="btn sm primary" data-pkopen title="כל הקבצים שנבחרו נפתחים בתוכנה שלהם במחשב (Enter)">📂 פתיחה</button>
         ${more ? '<button type="button" class="btn sm" data-pkall title="Ctrl+A">בחירת הכל</button>' : ''}
         <button type="button" class="btn sm" data-pkclear title="Esc">✕ ניקוי</button>`;
       $('[data-pkopen]', b).addEventListener('click', () => openFilesLocal(S.list()));
@@ -7314,10 +7314,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (list && list.length) {
       const one = list.length === 1 ? list[0] : null;
       if (one) {
-        html += add('📂 פתיחה בתוכנה במחשב', () => openOneLocal(one.en), 'Enter');
+        html += add('📂 פתיחה', () => openOneLocal(one.en), 'Enter');
         html += add('👁 תצוגה מקדימה', () => openFilePreview(one.f, enParts(one.en), one.en && $$('.g-file[data-fi]', box).find((r) => r._en === one.en)));
         if (!gKind(one.f)) html += add('📁 פתיחת התיקייה שמכילה את הקובץ', () => openContainingFolder(one.en));
-      } else html += add(`📂 פתיחת ${list.length} הקבצים יחד בתוכנה במחשב`, () => openFilesLocal(list), 'Enter');
+      } else html += add(`📂 פתיחה (${list.length} קבצים)`, () => openFilesLocal(list), 'Enter');
       html += sep;
       html += add('📋 העתקת נתיב' + (one ? '' : 'ים'), async () => {
         const ps = (await Promise.all(list.map((l) => l.path || pickPath(l.en)))).filter(Boolean);
