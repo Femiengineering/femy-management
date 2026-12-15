@@ -1342,6 +1342,14 @@ label.ptk-photo { margin: 0; }
 .dtiles .dfile .g-copy { position: absolute; top: 6px; inset-inline-start: 6px; padding: 1px 5px; font-size: 12px; opacity: 0; transition: opacity .12s; }
 .dtiles .dfile:hover .g-copy, .dtiles .dfile:focus-within .g-copy { opacity: 1; }
 @media (hover: none) { .dtiles .dfile .g-copy { opacity: .7; } }
+/* Several PDFs ticked together, then opened together in their program */
+.g-pick { display: inline-flex; align-items: center; cursor: pointer; flex-shrink: 0; }
+.g-pick input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--primary); }
+.dtiles .dfile .g-pick { position: absolute; top: 6px; inset-inline-end: 6px; padding: 2px; opacity: .35; transition: opacity .12s; }
+.dtiles .dfile:hover .g-pick, .dtiles .dfile .g-pick:focus-within, .picking .dfile .g-pick, .dfile.picked .g-pick { opacity: 1; }
+.dtiles .dfile.picked, .g-file.picked { background: var(--primary-soft); border-color: var(--primary); }
+.pick-bar { position: sticky; bottom: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--primary); border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.14); }
+.pick-bar .pick-names { flex: 1; min-width: 120px; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 560px) { .dtiles .dfile { min-height: 96px; padding: 12px 6px 8px; } .dtiles .dfile .dt-ic { font-size: 30px; } }
 /* Drive file preview: a panel on the side (full screen on a phone) */
 .g-file.fp-on { background: var(--primary-soft); border-radius: 6px; }
@@ -6583,6 +6591,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const preview = (i, row) => { const it = pick(i); fileTap(it.f, projLocalParts(p, it.path.map((c) => c.name).concat([it.f.name])), row); };
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
+      pdfPick(box, (i) => { const it = pick(i); return it && { f: it.f, parts: () => projLocalParts(p, it.path.map((c) => c.name).concat([it.f.name])) }; });
     };
     box.innerHTML = '<div class="hint" style="padding:8px 0">מחפש...</div>';
     let last = 0;
@@ -6629,6 +6638,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const preview = (i, row) => { const f = res.files[Number(i)]; fileTap(f, projLocalParts(p, names.concat([f.name])), row); };
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
+      pdfPick(box, (i) => { const f = res.files[Number(i)]; return f && { f, parts: () => projLocalParts(p, names.concat([f.name])) }; });
     }).catch((e) => {
       if (!alive()) return;
       box.innerHTML = head + `<div class="hint" style="padding:8px 0">לא ניתן לטעון את התיקייה (${esc(gErr(e))}). אפשר להעתיק את הנתיב ולפתוח אותה בסייר הקבצים.</div>`;
@@ -6698,6 +6708,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const preview = (i, row) => fileTap(res.files[Number(i)], null, row);
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
+      pdfPick(box, (i) => { const f = res.files[Number(i)]; return f && { f, parts: null }; });
     }).catch((e) => {
       if (!alive()) return;
       box.innerHTML = head() + `<div class="hint" style="padding:8px 0">לא ניתן לטעון את התיקייה (${esc(gErr(e))}). כדי לראות אותה כאן, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</div>`;
@@ -6725,8 +6736,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // 4 finds files whose names Google Drive for desktop changed on disk (" : * ? at the end of a name...),
   // 5 hands WhatsApp a file the site has just downloaded (a mail attachment, a Google Doc), 6 opens WhatsApp with
   // no text in the message box (the file's name there was sent instead of the file) and shows a Windows notice,
-  // 7 opens Windows' share window with the file itself (pick WhatsApp and the chat: no pasting). 0: not installed.
-  const OPEN_HELPER_VER = 7;
+  // 7 opens Windows' share window with the file itself (pick WhatsApp and the chat: no pasting), 8 opens several
+  // files from one link (PDFs picked together in a files list). 0: not installed.
+  const OPEN_HELPER_VER = 8;
   const WA_HELPER = 7; // the helper version WhatsApp sending needs
   const helperVer = () => { try { return Number(localStorage.getItem(OPEN_HELPER_KEY)) || 0; } catch (e) { return 0; } };
   const openHelper = () => helperVer() > 0;
@@ -7056,6 +7068,76 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     d.body.appendChild(a); a.click(); a.remove();
     (d === document ? toast : fpvToast)(folder ? 'פותח את התיקייה בסייר הקבצים...' : 'פותח את "' + f.name + '" בתוכנה במחשב...');
   }
+  // ---------- Several PDF files at once ----------
+  // In a files list, each PDF has a tick box. The ticked files (also from other folders of the same list) open together
+  // in their program on this computer, through one femy-open:multi/ link (the browser opens one link per click).
+  const MULTI_HELPER = 8; // the helper version that opens several files from one link
+  const MULTI_MAX = 30;
+  const isPdf = (f) => !!f && !f.folder && fileMime(f) === 'application/pdf';
+  // The file's place on this computer, looked up as soon as it is ticked, so that it is ready by the click on "open".
+  const pickPath = (en) => Promise.resolve(typeof en.parts === 'function' ? en.parts() : en.parts).then((pt) => (pt && pt.length ? localPath(pt) : driveLocalPath(en.f))).catch(() => '');
+  // box: the list's element (kept while moving between folders); entryOf(key of a [data-fi] row) -> { f, parts }
+  // (parts: the file's folders as for openFileLocal, or a function that gives them; null: looked up in Drive).
+  function pdfPick(box, entryOf) {
+    if (IS_MOBILE || !box) return;
+    const sel = box._pdfSel || (box._pdfSel = new Map());
+    const here = [];
+    $$('.g-file[data-fi]', box).forEach((r) => {
+      const en = entryOf(r.dataset.fi);
+      if (!en || !isPdf(en.f) || $('.g-pick', r)) return;
+      const lb = document.createElement('label');
+      lb.className = 'g-pick'; lb.title = 'סימון, לפתיחה יחד עם קבצי PDF נוספים';
+      lb.innerHTML = '<input type="checkbox" aria-label="סימון הקובץ">';
+      const cb = lb.firstChild;
+      const mark = () => { cb.checked = sel.has(en.f.id); r.classList.toggle('picked', cb.checked); };
+      lb.addEventListener('click', (e) => e.stopPropagation()); // not the row's click (preview)
+      cb.addEventListener('change', () => {
+        if (cb.checked && !sel.has(en.f.id)) {
+          if (sel.size >= MULTI_MAX) { cb.checked = false; toast(`אפשר לפתוח עד ${MULTI_MAX} קבצים יחד`); return; }
+          sel.set(en.f.id, { f: en.f, path: pickPath(en) });
+        } else if (!cb.checked) sel.delete(en.f.id);
+        mark(); bar();
+      });
+      mark();
+      r.prepend(lb);
+      here.push(cb);
+    });
+    function bar() {
+      let b = $(':scope > .pick-bar', box);
+      box.classList.toggle('picking', sel.size > 0);
+      if (!sel.size) { if (b) b.remove(); return; }
+      if (!b) { b = document.createElement('div'); b.className = 'pick-bar'; box.appendChild(b); }
+      const all = [...sel.values()];
+      const more = here.some((cb) => !cb.checked);
+      b.innerHTML = `<b>${sel.size === 1 ? 'נבחר קובץ PDF אחד' : `נבחרו ${sel.size} קבצי PDF`}</b>
+        <span class="pick-names" title="${esc(all.map((x) => x.f.name).join('\n'))}">${esc(all.map((x) => x.f.name).join(' · '))}</span>
+        <button type="button" class="btn sm primary" data-pkopen title="כל הקבצים המסומנים נפתחים בתוכנה שלהם במחשב">📂 פתיחה יחד בתוכנה במחשב</button>
+        ${more ? '<button type="button" class="btn sm" data-pkall>סימון כל ה-PDF כאן</button>' : ''}
+        <button type="button" class="btn sm" data-pkclear>✕ ניקוי</button>`;
+      $('[data-pkopen]', b).addEventListener('click', () => openPdfsLocal(all));
+      const pa = $('[data-pkall]', b);
+      if (pa) pa.addEventListener('click', () => here.forEach((cb) => { if (!cb.checked && sel.size < MULTI_MAX) { cb.checked = true; cb.dispatchEvent(new Event('change')); } }));
+      $('[data-pkclear]', b).addEventListener('click', () => { sel.clear(); here.forEach((cb) => { cb.checked = false; cb.closest('.g-file').classList.remove('picked'); }); bar(); });
+    }
+    bar();
+  }
+  async function openPdfsLocal(list) {
+    if (!list.length) return;
+    if (helperVer() < MULTI_HELPER) {
+      downloadBlob('femy-open-setup.cmd', new Blob([openHelperSetup()], { type: 'application/octet-stream' }));
+      toast((openHelper() ? 'כדי לפתוח כמה קבצים יחד צריך לעדכן פעם אחת את הפתיחה הישירה.' : 'כדי לפתוח קבצים ישר בתוכנה במחשב צריך התקנה חד-פעמית קטנה.')
+        + ' קובץ ההתקנה ירד: לחיצה כפולה עליו בשורת ההורדות, ואחרי שהאתר נפתח מחדש סמנו שוב ולחצו "פתיחה יחד"', 10000);
+      return;
+    }
+    const paths = await Promise.all(list.map((x) => x.path));
+    const ok = paths.filter(Boolean);
+    const lost = list.length - ok.length;
+    if (!ok.length) { toast('לא ידוע איפה הקבצים נמצאים במחשב. פתחו אותם מתוך תיקיית הפרויקט'); return; }
+    const arg = 'multi/' + encodeURIComponent(ok.join('|'));
+    if (arg.length > 30000) { toast('הנתיבים ארוכים מדי לפתיחה אחת. סמנו פחות קבצים ונסו שוב'); return; }
+    launchHelper(arg);
+    toast(`פותח ${ok.length} קבצים בתוכנה במחשב...` + (lost ? ` (${lost} לא אותרו במחשב)` : ''), 4000);
+  }
   // "פתיחה" before the one-time setup: opens the setup steps in the panel, with the installer button highlighted.
   function askOpenHelper() {
     const el = fpv.el; if (!el) return;
@@ -7338,7 +7420,7 @@ namespace FemyShare {
 function say(t) { sh.Popup(t, 0, 'Femy', 48); }
 var a = WScript.Arguments.length ? String(WScript.Arguments(0)) : '';
 var p = a.replace(/^femy-open:(\/\/)?/i, '').replace(/\/$/, '');
-var act = 'open'; if (/^wadl\//i.test(p)) { act = 'wadl'; p = p.slice(5); } else if (/^wa\//i.test(p)) { act = 'wa'; p = p.slice(3); }
+var act = 'open'; if (/^wadl\//i.test(p)) { act = 'wadl'; p = p.slice(5); } else if (/^wa\//i.test(p)) { act = 'wa'; p = p.slice(3); } else if (/^multi\//i.test(p)) { act = 'multi'; p = p.slice(6); }
 try { p = decodeURIComponent(p); } catch (e) { p = ''; }
 var fso = new ActiveXObject('Scripting.FileSystemObject');
 // A name as Google Drive for desktop may keep it on disk: characters Windows does not allow in names (" : * ? < > |)
@@ -7365,9 +7447,7 @@ if (act === 'wadl') {
   if (!got) { say('הקובץ לא נמצא בתיקיית ההורדות:\n' + dl + '\\' + p + '\n\nאפשר לגרור אותו משורת ההורדות של הדפדפן לצ\'אט בוואטסאפ.'); WScript.Quit(1); }
   p = got; act = 'wa';
 }
-p = p.replace(/\//g, '\\');
 var BAD = /\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|wsc|msi|msp|mst|lnk|scr|hta|reg|cpl|jar|pif|url|scf|inf|dll|sys|ocx|application|appref-ms|msc|gadget|settingcontent-ms|library-ms|search-ms|diagcab|appx|appxbundle|msix|msixbundle|appinstaller|iso|img|vhd|vhdx|chm|theme|themepack|xll|xla|xlam|ppa|ppam|website|mht|mhtml|ws)$/i;
-if (!/^[A-Za-z]:\\[^:*?"<>|]*$/.test(p) || /(^|\\)\.\.(\\|$)/.test(p) || BAD.test(p)) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }
 function has(x) { return fso.FileExists(x) || fso.FolderExists(x); }
 // The path one folder at a time: a name that is not there exactly is looked for among the folder's own items.
 function fuzzy(x) {
@@ -7384,19 +7464,42 @@ function fuzzy(x) {
   }
   return cur;
 }
-if (!has(p)) {
-  var c = [p];
-  var m = p.match(/^([A-Za-z]):\\(?:My Drive|האחסון שלי|Shared drives|תיקיות אחסון שיתופי|\.shortcut-targets-by-id\\[^\\]+)\\(.+)$/);
-  if (m) {
-    var L = m[1] + ':\\', R = m[2];
-    c.push(L + 'My Drive\\' + R, L + 'האחסון שלי\\' + R, L + 'Shared drives\\' + R, L + 'תיקיות אחסון שיתופי\\' + R);
-    try { var e = new Enumerator(fso.GetFolder(L + '.shortcut-targets-by-id').SubFolders); for (; !e.atEnd(); e.moveNext()) c.push(e.item().Path + '\\' + R); } catch (x) {}
+// A path from the site as it is on this computer: null when it is not one the helper may open (not on a local drive,
+// a program or script); else the file or folder found for it (Google Drive for desktop may keep names a bit changed).
+function find(p) {
+  p = String(p || '').replace(/\//g, '\\');
+  if (!/^[A-Za-z]:\\[^:*?"<>|]*$/.test(p) || /(^|\\)\.\.(\\|$)/.test(p) || BAD.test(p)) return null;
+  if (!has(p)) {
+    var c = [p];
+    var m = p.match(/^([A-Za-z]):\\(?:My Drive|האחסון שלי|Shared drives|תיקיות אחסון שיתופי|\.shortcut-targets-by-id\\[^\\]+)\\(.+)$/);
+    if (m) {
+      var L = m[1] + ':\\', R = m[2];
+      c.push(L + 'My Drive\\' + R, L + 'האחסון שלי\\' + R, L + 'Shared drives\\' + R, L + 'תיקיות אחסון שיתופי\\' + R);
+      try { var e = new Enumerator(fso.GetFolder(L + '.shortcut-targets-by-id').SubFolders); for (; !e.atEnd(); e.moveNext()) c.push(e.item().Path + '\\' + R); } catch (x) {}
+    }
+    var hit = '';
+    for (var i = 0; i < c.length && !hit; i++) if (has(c[i])) hit = c[i];
+    for (var i = 0; i < c.length && !hit; i++) { try { hit = fuzzy(c[i]); } catch (x) { hit = ''; } }
+    if (hit && !BAD.test(hit)) p = hit;
   }
-  var hit = '';
-  for (var i = 0; i < c.length && !hit; i++) if (has(c[i])) hit = c[i];
-  for (var i = 0; i < c.length && !hit; i++) { try { hit = fuzzy(c[i]); } catch (x) { hit = ''; } }
-  if (hit && !BAD.test(hit)) p = hit;
+  return p;
 }
+// multi/<path>|<path>|...: several files (PDFs picked together on the site), each opened in its own program, one after
+// the other, so a program that shows files as tabs gets them all in one window. Folders are not opened this way.
+if (act === 'multi') {
+  var list = p.split('|'), sa = new ActiveXObject('Shell.Application'), miss = [], n = 0;
+  for (var j = 0; j < list.length && j < 50; j++) {
+    if (!list[j]) continue;
+    var x = find(list[j]);
+    if (x && fso.FileExists(x)) { if (n) WScript.Sleep(n === 1 ? 1500 : 500); sa.ShellExecute(x, '', '', 'open', 1); n++; }
+    else miss.push(String(list[j]).split(String.fromCharCode(92)).pop());
+  }
+  if (miss.length) say((n ? 'חלק מהקבצים לא נמצאו במחשב:\n' : 'הקבצים לא נמצאו במחשב:\n') + miss.join('\n') + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');
+  WScript.Quit(0);
+}
+var r = find(p);
+if (r === null) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }
+p = r;
 if (has(p) && act === 'wa' && fso.FileExists(p)) {
   var q = String.fromCharCode(39), dq = String.fromCharCode(34);
   // First Windows' share window with the file itself (share.ps1): WhatsApp is in it, and the file goes to the chat
@@ -13580,6 +13683,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const preview = (id, row) => { const f = res.files.find((x) => x.id === id); if (f) fileTap(f, ui.gDriveQ && !here ? null : names.concat([f.name]), row); };
         $$('[data-fpv]', area).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
         $$('[data-fi]', area).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
+        pdfPick(area, (id) => { const f = res.files.find((x) => x.id === id); return f && { f, parts: ui.gDriveQ && !here ? null : names.concat([f.name]) }; });
         $$('[data-crumb]', area).forEach((a) => a.addEventListener('click', (e) => {
           e.preventDefault(); ui.gDrivePath = path.slice(0, Number(a.dataset.crumb)); ui.gDriveQ = ''; renderGoogle(el);
         }));
