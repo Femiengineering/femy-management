@@ -1342,16 +1342,56 @@ label.ptk-photo { margin: 0; }
 .dtiles .dfile .g-copy { position: absolute; top: 6px; inset-inline-start: 6px; padding: 1px 5px; font-size: 12px; opacity: 0; transition: opacity .12s; }
 .dtiles .dfile:hover .g-copy, .dtiles .dfile:focus-within .g-copy { opacity: 1; }
 @media (hover: none) { .dtiles .dfile .g-copy { opacity: .7; } }
-/* Several PDFs ticked together, then opened together in their program */
+/* The files lists, as in Windows' File Explorer (light theme): no cards, a light blue hover, a blue selection */
+.fv-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0 2px; font-family: "Segoe UI", system-ui, sans-serif; }
+.fv-bar .g-copy { padding: 3px 9px; font-size: 12.5px; }
+.fv-bar .g-copy.on { background: #cce8ff; border-color: #99d1ff; color: #000; }
+.fv-sort { font: inherit; font-size: 12.5px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.fv-tip { font-size: 11.5px; }
+@media (max-width: 700px) { .fv-tip { display: none; } }
+.dtiles.fx { gap: 2px; padding: 6px 0; font-family: "Segoe UI", system-ui, sans-serif; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.dtiles.fx > .dtile, .dtiles.fx > .dfile { border: 1px solid transparent; border-radius: 4px; background: transparent; box-shadow: none; transform: none; min-height: 104px; padding: 10px 6px 8px; gap: 4px; transition: background .08s; }
+.dtiles.fx > .dtile:hover, .dtiles.fx > .dfile:hover { background: #e5f3ff; border-color: transparent; box-shadow: none; transform: none; }
+.dtiles.fx > .dfile.picked, .dtiles.fx > .dfile.fp-on, .dtiles.fx > .dfile.picked:hover { background: #cce8ff; border-color: #99d1ff; }
+.dtiles.fx .dt-name, .dtiles.fx > .dfile > a, .dtiles.fx .pd-name a { font-weight: 400; font-size: 12.5px; color: #1a1a1a; }
+.dtiles.fx .dt-ic { font-size: 40px; }
+.dtiles.fx > .dfile small, .dtiles.fx > .dtile small { font-size: 11px; }
+.dl-col, .dl-head { display: none; }
 .g-pick { display: inline-flex; align-items: center; cursor: pointer; flex-shrink: 0; }
-.g-pick input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--primary); }
-.dtiles .dfile .g-pick { position: absolute; top: 6px; inset-inline-end: 6px; padding: 2px; opacity: .35; transition: opacity .12s; }
-.dtiles .dfile:hover .g-pick, .dtiles .dfile .g-pick:focus-within, .picking .dfile .g-pick, .dfile.picked .g-pick { opacity: 1; }
-.dtiles .dfile.picked, .g-file.picked { background: var(--primary-soft); border-color: var(--primary); }
-.pick-frame { position: fixed; z-index: 90; pointer-events: none; border: 1.5px solid var(--primary); background: rgba(37,99,235,.12); border-radius: 4px; }
-.drag-picking, .drag-picking * { user-select: none; cursor: crosshair; }
-.pick-bar { position: sticky; bottom: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--primary); border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.14); }
+.g-pick input { width: 14px; height: 14px; margin: 0; cursor: pointer; accent-color: #0067c0; }
+.dtiles.fx .dfile .g-pick { position: absolute; top: 4px; inset-inline-end: 4px; padding: 1px; opacity: 0; transition: opacity .1s; }
+.dtiles.fx .dfile:hover .g-pick, .dtiles.fx .dfile .g-pick:focus-within, .picking .dtiles.fx .dfile .g-pick, .dtiles.fx .dfile.picked .g-pick { opacity: 1; }
+/* Details view: one row per item, with name, date modified, type and size columns */
+.dtiles.fx.dlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 0 6px; }
+.dtiles.fx.dlist > .dl-head, .dtiles.fx.dlist > .dtile, .dtiles.fx.dlist > .dfile { display: grid; grid-template-columns: 22px 24px minmax(0, 1fr) 140px 120px 80px; align-items: center; column-gap: 6px; min-height: 0; padding: 3px 6px; text-align: start; flex-direction: row; }
+.dtiles.fx.dlist > .dl-head { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid #e5e5e5; padding-top: 4px; padding-bottom: 4px; margin-bottom: 2px; }
+.dl-h { all: unset; cursor: pointer; font-size: 12px; color: #5f5f5f; padding: 2px 4px; border-radius: 3px; white-space: nowrap; }
+.dl-h:hover { background: #e5f3ff; color: #000; }
+.dtiles.fx.dlist .dl-col { display: block; font-size: 12px; color: #5f5f5f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dtiles.fx.dlist > .dl-head .dl-h { display: block; }
+.dtiles.fx.dlist .g-pick { position: static; grid-column: 1; opacity: 0; }
+.dtiles.fx.dlist > .dfile:hover .g-pick, .dtiles.fx.dlist > .dfile.picked .g-pick, .picking .dtiles.fx.dlist .g-pick { opacity: 1; }
+.dtiles.fx.dlist .dt-ic { grid-column: 2; font-size: 18px; line-height: 1; text-align: center; }
+.dtiles.fx.dlist .dt-ic .dt-logo { display: none; }
+.dtiles.fx.dlist .dt-ic img { width: 18px; height: 18px; }
+.dtiles.fx.dlist > .dtile > .dt-name, .dtiles.fx.dlist > .dfile > a, .dtiles.fx.dlist > .dfile > .pd-name { grid-column: 3; font-size: 13px; font-weight: 400; color: #1a1a1a; display: block; -webkit-line-clamp: unset; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+.dtiles.fx.dlist > .dfile > .pd-name a { display: inline; white-space: nowrap; }
+.dtiles.fx.dlist > .dfile > .pd-name .pd-where { display: inline; margin-inline-start: 8px; font-size: 11px; }
+.dtiles.fx.dlist .dl-date { grid-column: 4; } .dtiles.fx.dlist .dl-type { grid-column: 5; } .dtiles.fx.dlist .dl-size { grid-column: 6; direction: ltr; text-align: left; }
+.dtiles.fx.dlist > .dtile > small, .dtiles.fx.dlist > .dfile > small { display: none; }
+.dtiles.fx.dlist .g-copy { top: 50%; transform: translateY(-50%); inset-inline-start: auto; inset-inline-end: 4px; }
+@media (max-width: 700px) { .dtiles.fx.dlist > .dl-head, .dtiles.fx.dlist > .dtile, .dtiles.fx.dlist > .dfile { grid-template-columns: 0 24px minmax(0, 1fr) 90px; } .dtiles.fx.dlist .dl-type, .dtiles.fx.dlist .dl-size, .dtiles.fx.dlist > .dl-head > :nth-child(5), .dtiles.fx.dlist > .dl-head > :nth-child(6) { display: none; } .dtiles.fx.dlist .dl-date { font-size: 11px; } }
+/* Several files selected: the bar with "open together", and the drag frame */
+.pick-frame { position: fixed; z-index: 90; pointer-events: none; border: 1px solid #0078d7; background: rgba(0,120,215,.15); }
+.drag-picking, .drag-picking * { user-select: none; }
+.pick-bar { position: sticky; bottom: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 8px 12px; background: var(--surface); border: 1px solid #99d1ff; border-radius: 8px; box-shadow: 0 4px 18px rgba(0,0,0,.14); font-family: "Segoe UI", system-ui, sans-serif; }
 .pick-bar .pick-names { flex: 1; min-width: 120px; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The right-click menu, as Windows 11's */
+.fmenu { position: fixed; z-index: 200; min-width: 230px; padding: 4px; background: #f9f9f9; border: 1px solid rgba(0,0,0,.12); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-family: "Segoe UI", system-ui, sans-serif; }
+.fmenu button { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; padding: 6px 12px; border: 0; border-radius: 4px; background: none; color: #1a1a1a; font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.fmenu button:hover, .fmenu button:focus { background: rgba(0,0,0,.06); outline: none; }
+.fmenu button small { color: #767676; font-size: 11.5px; direction: ltr; }
+.fmenu hr { border: 0; border-top: 1px solid rgba(0,0,0,.1); margin: 4px 6px; }
 @media (max-width: 560px) { .dtiles .dfile { min-height: 96px; padding: 12px 6px 8px; } .dtiles .dfile .dt-ic { font-size: 30px; } }
 /* Drive file preview: a panel on the side (full screen on a phone) */
 .g-file.fp-on { background: var(--primary-soft); border-radius: 6px; }
@@ -6593,7 +6633,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const preview = (i, row) => { const it = pick(i); fileTap(it.f, projLocalParts(p, it.path.map((c) => c.name).concat([it.f.name])), row); };
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
-      pdfPick(box, (i) => { const it = pick(i); return it && { f: it.f, parts: () => projLocalParts(p, it.path.map((c) => c.name).concat([it.f.name])) }; });
+      filePick(box, (i) => { const it = pick(i); return it && { f: it.f, parts: () => projLocalParts(p, it.path.map((c) => c.name).concat([it.f.name])) }; });
     };
     box.innerHTML = '<div class="hint" style="padding:8px 0">מחפש...</div>';
     let last = 0;
@@ -6640,7 +6680,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const preview = (i, row) => { const f = res.files[Number(i)]; fileTap(f, projLocalParts(p, names.concat([f.name])), row); };
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
-      pdfPick(box, (i) => { const f = res.files[Number(i)]; return f && { f, parts: () => projLocalParts(p, names.concat([f.name])) }; });
+      filePick(box, (i) => { const f = res.files[Number(i)]; return f && { f, parts: () => projLocalParts(p, names.concat([f.name])) }; });
     }).catch((e) => {
       if (!alive()) return;
       box.innerHTML = head + `<div class="hint" style="padding:8px 0">לא ניתן לטעון את התיקייה (${esc(gErr(e))}). אפשר להעתיק את הנתיב ולפתוח אותה בסייר הקבצים.</div>`;
@@ -6710,7 +6750,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const preview = (i, row) => fileTap(res.files[Number(i)], null, row);
       $$('[data-fpv]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
       $$('[data-fi]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
-      pdfPick(box, (i) => { const f = res.files[Number(i)]; return f && { f, parts: null }; });
+      filePick(box, (i) => { const f = res.files[Number(i)]; return f && { f, parts: null }; });
     }).catch((e) => {
       if (!alive()) return;
       box.innerHTML = head() + `<div class="hint" style="padding:8px 0">לא ניתן לטעון את התיקייה (${esc(gErr(e))}). כדי לראות אותה כאן, חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>.</div>`;
@@ -7070,100 +7110,276 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     d.body.appendChild(a); a.click(); a.remove();
     (d === document ? toast : fpvToast)(folder ? 'פותח את התיקייה בסייר הקבצים...' : 'פותח את "' + f.name + '" בתוכנה במחשב...');
   }
-  // ---------- Several PDF files at once ----------
-  // In a files list, each PDF has a tick box. The ticked files (also from other folders of the same list) open together
-  // in their program on this computer, through one femy-open:multi/ link (the browser opens one link per click).
+  // ---------- The files lists, as in Windows' File Explorer ----------
+  // Select: a click selects a file (and shows its preview), Ctrl+click adds or removes one, Shift+click a range,
+  // dragging a frame selects what it touches, Ctrl+A all, Esc none, Enter opens. A right click opens a menu (open,
+  // preview, containing folder, copy path, download, WhatsApp, mail). View: large icons or details, sorted by name,
+  // date, type or size (kept in this browser). Several selected files open together in their programs on this
+  // computer, through one femy-open:multi/ link (the browser opens one link per click).
   const MULTI_HELPER = 8; // the helper version that opens several files from one link
   const MULTI_MAX = 30;
-  const isPdf = (f) => !!f && !f.folder && fileMime(f) === 'application/pdf';
-  // The file's place on this computer, looked up as soon as it is ticked, so that it is ready by the click on "open".
-  const pickPath = (en) => Promise.resolve(typeof en.parts === 'function' ? en.parts() : en.parts).then((pt) => (pt && pt.length ? localPath(pt) : driveLocalPath(en.f))).catch(() => '');
+  const pickable = (f) => !!f && !f.folder && !gKind(f);
+  // The file's place on this computer, looked up as soon as it is selected, so that it is ready by the click on "open".
+  const enParts = (en) => (typeof en.parts === 'function' ? en.parts() : en.parts);
+  const pickPath = (en) => Promise.resolve(enParts(en)).then((pt) => (pt && pt.length ? localPath(pt) : driveLocalPath(en.f))).catch(() => '');
+  const FV_KEY = 'femy-files-view';
+  const fview = (() => { const d = { mode: 'list', sort: 'name', dir: 1 }; try { return Object.assign(d, JSON.parse(localStorage.getItem(FV_KEY) || '{}')); } catch (e) { return d; } })();
+  const saveFview = () => { try { localStorage.setItem(FV_KEY, JSON.stringify(fview)); } catch (e) {} };
+  const GTYPE = { document: 'מסמך Google', spreadsheet: 'גיליון Google', presentation: 'מצגת Google', form: 'טופס Google', drawing: 'שרטוט Google', shortcut: 'קיצור דרך' };
+  const fileType = (f) => { const k = gKind(f); if (k) return GTYPE[k] || 'קובץ Google'; const e = (String(f.name).match(/\.([a-z0-9]{1,6})$/i) || [])[1]; return e ? 'קובץ ' + e.toUpperCase() : 'קובץ'; };
+  const fileWhen = (f) => { const d = f && f.modifiedTime ? new Date(f.modifiedTime) : null; return d && !isNaN(d) ? d.toLocaleDateString('he-IL') + ' ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''; };
+  const SORTS = [['name', 'שם'], ['date', 'תאריך שינוי'], ['type', 'סוג'], ['size', 'גודל']];
+  const nameOf = (el) => { const a = $('.dt-name, .pd-name a, a', el); return (a ? a.textContent : el.textContent || '').trim(); };
+  const docOrder = (a, b) => (a.row.compareDocumentPosition(b.row) & 4 ? -1 : 1);
+  let fpActive = null; // the list the keyboard works on (the last one clicked)
   // box: the list's element (kept while moving between folders); entryOf(key of a [data-fi] row) -> { f, parts }
   // (parts: the file's folders as for openFileLocal, or a function that gives them; null: looked up in Drive).
-  function pdfPick(box, entryOf) {
-    if (IS_MOBILE || !box) return;
+  function filePick(box, entryOf) {
+    if (!box) return;
+    const grid = $('.dtiles', box); if (!grid) return;
+    grid.classList.add('fx');
     const sel = box._pdfSel || (box._pdfSel = new Map());
-    const here = [];
-    $$('.g-file[data-fi]', box).forEach((r) => {
-      const en = entryOf(r.dataset.fi);
-      if (!en || !isPdf(en.f) || $('.g-pick', r)) return;
-      const lb = document.createElement('label');
-      lb.className = 'g-pick'; lb.title = 'סימון, לפתיחה יחד עם קבצי PDF נוספים';
-      lb.innerHTML = '<input type="checkbox" aria-label="סימון הקובץ">';
-      const cb = lb.firstChild;
-      const mark = () => { cb.checked = sel.has(en.f.id); r.classList.toggle('picked', cb.checked); };
-      lb.addEventListener('click', (e) => e.stopPropagation()); // not the row's click (preview)
-      cb.addEventListener('change', () => {
-        if (cb.checked && !sel.has(en.f.id)) {
-          if (sel.size >= MULTI_MAX) { cb.checked = false; toast(`אפשר לפתוח עד ${MULTI_MAX} קבצים יחד`); return; }
-          sel.set(en.f.id, { f: en.f, path: pickPath(en) });
-        } else if (!cb.checked) sel.delete(en.f.id);
-        mark(); bar(); cb.blur();
-        const pv = $('#filePreview'); if (sel.size && pv && pv.classList.contains('show')) closeFilePreview();
-      });
-      mark();
-      r.prepend(lb);
-      here.push(cb);
+    const S = box._fp = { sel, items: [], anchor: null };
+    // Details columns (shown in the details view only).
+    const cols = (el, f) => { if ($('.dl-date', el)) return; el.insertAdjacentHTML('beforeend', `<span class="dl-col dl-date">${esc(f ? fileWhen(f) : (($('small', el) || {}).textContent || ''))}</span><span class="dl-col dl-type">${esc(f ? fileType(f) : 'תיקיית קבצים')}</span><span class="dl-col dl-size">${f && Number(f.size) ? fmtSize(Number(f.size)) : ''}</span>`); };
+    $$('.dtile', grid).forEach((t) => cols(t, null));
+    $$('.g-file[data-fi]', grid).forEach((r) => {
+      const en = entryOf(r.dataset.fi); if (!en || !en.f) return;
+      r._en = en; cols(r, en.f);
+      if (IS_MOBILE || !pickable(en.f)) return;
+      let lb = $('.g-pick', r);
+      if (!lb) {
+        lb = document.createElement('label');
+        lb.className = 'g-pick'; lb.title = 'סימון (כמו Ctrl+לחיצה)';
+        lb.innerHTML = '<input type="checkbox" aria-label="סימון הקובץ">';
+        lb.addEventListener('click', (e) => e.stopPropagation()); // not the row's click (preview)
+        r.prepend(lb);
+      }
+      const it = { row: r, en, cb: lb.firstChild };
+      it.cb.checked = sel.has(en.f.id); r.classList.toggle('picked', it.cb.checked);
+      it.cb.addEventListener('change', () => { S.set(it, it.cb.checked); S.anchor = it; S.bar(); it.cb.blur(); });
+      S.items.push(it);
     });
-    function bar() {
+    S.set = (it, on) => {
+      const id = it.en.f.id;
+      if (on && !sel.has(id)) {
+        if (sel.size >= MULTI_MAX) { it.cb.checked = false; toast(`אפשר לבחור עד ${MULTI_MAX} קבצים יחד`); return false; }
+        sel.set(id, { f: it.en.f, en: it.en, path: pickPath(it.en) });
+      } else if (!on) sel.delete(id);
+      it.cb.checked = !!on; it.row.classList.toggle('picked', !!on);
+      return true;
+    };
+    S.clear = () => { sel.clear(); S.items.forEach((it) => { it.cb.checked = false; it.row.classList.remove('picked'); }); };
+    S.all = () => { S.items.slice().sort(docOrder).forEach((it) => S.set(it, true)); S.bar(); };
+    S.list = () => [...sel.values()];
+    S.bar = () => {
       let b = $(':scope > .pick-bar', box);
-      box.classList.toggle('picking', sel.size > 0);
-      if (!sel.size) { if (b) b.remove(); return; }
+      box.classList.toggle('picking', sel.size > 1);
+      if (sel.size > 1) { const pv = $('#filePreview'); if (pv && pv.classList.contains('show')) closeFilePreview(); }
+      if (sel.size < 2) { if (b) b.remove(); return; }
       if (!b) { b = document.createElement('div'); b.className = 'pick-bar'; box.appendChild(b); }
-      const all = [...sel.values()];
-      const more = here.some((cb) => !cb.checked);
-      b.innerHTML = `<b>${sel.size === 1 ? 'נבחר קובץ PDF אחד' : `נבחרו ${sel.size} קבצי PDF`}</b>
+      const all = S.list();
+      const more = S.items.some((it) => !it.cb.checked);
+      b.innerHTML = `<b>נבחרו ${sel.size} קבצים</b>
         <span class="pick-names" title="${esc(all.map((x) => x.f.name).join('\n'))}">${esc(all.map((x) => x.f.name).join(' · '))}</span>
-        <button type="button" class="btn sm primary" data-pkopen title="כל הקבצים המסומנים נפתחים בתוכנה שלהם במחשב">📂 פתיחה יחד בתוכנה במחשב</button>
-        ${more ? '<button type="button" class="btn sm" data-pkall>סימון כל ה-PDF כאן</button>' : ''}
-        <button type="button" class="btn sm" data-pkclear>✕ ניקוי</button>`;
-      $('[data-pkopen]', b).addEventListener('click', () => openPdfsLocal(all));
-      const pa = $('[data-pkall]', b);
-      if (pa) pa.addEventListener('click', () => here.forEach((cb) => { if (!cb.checked && sel.size < MULTI_MAX) { cb.checked = true; cb.dispatchEvent(new Event('change')); } }));
-      $('[data-pkclear]', b).addEventListener('click', () => { sel.clear(); here.forEach((cb) => { cb.checked = false; cb.closest('.g-file').classList.remove('picked'); }); bar(); });
-    }
-    bar();
-    box._pdfHere = here; box._pdfBar = bar;
-    if (!box._pdfDrag) {
-      box._pdfDrag = true; pdfDragSelect(box);
-      // While files are ticked, a click on a file ticks it (or unticks it) and does not open the preview.
-      box.addEventListener('click', (e) => {
-        if (!sel.size || e.target.closest('.g-pick,.pick-bar')) return;
-        const row = e.target.closest('.g-file[data-fi]'); if (!row) return;
-        e.preventDefault(); e.stopPropagation();
-        const cb = $('.g-pick input', row);
-        if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); }
-        else toast('בזמן סימון אפשר לבחור רק קבצי PDF. "ניקוי" מבטל את הסימון');
-      }, true);
-      box.addEventListener('dblclick', (e) => { if (sel.size && e.target.closest('.g-file[data-fi]')) { e.preventDefault(); e.stopPropagation(); } }, true);
-    }
+        <button type="button" class="btn sm primary" data-pkopen title="כל הקבצים שנבחרו נפתחים בתוכנה שלהם במחשב (Enter)">📂 פתיחה יחד בתוכנה במחשב</button>
+        ${more ? '<button type="button" class="btn sm" data-pkall title="Ctrl+A">בחירת הכל</button>' : ''}
+        <button type="button" class="btn sm" data-pkclear title="Esc">✕ ניקוי</button>`;
+      $('[data-pkopen]', b).addEventListener('click', () => openFilesLocal(S.list()));
+      const pa = $('[data-pkall]', b); if (pa) pa.addEventListener('click', S.all);
+      $('[data-pkclear]', b).addEventListener('click', () => { S.clear(); S.bar(); });
+    };
+    // The view bar (large icons / details, sort) above the list, and the details header.
+    const fvb = document.createElement('div'); fvb.className = 'fv-bar';
+    grid.before(fvb);
+    const view = () => {
+      grid.classList.toggle('dlist', fview.mode === 'list');
+      fvb.innerHTML = `<span class="hint">תצוגה:</span>
+        <button type="button" class="g-copy${fview.mode === 'tiles' ? ' on' : ''}" data-fvm="tiles" title="סמלים גדולים">▦ סמלים</button>
+        <button type="button" class="g-copy${fview.mode === 'list' ? ' on' : ''}" data-fvm="list" title="פרטים: שם, תאריך שינוי, סוג וגודל">☰ פרטים</button>
+        <span class="hint" style="margin-inline-start:10px">מיון:</span>
+        <select class="fv-sort" aria-label="מיון">${SORTS.map(([k, n]) => `<option value="${k}"${fview.sort === k ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        <button type="button" class="g-copy" data-fvdir title="כיוון המיון">${fview.dir > 0 ? '▲' : '▼'}</button>
+        <span style="flex:1"></span>${IS_MOBILE ? '' : '<span class="hint fv-tip">Ctrl/Shift+לחיצה או גרירה לבחירת כמה קבצים · לחיצה ימנית לתפריט</span>'}`;
+      $$('[data-fvm]', fvb).forEach((x) => x.addEventListener('click', () => { fview.mode = x.dataset.fvm; saveFview(); view(); }));
+      $('.fv-sort', fvb).addEventListener('change', (e) => { fview.sort = e.target.value; fview.dir = 1; saveFview(); view(); });
+      $('[data-fvdir]', fvb).addEventListener('click', () => { fview.dir = -fview.dir; saveFview(); view(); });
+      let head = $(':scope > .dl-head', grid);
+      if (fview.mode === 'list') {
+        if (!head) { head = document.createElement('div'); head.className = 'dl-head'; grid.prepend(head); }
+        head.innerHTML = '<span></span><span></span>' + SORTS.map(([k, n], i) => `<button type="button" class="dl-h${i ? ' dl-col' : ''}" data-fvs="${k}">${n}${fview.sort === k ? (fview.dir > 0 ? ' ▲' : ' ▼') : ''}</button>`).join('');
+        $$('[data-fvs]', head).forEach((x) => x.addEventListener('click', () => { if (fview.sort === x.dataset.fvs) fview.dir = -fview.dir; else { fview.sort = x.dataset.fvs; fview.dir = 1; } saveFview(); view(); }));
+      } else if (head) head.remove();
+      sortGrid(grid);
+    };
+    view();
+    S.bar();
+    if (!box._fpBound) { box._fpBound = true; fileListEvents(box); }
   }
-  // Drag selection: pressing the mouse on the list and dragging draws a frame; every PDF the frame touches is ticked
-  // (files already ticked stay ticked). A click without dragging works as before (preview, double click opens).
+  // Folders first, then files, each by the chosen order (folders by name when the files go by size or type).
+  function sortGrid(grid) {
+    const kids = [...grid.children].filter((x) => x.matches('.dtile, .g-file'));
+    if (kids.length < 2) return;
+    const coll = new Intl.Collator('he', { numeric: true, sensitivity: 'base' });
+    const key = (el) => { const f = el._en && el._en.f; return { n: nameOf(el), d: f ? Date.parse(f.modifiedTime) || 0 : 0, s: f ? Number(f.size) || 0 : 0, t: f ? fileType(f) : '' }; };
+    const ks = new Map(kids.map((el) => [el, key(el)]));
+    const cmp = (a, b) => {
+      const x = ks.get(a), y = ks.get(b); let r = 0;
+      if (fview.sort === 'date') r = x.d - y.d; else if (fview.sort === 'size') r = x.s - y.s; else if (fview.sort === 'type') r = coll.compare(x.t, y.t);
+      return (r || coll.compare(x.n, y.n)) * fview.dir;
+    };
+    const dirs = kids.filter((x) => x.classList.contains('dtile')).sort(cmp), files = kids.filter((x) => !x.classList.contains('dtile')).sort(cmp);
+    dirs.concat(files).forEach((el) => grid.appendChild(el));
+  }
+  // Opens one file in its program on this computer (a Google Doc in the browser).
+  async function openOneLocal(en) {
+    const f = en.f;
+    if (IS_MOBILE || gKind(f)) { window.open(driveFileUrl(f), '_blank', 'noopener'); return; }
+    if (!openHelper()) { openFilePreview(f, enParts(en), null); askOpenHelper(); return; }
+    const path = await pickPath(en);
+    if (!path) { toast('לא ידוע איפה הקובץ נמצא במחשב. פתחו אותו מתוך תיקיית הפרויקט'); return; }
+    launchHelper(encodeURIComponent(path));
+    toast('פותח את "' + f.name + '" בתוכנה במחשב...');
+  }
+  async function openContainingFolder(en) {
+    if (!openHelper()) { openFilePreview(en.f, enParts(en), null); askOpenHelper(); return; }
+    const path = await pickPath(en);
+    if (!path) { toast('לא ידוע איפה הקובץ נמצא במחשב'); return; }
+    launchHelper(encodeURIComponent(path.replace(/\\[^\\]*$/, '')));
+    toast('פותח את התיקייה בסייר הקבצים...');
+  }
+  // Clicks, keys, the right-click menu and drag selection of one list (bound once; the list's rows change).
+  function fileListEvents(box) {
+    const S = () => box._fp;
+    const closePv = () => { const pv = $('#filePreview'); if (pv && pv.classList.contains('show')) closeFilePreview(); };
+    box.addEventListener('mousedown', () => { fpActive = box; }, true);
+    box.addEventListener('click', (e) => {
+      const s = S(); if (!s) return;
+      fpActive = box;
+      if (e.target.closest('.g-pick,.pick-bar,.fv-bar,.dl-head,button,input,select')) return;
+      const row = e.target.closest('.g-file[data-fi]');
+      if (!row) { if (!e.target.closest('.dtile,a') && s.sel.size) { s.clear(); s.bar(); } return; }
+      const it = s.items.find((x) => x.row === row);
+      if ((e.ctrlKey || e.metaKey) && !IS_MOBILE) {
+        e.preventDefault(); e.stopPropagation();
+        if (it) { s.set(it, !it.cb.checked); s.anchor = it; s.bar(); closePv(); }
+        return;
+      }
+      if (e.shiftKey && it && !IS_MOBILE) {
+        e.preventDefault(); e.stopPropagation();
+        const items = s.items.slice().sort(docOrder);
+        const a = s.anchor && items.includes(s.anchor) ? s.anchor : it;
+        const i0 = items.indexOf(a), i1 = items.indexOf(it);
+        s.clear(); items.slice(Math.min(i0, i1), Math.max(i0, i1) + 1).forEach((x) => s.set(x, true)); s.bar(); closePv();
+        return;
+      }
+      // A plain click: this file alone is selected, and its preview shows (a double click opens it, as before).
+      if (!(it && it.cb.checked && s.sel.size === 1)) { s.clear(); if (it) { s.set(it, true); s.anchor = it; } s.bar(); }
+    }, true);
+    box.addEventListener('contextmenu', (e) => {
+      const s = S(); if (!s || IS_MOBILE) return;
+      if (e.target.closest('input,select,textarea,.pick-bar,.fv-bar')) return;
+      const row = e.target.closest('.g-file[data-fi]');
+      if (!row && e.target.closest('.dtile')) return; // a folder: the browser's own menu (open in a new tab...)
+      e.preventDefault(); fpActive = box;
+      if (!row) { fileMenu(e.clientX, e.clientY, null, box); return; }
+      const it = s.items.find((x) => x.row === row);
+      if (it && !it.cb.checked) { s.clear(); s.set(it, true); s.anchor = it; s.bar(); }
+      fileMenu(e.clientX, e.clientY, it ? s.list() : [{ f: row._en.f, en: row._en }], box);
+    });
+    if (!IS_MOBILE) pdfDragSelect(box);
+  }
+  // Keys, as in File Explorer, for the list last clicked (while nothing is typed in a field and no window is open).
+  document.addEventListener('keydown', (e) => {
+    const box = fpActive; if (!box || !document.body.contains(box) || !box._fp) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
+    if ($('#modalBg').classList.contains('show') || $('.fmenu')) { if (e.key === 'Escape' && $('.fmenu')) $('.fmenu').remove(); return; }
+    const s = box._fp;
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) { if (!s.items.length) return; e.preventDefault(); s.all(); return; }
+    if (e.key === 'Escape' && s.sel.size) { s.clear(); s.bar(); return; }
+    if (e.key === 'Enter' && s.sel.size) { e.preventDefault(); const l = s.list(); if (l.length > 1) openFilesLocal(l); else openOneLocal(l[0].en); }
+  });
+  // The right-click menu: for the selected files, or (on the list itself) select all, view and sort.
+  function fileMenu(x, y, list, box) {
+    $$('.fmenu').forEach((m) => m.remove());
+    const m = document.createElement('div'); m.className = 'fmenu'; m.setAttribute('role', 'menu');
+    const acts = [];
+    const add = (label, fn, hint) => { acts.push(fn); return `<button type="button" role="menuitem" data-fm="${acts.length - 1}">${label}${hint ? `<small>${hint}</small>` : ''}</button>`; };
+    const sep = '<hr>';
+    let html = '';
+    if (list && list.length) {
+      const one = list.length === 1 ? list[0] : null;
+      if (one) {
+        html += add('📂 פתיחה בתוכנה במחשב', () => openOneLocal(one.en), 'Enter');
+        html += add('👁 תצוגה מקדימה', () => openFilePreview(one.f, enParts(one.en), one.en && $$('.g-file[data-fi]', box).find((r) => r._en === one.en)));
+        if (!gKind(one.f)) html += add('📁 פתיחת התיקייה שמכילה את הקובץ', () => openContainingFolder(one.en));
+      } else html += add(`📂 פתיחת ${list.length} הקבצים יחד בתוכנה במחשב`, () => openFilesLocal(list), 'Enter');
+      html += sep;
+      html += add('📋 העתקת נתיב' + (one ? '' : 'ים'), async () => {
+        const ps = (await Promise.all(list.map((l) => l.path || pickPath(l.en)))).filter(Boolean);
+        if (!ps.length) { toast('לא ידוע איפה ' + (one ? 'הקובץ נמצא' : 'הקבצים נמצאים') + ' במחשב'); return; }
+        copyText(ps.join('\r\n')).then(() => toast(one ? 'הנתיב הועתק: ⁦' + ps[0] + '⁩' : `הועתקו ${ps.length} נתיבים`));
+      });
+      html += add('⬇ הורדה' + (one ? '' : ` (${list.length} קבצים)`), async () => { for (const l of list) { await downloadDriveFile(l.f); } });
+      if (one) {
+        html += add('🟢 שליחה בוואטסאפ', () => shareFileWhatsApp(one.f));
+        html += add('✉️ שליחה במייל', () => shareFileMail(one.f));
+        html += add('🔗 פתיחה ב-Google Drive', () => window.open(driveFileUrl(one.f), '_blank', 'noopener'));
+      }
+      html += sep;
+    }
+    const s = box._fp;
+    if (s && s.items.length) html += add('☑ בחירת הכל', () => s.all(), 'Ctrl+A');
+    if (s && s.sel.size) html += add('✕ ביטול הבחירה', () => { s.clear(); s.bar(); }, 'Esc');
+    if (!list) {
+      html += sep + add((fview.mode === 'tiles' ? '● ' : '○ ') + 'תצוגה: סמלים גדולים', () => { fview.mode = 'tiles'; saveFview(); refreshView(box); })
+        + add((fview.mode === 'list' ? '● ' : '○ ') + 'תצוגה: פרטים', () => { fview.mode = 'list'; saveFview(); refreshView(box); })
+        + sep + SORTS.map(([k, n]) => add((fview.sort === k ? (fview.dir > 0 ? '▲ ' : '▼ ') : '○ ') + 'מיון לפי ' + n, () => { if (fview.sort === k) fview.dir = -fview.dir; else { fview.sort = k; fview.dir = 1; } saveFview(); refreshView(box); })).join('');
+    }
+    m.innerHTML = html.replace(/^(<hr>)+|(<hr>)+$/g, '').replace(/(<hr>){2,}/g, '<hr>');
+    document.body.appendChild(m);
+    const W = m.offsetWidth, H = m.offsetHeight;
+    m.style.left = Math.max(4, Math.min(x - (document.dir === 'rtl' || document.documentElement.dir === 'rtl' ? W : 0), innerWidth - W - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(y, innerHeight - H - 4)) + 'px';
+    const close = () => { m.remove(); document.removeEventListener('mousedown', out, true); window.removeEventListener('blur', close); window.removeEventListener('resize', close); document.removeEventListener('scroll', close, true); };
+    const out = (e) => { if (!m.contains(e.target)) close(); };
+    setTimeout(() => { document.addEventListener('mousedown', out, true); window.addEventListener('blur', close); window.addEventListener('resize', close); document.addEventListener('scroll', close, true); }, 0);
+    $$('[data-fm]', m).forEach((b) => b.addEventListener('click', () => { close(); acts[Number(b.dataset.fm)](); }));
+    const first = $('[data-fm]', m); if (first) first.focus();
+  }
+  // Applies the view (after a change from the menu) to a list on screen.
+  function refreshView(box) {
+    const b = $('.fv-bar', box); if (!b) return;
+    const sel = $('.fv-sort', b); if (sel) { sel.value = fview.sort; }
+    // The bar's own handlers redraw it; the simplest is to press its matching button.
+    const btn = $(`[data-fvm="${fview.mode}"]`, b); if (btn) btn.click();
+  }
+  // Drag selection: pressing the mouse on the list and dragging draws a frame; every file the frame touches is selected
+  // (with Ctrl, added to the files already selected). A click without dragging works as before.
   function pdfDragSelect(box) {
     let st = null;
     const rectOf = (e) => ({ l: Math.min(st.x, e.clientX), t: Math.min(st.y, e.clientY), r: Math.max(st.x, e.clientX), b: Math.max(st.y, e.clientY) });
     const move = (e) => {
       if (!st) return;
       if (!e.buttons) { up(); return; } // the button was let go outside the page (or over the preview's PDF)
+      const s = box._fp; if (!s) { up(); return; }
       if (!st.on) {
         if (Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) < 8) return;
         st.on = true; box.classList.add('drag-picking');
         st.frame = document.createElement('div'); st.frame.className = 'pick-frame'; document.body.appendChild(st.frame);
-        st.was = new Map((box._pdfHere || []).map((cb) => [cb, cb.checked]));
+        st.was = new Map(s.items.map((it) => [it, st.add && it.cb.checked]));
         try { window.getSelection().removeAllRanges(); } catch (x) {}
       }
       e.preventDefault();
       const q = rectOf(e);
       Object.assign(st.frame.style, { left: q.l + 'px', top: q.t + 'px', width: (q.r - q.l) + 'px', height: (q.b - q.t) + 'px' });
-      let changed = false;
-      st.was.forEach((was, cb) => {
-        if (!document.body.contains(cb)) return;
-        const c = cb.closest('.g-file').getBoundingClientRect();
+      st.was.forEach((was, it) => {
+        if (!document.body.contains(it.row)) return;
+        const c = it.row.getBoundingClientRect();
         const want = was || (c.left < q.r && c.right > q.l && c.top < q.b && c.bottom > q.t);
-        if (cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change')); changed = true; }
+        if (it.cb.checked !== want) s.set(it, want);
       });
-      if (changed && box._pdfBar) box._pdfBar();
+      s.bar();
     };
     const up = () => {
       document.removeEventListener('mousemove', move, true);
@@ -7179,11 +7395,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       st = null;
     };
     box.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || !(box._pdfHere || []).length) return;
-      if (e.target.closest('input,button,select,textarea,label,.pick-bar,.g-crumbs')) return;
+      if (e.button !== 0 || !box._fp || !box._fp.items.length) return;
+      if (e.target.closest('input,button,select,textarea,label,.pick-bar,.g-crumbs,.fv-bar,.dl-head')) return;
       if (e.target.closest('a')) e.preventDefault(); // no dragging of the file's link
       if (st) up();
-      st = { x: e.clientX, y: e.clientY, on: false };
+      st = { x: e.clientX, y: e.clientY, on: false, add: e.ctrlKey || e.metaKey };
       document.addEventListener('mousemove', move, true);
       document.addEventListener('mouseup', up, true);
       window.addEventListener('blur', up);
@@ -7203,9 +7419,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="btn primary" data-mhok>📂 התקנתי, לפתוח עכשיו</button></div></div>`, null);
     $('#modalForm button[type=submit]').style.display = 'none';
     $('[data-mhdl]').addEventListener('click', () => downloadBlob('femy-open-setup.cmd', new Blob([openHelperSetup()], { type: 'application/octet-stream' })));
-    $('[data-mhok]').addEventListener('click', () => { setOpenHelper(MULTI_HELPER); closeModal(true); openPdfsLocal(list); });
+    $('[data-mhok]').addEventListener('click', () => { setOpenHelper(MULTI_HELPER); closeModal(true); openFilesLocal(list); });
   }
-  async function openPdfsLocal(list) {
+  async function openFilesLocal(list) {
     if (!list.length) return;
     if (helperVer() < MULTI_HELPER) { askMultiHelper(list); return; }
     const paths = await Promise.all(list.map((x) => x.path));
@@ -13762,7 +13978,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const preview = (id, row) => { const f = res.files.find((x) => x.id === id); if (f) fileTap(f, ui.gDriveQ && !here ? null : names.concat([f.name]), row); };
         $$('[data-fpv]', area).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
         $$('[data-fi]', area).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
-        pdfPick(area, (id) => { const f = res.files.find((x) => x.id === id); return f && { f, parts: ui.gDriveQ && !here ? null : names.concat([f.name]) }; });
+        filePick(area, (id) => { const f = res.files.find((x) => x.id === id); return f && { f, parts: ui.gDriveQ && !here ? null : names.concat([f.name]) }; });
         $$('[data-crumb]', area).forEach((a) => a.addEventListener('click', (e) => {
           e.preventDefault(); ui.gDrivePath = path.slice(0, Number(a.dataset.crumb)); ui.gDriveQ = ''; renderGoogle(el);
         }));
