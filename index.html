@@ -11643,7 +11643,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const maxH = (side && s === 1 ? 200 : 240 * s) * W_PX;
     const k = Math.min(kw, k0 * s, maxH / ph); // the chosen size, never wider than the cell
     const cx = Math.round(pw * k), cy = Math.round(ph * k);
-    return `<w:p><w:pPr><w:bidi/><w:spacing w:before="40" w:after="40"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${1000 + n}" name="Photo ${n}"/>`
+    // Single line spacing: the template's is 1.08, and Google Docs adds the extra above the photo as an empty strip.
+    // The margins as in the preview (4 px above and below it, beside the text only below it).
+    return `<w:p><w:pPr><w:bidi/><w:spacing w:before="${side ? 0 : 60}" w:after="60" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${1000 + n}" name="Photo ${n}"/>`
       + `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">`
       + `<pic:nvPicPr><pic:cNvPr id="${1000 + n}" name="photo${n}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
       + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
@@ -11658,14 +11660,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r, bo]) => wRun(x, ro(r, bo))).join('');
     return wPara((bul ? wRun('-', Object.assign(ro(l.r), { u: false })) + '<w:r><w:tab/></w:r>' : '') + runs, { after: 20, center: o.center && !bul, indent: bul });
   }).join('');
+  // The table of the photos beside the text has a paragraph before it and after it (Google Docs adds them when they
+  // are missing: an empty line at the cell's top, and a cell must end with a paragraph). 1 pt high, so the photos
+  // start at the top of the cell and it ends right under them, as in the preview.
+  const W_TAIL = '<w:p><w:pPr><w:bidi/><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr></w:p>';
   // Photos at the left of the text: a borderless table of two cells inside the cell (the text at the right).
   function wSplit(w, text, imgs, o) {
     // The photos' column: its share of the cell's text area (as in the preview), and its own margins.
     const inner = Math.max(1200, w - 160); const iw = Math.min(inner - 600, Math.round(inner * sideShare(imgs)) + 100), tw = inner - iw;
     const nil = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((x) => `<w:${x} w:val="nil"/>`).join('');
     const tc = (cw, paras) => `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/></w:tcPr>${paras}</w:tc>`;
-    return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="${inner}" w:type="dxa"/><w:tblBorders>${nil}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>`
-      + `<w:tblGrid><w:gridCol w:w="${tw}"/><w:gridCol w:w="${iw}"/></w:tblGrid><w:tr>${tc(tw, wLines(text, tw, o))}${tc(iw, imgs.map((l) => wImgPara(l.img, iw, l.sc, 0, true)).join('') || wPara(''))}</w:tr></w:tbl>` + wPara('', { after: 0 });
+    return W_TAIL + `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="${inner}" w:type="dxa"/><w:tblBorders>${nil}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="40" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>`
+      + `<w:tblGrid><w:gridCol w:w="${tw}"/><w:gridCol w:w="${iw}"/></w:tblGrid><w:tr>${tc(tw, wLines(text, tw, o))}${tc(iw, imgs.map((l) => wImgPara(l.img, iw, l.sc, 0, true)).join('') || wPara(''))}</w:tr></w:tbl>` + W_TAIL;
   }
   // The header table (o.boxed / o.blank): Google Docs draws a table's outer border along the empty filler cell at its
   // left (a line that runs off the header box) and ignores a cell's "start" / "end", so that table has no borders of
