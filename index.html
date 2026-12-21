@@ -428,7 +428,8 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-pw > .crep-colors { opacity: .35; transition: opacity .12s; padding-top: 3px; }
 .crep-pw:hover > .crep-colors, .crep-pw:focus-within > .crep-colors { opacity: 1; }
 .crep-tools { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin: -4px -4px 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
-.crep-t tr.crep-sub td:not(.crep-rt) { border-top-style: dashed; }
+/* A split row inside a topic: a strong line above it, to tell the sub-rows apart (editor only). */
+.crep-t tr.crep-sub td:not(.crep-rt) { border-top: 3px solid #1f4e79; }
 .crep-rt .crep-up-b { font-size: 11px; }
 .crep-rt .crep-opt { font-size: 16px; font-weight: 700; line-height: 1; padding: 2px 7px; }
 .crep-u { display: flex; align-items: flex-start; gap: 6px; border-radius: 8px; }
@@ -991,7 +992,7 @@ label.ptk-photo { margin: 0; }
 .pi-colors { display: inline-flex; gap: 4px; flex: none; }
 .pi-colors .btn.sm { min-width: 34px; justify-content: center; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
-.pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; }
+.pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; border-top: 3px solid #1f4e79; }
 /* Every other topic (with its split rows) on a soft blue, only in the editor, to tell the rows apart. */
 .pi-row.pi-alt { background: #c6daf3; border-color: #7fa6d6; border-inline-start: 5px solid #2f6fb5; }
 /* A header row ("שורת כותרת"): coloured across the whole table in the document, as here. */
