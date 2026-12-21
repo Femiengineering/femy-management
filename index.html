@@ -433,6 +433,8 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rt .crep-opt { font-size: 16px; font-weight: 700; line-height: 1; padding: 2px 7px; }
 .crep-u { display: flex; align-items: flex-start; gap: 6px; border-radius: 8px; }
 .crep-u .crep-in { flex: 1; }
+/* Every other topic (with its split rows) on a soft blue, only here in the editor, to tell the rows apart. */
+.crep-t tr.crep-alt td:not(.crep-rt) { background: #e8f0fa; }
 .crep-new, .crep-t tr.crep-new td:not(.crep-rt) { background: #fef9c3; }
 .crep-t tr.crep-new td.crep-rt { opacity: 1; }
 .crep-keep { flex: none; border: 1px solid #ca8a04; background: #fff; color: #854d0e; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; margin-top: 3px; }
@@ -990,6 +992,8 @@ label.ptk-photo { margin: 0; }
 .pi-colors .btn.sm { min-width: 34px; justify-content: center; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
 .pi-row.pi-sub { margin-top: 2px; margin-inline-start: 22px; border-style: dashed; }
+/* Every other topic (with its split rows) on a soft blue, only in the editor, to tell the rows apart. */
+.pi-row.pi-alt { background: #e3edf9; border-color: #bcd0ea; }
 /* A header row ("שורת כותרת"): coloured across the whole table in the document, as here. */
 .pi-row.pi-hd { background: #d9d9d9; border-color: #a6a6a6; }
 .pi-row.pi-hd .pi-num { color: #1f4e79; }
@@ -5068,8 +5072,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       }
       return `<div class="crep-u${rv.ok['p' + i] ? '' : ' crep-new'}" data-key="p${i}">${ta}${okBtn('p' + i)}</div>`;
     }
-    const rowCls = (r) => [rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? 'crep-new' : '', (r.c[0] && r.c[0].hid) || r.up ? 'crep-sub' : ''].filter(Boolean).join(' ');
-    const rows = b.rows.map((r, ri) => `<tr${rowCls(r) ? ` class="${rowCls(r)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
+    const isSubR = (r) => (r.c[0] && r.c[0].hid) || r.up;
+    // The topic number of each row: a split row ("crep-sub") stays with the topic above it. Even topics get "crep-alt".
+    let tn = 0; const tnum = b.rows.map((r) => (isSubR(r) && tn ? tn : ++tn));
+    const rowCls = (r, ri) => [rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? 'crep-new' : '', isSubR(r) ? 'crep-sub' : '', tnum[ri] % 2 === 0 ? 'crep-alt' : ''].filter(Boolean).join(' ');
+    const rows = b.rows.map((r, ri) => `<tr${rowCls(r, ri) ? ` class="${rowCls(r, ri)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${esc(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
@@ -11264,7 +11271,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const nums = items.map((it, n) => (isSub(n) || isHd(n) ? num : ++num));
     // Between two topics: "+ סעיף חדש" inserts a new topic right there, not only at the end.
     const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="${isHd(n) || isHd(n - 1) ? 'הוספת סעיף חדש כאן' : `הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}`}">+ סעיף חדש</button></div>` : '');
-    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}${isHd(n) ? ' pi-hd' : ''}">
+    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}${isHd(n) ? ' pi-hd' : !(nums[n] % 2) && nums[n] ? ' pi-alt' : ''}">
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl, photoIds(askOf(it, n).photos).length) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : isHd(n) ? `<span class="pi-num" title="שורת כותרת: צבועה לכל רוחב הטבלה במסמך">▬</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="כותרת (למשל בניין א')">`
