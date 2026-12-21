@@ -10508,6 +10508,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           let src = null;
           try { src = await projDocRead(fd, tpl, pid); } catch (e) { src = null; }
           if (mine !== driveTry || !document.body.contains(body) || curTpl !== tpl || projSel.value !== pid) return;
+          // The file still holds a report that was started and then deleted here (deleting it leaves the file as
+          // it is): a date later than every report saved in this file. The last saved report is copied instead,
+          // with its split rows, photos and texts as they were sent.
+          const inFile = db.protocols.filter((x) => x.projectId === pid && (x.gdocId === fd.id || x.pathDocId === fd.id));
+          const lastSaved = inFile.reduce((a, x) => ((x.date || '') > a ? x.date : a), '');
+          if (src && src.date && lastSaved && src.date > lastSaved && prev && !prev._tpl && !prev._drive && !prev._docTpl && prev.template === tpl) {
+            const bar2 = $('#protoAskBar', body); if (bar2 && /קובץ ה-Docs של הפרויקט/.test(bar2.textContent)) bar2.innerHTML = '';
+            drawProtoItems(curTpl, readProtoItems());
+            return;
+          }
           if (src && ((src.items || []).length || (src.generalStatus || '').trim())) {
             // The report saved here gives what the file does not say (its number, its subject); the file gives the rest.
             const base = prev && !prev._tpl && !prev._drive && !prev._docTpl && prev.template === tpl ? prev : {};
