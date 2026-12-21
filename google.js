@@ -549,12 +549,83 @@
     m += `--${bd}--\r\n`;
     return btoa(m).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  // ---------- Signature ----------
+  // Gmail adds the signature only in its own compose window: a mail sent through the API goes without it.
+  // So the site reads the signature from the Gmail settings (sendAs, the default address) and adds it itself,
+  // once: a body that already has one (the site's marker, or Gmail's own gmail_signature) is left as is.
+  let sigP = null;
+  function signature() {
+    if (!sigP) sigP = json(GM + '/settings/sendAs').then((r) => {
+      const as = (r && r.sendAs) || [];
+      const me = as.find((a) => a.isDefault) || as.find((a) => a.isPrimary) || as[0];
+      return (me && me.signature) || '';
+    }).catch(() => { sigP = null; return ''; });
+    return sigP;
+  }
+  const SIG_CLASS = 'gmail_signature';
+  const sigBlock = (sig) => `<div dir="auto" class="${SIG_CLASS}" data-femy-sig="1">${sig}</div>`;
+  // Where the quoted / forwarded mails start in a body (its end when there is none).
+  const QUOTE_RE = /<div[^>]*class="[^"]*gmail_quote|<blockquote|-{5,}\s*(?:הודעה שהועברה|Forwarded message)/i;
+  const quoteAt = (html) => { const i = String(html || '').search(QUOTE_RE); return i < 0 ? String(html || '').length : i; };
+  const hasSig = (html) => { const own = String(html || '').slice(0, quoteAt(html)); return /data-femy-sig|gmail_signature/.test(own); };
+  const sigText = (sig) => { const d = document.createElement('div'); d.innerHTML = sig.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|tr)>/gi, '\n'); return (d.textContent || '').replace(/\n{3,}/g, '\n\n').trim(); };
+  // The body with the signature: above the quoted mails, at the end when there are none.
+  function addSig(html, sig) {
+    html = String(html || '');
+    const i = quoteAt(html);
+    return html.slice(0, i) + '<br>' + sigBlock(sig) + html.slice(i);
+  }
+  async function withSig(o) {
+    if (!o || o.noSig) return o;
+    const sig = await signature();
+    if (!sig) return o;
+    const html = o.html || (o.text ? `<div dir="auto">${String(o.text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')}</div>` : '');
+    if (hasSig(html)) return o.html ? o : Object.assign({}, o, { html });
+    const st = sigText(sig), t = String(o.text || '');
+    const tq = t.search(/\n(?:בתאריך .*מאת |-{5,}\s*(?:הודעה שהועברה|Forwarded))/);
+    const text = t.indexOf(st) >= 0 ? t : tq >= 0 ? t.slice(0, tq) + '\n\n' + st + t.slice(tq) : (t ? t + '\n\n' : '') + st;
+    return Object.assign({}, o, { html: addSig(html, sig), text });
+  }
+  // Existing drafts that went without the signature: saved again with it, once per account.
+  // A draft with an inline picture is left as is (saving it again would lose the picture).
+  let fixing = null;
+  function fixDraftSigs() {
+    const key = 'femy_draft_sig_fixed_' + ((rec && rec.email) || '');
+    if (fixing || !(rec && rec.email)) return fixing || Promise.resolve(0);
+    try { if (localStorage.getItem(key)) return Promise.resolve(0); } catch (e) { /* no storage */ }
+    fixing = (async () => {
+      const sig = await signature();
+      if (!sig) { fixing = null; return 0; }
+      let n = 0, failed = 0;
+      for (const d of await drafts()) {
+        try {
+          const full = await json(GM + '/drafts/' + encodeURIComponent(d.id) + '?format=full');
+          const m = full.message || {};
+          const b = walk(m.payload, { html: '', text: '', files: [], inline: [] });
+          if (b.inline.length) continue;
+          if (b.html && hasSig(b.html)) continue;
+          if (!b.html && !b.text && !b.files.length) continue;
+          const attachments = [];
+          for (const f of b.files) attachments.push({ name: f.name, blob: await attachment(m.id, f) });
+          await saveDraft({ to: hdr(m, 'To'), cc: hdr(m, 'Cc'), bcc: hdr(m, 'Bcc'), subject: hdr(m, 'Subject'), text: b.text, html: b.html,
+            attachments, threadId: m.threadId, inReplyTo: hdr(m, 'In-Reply-To'), references: hdr(m, 'References') }, d.id);
+          n++;
+        } catch (e) { failed++; }
+      }
+      if (!failed) try { localStorage.setItem(key, String(Date.now())); } catch (e) { /* no storage */ }
+      fixing = null;
+      return n;
+    })();
+    return fixing;
+  }
   async function send(o) {
+    o = await withSig(o);
     const tok = await token(); const raw = await rawMail(o);
     return (await api(tok, GM + '/messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o.threadId ? { raw, threadId: o.threadId } : { raw }) })).json();
   }
   // The same mail as a draft (in the thread when threadId is given), to check and send from Gmail.
   async function draft(o) {
+    o = await withSig(o);
     const tok = await token(); const raw = await rawMail(o);
     return (await api(tok, GM + '/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: o.threadId ? { raw, threadId: o.threadId } : { raw } }) })).json();
   }
@@ -650,6 +721,7 @@
   }
   // Creates the draft, or updates it when draftId is given: { id, message }.
   async function saveDraft(o, draftId) {
+    o = await withSig(o);
     const raw = await rawMail(o);
     const message = o.threadId ? { raw, threadId: o.threadId } : { raw };
     if (draftId) return json(GM + '/drafts/' + encodeURIComponent(draftId), { method: 'PUT', headers: JH, body: JSON.stringify({ id: draftId, message }) });
@@ -996,7 +1068,8 @@
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
-      labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads },
+      labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads,
+      signature, sigBlock, hasSig, fixDraftSigs },
     docs: { get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
     drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),

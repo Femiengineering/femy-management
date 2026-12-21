@@ -15298,6 +15298,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const S = { draftId: o.draftId || '', saving: null, dirty: false, files: (o.fwdFiles || []).slice(), closed: false, noDraft: false };
     const ed = $('[data-ed]', el);
     ed.innerHTML = o.html || (o.text ? esc(o.text).replace(/\n/g, '<br>') : '');
+    // The Gmail signature, as Gmail shows it in a new mail (above a forwarded mail; a reply's quote is kept apart).
+    // An opened draft keeps what it has. Sending adds it anyway when it is missing, so it is never left out.
+    if (!o.draftId && G.gmail.signature) G.gmail.signature().then((sig) => {
+      if (!sig || S.closed || G.gmail.hasSig(ed.innerHTML)) return;
+      if (o.kind === 'fwd') ed.insertAdjacentHTML('afterbegin', '<br>' + G.gmail.sigBlock(sig));
+      else ed.insertAdjacentHTML('beforeend', (ed.innerHTML.trim() ? '' : '<br>') + '<br>' + G.gmail.sigBlock(sig));
+    });
     const to = mbChips($('[data-to]', el), o.to, () => mark());
     const cc = mbChips($('[data-cc]', el), o.cc, () => mark());
     const bcc = mbChips($('[data-bcc]', el), o.bcc, () => mark());
@@ -15845,6 +15852,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The linked Google Docs (management and client reports) catch up once Google is connected, and the open
     // client report brings in what was changed directly in its Doc when the site comes back to the screen.
     G.onChange(() => { if (G.silent()) scheduleDocAutoSync(3000); });
+    // Drafts saved before the site added the Gmail signature: given it, once per account.
+    G.onChange(() => { if (G.silent() && G.gmail.fixDraftSigs) G.gmail.fixDraftSigs().then((n) => { if (n) toast(n === 1 ? 'החתימה נוספה לטיוטה אחת' : `החתימה נוספה ל-${n} טיוטות`); }).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !picking() && currentView() === 'client' && repRouteKey()) renderClientRep(content(), repRouteKey()); });
     if (CLOUD) { render(); startCloud(); }
     else if (!localSession) { localGate(); }
