@@ -9136,8 +9136,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           sr.spanLast = cols.length - di;
           rows.push(sr);
         }
-        // "הנחיות" is red as a whole, unless colors were chosen in it ({{ }}): then only its red parts are red.
-        const cell = (it, k) => cellOf(it[k], (k === 'topic' && pr.template === 'meeting') || k === 'instructions', k === 'instructions' && !instrColored(it[k]) && it.instrMarked !== '1' ? { r: true } : null)
+        // All text is black by default, "הנחיות" too: only the parts marked red ({{ }}) are red.
+        const cell = (it, k) => cellOf(it[k], (k === 'topic' && pr.template === 'meeting') || k === 'instructions')
           .concat(k === 'details' ? photoLines(it) : []);
         rows.push(...protoWidePhotos(cols, protoSplitRows(items, (it, n) => cols.map((c) => (c[2] === 'num' ? cellOf(n + '.') : cell(it, c[2]))),
           (it) => cols.map((c) => (PROTO_MERGED.includes(c[2]) ? [] : cell(it, c[2]))), isSection)));
@@ -9150,7 +9150,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
 
   // The look of the documents the office has sent so far (Google Docs / Word on the letterhead):
-  // black borders, a coloured header row, grey section rows with dark blue text, instructions in red.
+  // black borders, a coloured header row, grey section rows with dark blue text, black text (red only where marked).
   // Shared by the card on the site, the live preview and the print / PDF view, so all three look the same.
   const PROTO_DOC_CSS = `
     .fdoc { font-family: Arial, "Assistant", sans-serif; color: #000; font-size: 11pt; line-height: 1.4; text-align: right; direction: rtl; }
@@ -10000,36 +10000,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // A red of any shade (Google Docs' red, dark red, the red of Word...), as in the site's editing of Google Docs.
   const redHex = (v) => { if (!/^[0-9A-F]{6}$/.test(v)) return false; const [r, g, b] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16)); return r >= 153 && g <= 89 && b <= 89; };
-  // The "הנחיות" column is red as a whole by default; once a color was chosen in it, its text has {{ }} marks.
+  // A field with colors chosen in it: its text has {{ }} marks.
   const instrColored = (v) => /\{\{[\s\S]*?\}\}/.test(String(v || ''));
-  // Before the black button works in a "הנחיות" field that is red as a whole: its text gets the {{ }} marks of
-  // that red (line by line), so the marked part can be taken out of it. The marking stays on the same text.
-  const instrWholeRed = (f) => !!f && f.dataset.k === 'instructions' && !instrColored(f.value) && !(f.closest('.pi-row') && $('input[data-k="instrMarked"][value="1"]', f.closest('.pi-row')));
   // From now on the field's colors are its marks only (also when all of it is made black, with no marks left).
   function instrMark(f) {
     const row = f && f.dataset.k === 'instructions' && f.closest('.pi-row'); if (!row) return;
     let flag = $('input[data-k="instrMarked"]', row);
     if (!flag) { flag = document.createElement('input'); flag.type = 'hidden'; flag.dataset.k = 'instrMarked'; row.appendChild(flag); }
     flag.value = '1';
-  }
-  function instrRedBase(f) {
-    if (!instrWholeRed(f) || !f.value.trim()) return;
-    instrMark(f);
-    const [a, b] = fmtRange(f); const v = f.value;
-    const map = []; let out = '', i = 0;
-    v.split('\n').forEach((ln, li) => {
-      if (li) { map[i++] = out.length; out += '\n'; }
-      const m = ln.match(/^(\s*)([\s\S]*?)(\s*)$/); let k = 0;
-      for (const part of [[m[1], ''], [m[2], m[2] ? '{{' : ''], [m[3], '']]) {
-        out += part[1];
-        for (const ch of part[0]) { map[i++] = out.length; out += ch; k++; }
-        if (part[1] === '{{') out += '}}';
-      }
-    });
-    map[i] = out.length;
-    f.value = out;
-    if (a != null && a !== b) f.setSelectionRange(map[a], map[b - 1] + 1);
-    f.dispatchEvent(new Event('input', { bubbles: true }));
   }
   async function parseProtoDocx(buf, tpl, extRows) {
     const JSZip = await loadJSZip();
@@ -10154,7 +10132,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         r.forEach((c) => { const col = cols.filter((x) => x.pos <= c.pos).pop(); if (!col || !col.key || col.key === 'topic' || !c.text || c.cont) return;
           const k = keep.includes(col.key) ? col.key : 'details';
           sp[k] = sp[k] ? sp[k] + '\n' + c.text : c.text; });
-        ['instructions', 'owner', 'due'].forEach((k) => { if (sp[k]) sp[k] = noRed(sp[k]); });
+        ['owner', 'due'].forEach((k) => { if (sp[k]) sp[k] = noRed(sp[k]); });
         addPhotos(sp, phs);
         if (Object.keys(sp).length) out.items.push(Object.assign({ split: '1' }, sp));
         else addPhotos(lastIt, phs);
@@ -10180,7 +10158,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         return;
       }
       Object.keys(it).forEach((k) => { if (k !== 'topic' && !keep.includes(k)) { it.details = [it.details, it[k]].filter(Boolean).join('\n'); delete it[k]; } });
-      ['topic', 'instructions', 'owner', 'due'].forEach((k) => { if (it[k]) it[k] = noRed(it[k]); });
+      ['topic', 'owner', 'due'].forEach((k) => { if (it[k]) it[k] = noRed(it[k]); });
       addPhotos(it, phs);
       if (Object.keys(it).length) out.items.push(it);
       else addPhotos(out.items[out.items.length - 1], phs);
@@ -11330,7 +11308,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       redBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the marked text marked
       redBtn.addEventListener('click', () => {
         const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
-        if (instrWholeRed(f) && fmtRange(f)[0] !== fmtRange(f)[1]) { toast('ההנחיות כבר באדום. כדי שחלק מהן יהיה שחור: מסמנים אותו ולוחצים על A השחור'); return; }
         if (f && instrColored(f.value)) instrMark(f);
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       });
@@ -11387,7 +11364,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       blackBtn.addEventListener('click', () => {
         const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
         // A field that already has colors (also from before this flag existed) keeps them when it is all made black.
-        if (f && fmtRange(f)[0] !== fmtRange(f)[1]) { if (instrColored(f.value)) instrMark(f); else instrRedBase(f); }
+        if (f && fmtRange(f)[0] !== fmtRange(f)[1]) { if (instrColored(f.value)) instrMark(f); }
         if (!f || !blackSet(f)) toast(f && fmtRange(f)[0] !== fmtRange(f)[1] ? 'הטקסט המסומן כבר שחור באתר ובמסמך' : 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
