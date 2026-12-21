@@ -10136,16 +10136,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const filled = r.filter((c) => c.text);
       // A row with only pictures: the photos of the topic above.
       if (!filled.length) { addPhotos(out.items[out.items.length - 1], phs); return; }
-      // A row whose topic cell continues the merged cell above (a topic with several lines of tasks): its texts
-      // belong to the topic above.
+      // A row whose topic cell continues the merged cell above: a split row ("פיצול שורה") of the topic above, kept
+      // as a row of its own, so a new report copied from this document has the same split rows.
       const tPos = (cols.find((c) => c.key === 'topic') || {}).pos;
       const tCell = r.find((c) => c.pos === tPos);
       const lastIt = out.items[out.items.length - 1];
-      if (tCell && tCell.cont && lastIt && Object.keys(lastIt).some((k) => k !== 'topic')) {
+      if (tCell && tCell.cont && lastIt) {
+        const sp = {};
         r.forEach((c) => { const col = cols.filter((x) => x.pos <= c.pos).pop(); if (!col || !col.key || col.key === 'topic' || !c.text || c.cont) return;
-          const k = keep.includes(col.key) ? col.key : col.key === 'tasks' ? '_tasks' : 'details';
-          lastIt[k] = lastIt[k] ? lastIt[k] + (k === 'due' || k === 'owner' ? ', ' : '\n') + c.text : c.text; });
-        addPhotos(lastIt, phs);
+          const k = keep.includes(col.key) ? col.key : 'details';
+          sp[k] = sp[k] ? sp[k] + '\n' + c.text : c.text; });
+        ['instructions', 'owner', 'due'].forEach((k) => { if (sp[k]) sp[k] = noRed(sp[k]); });
+        addPhotos(sp, phs);
+        if (Object.keys(sp).length) out.items.push(Object.assign({ split: '1' }, sp));
+        else addPhotos(lastIt, phs);
         return;
       }
       const all = noRed(r.map((c) => c.text).join('\n'));
