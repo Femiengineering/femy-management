@@ -8780,14 +8780,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // The automatic name of a report's PDF (the fixed naming of the PDFs in Drive), without ".pdf".
   const protoAutoPdfName = (pr) => protoFileName(Object.assign({}, pr, { pdfName: '' }), 'pdf').replace(/\.pdf$/, '');
+  // The name of a report's files (PDF, Word): always its "הנדון" (as at the top of the document, on one line) and then
+  // its date: "<הנדון> - 21.12.2026". A subject that already ends with that date does not get it twice.
   const protoFileName = (pr, ext) => {
-    // A name typed in the edit window for the PDF (and the Word copy) wins over the automatic one.
-    const own = String((pr && pr.pdfName) || '').replace(/\.(pdf|docx?)$/i, '').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
-    if (own && (ext === 'pdf' || ext === 'docx')) return own + '.' + ext;
-    const t = protoTpl(pr);
-    const parts = t ? [protoProjName(pr), t.short + (protoNo(pr) ? ' ' + protoNo(pr) : ''), pr.template === 'supervision' ? '' : pr.title]
-      : ['פרוטוקול', pr.title];
-    return (parts.filter(Boolean).join(' - ') + ' - ' + fmtDate(pr.date).replace(/\//g, '.')).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim() + '.' + ext;
+    const clean = (x) => String(x || '').replace(/[\\/]/g, '.').replace(/[:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
+    const subj = clean(String((pr.subject || '').trim() || protoAutoSubject(pr) || pr.title || 'פרוטוקול').split(/\s*\n\s*/).filter(Boolean).join(' - '));
+    const date = fmtDate(pr.date).replace(/\//g, '.');
+    const [d, m, y] = date.split('.');
+    const has = d && new RegExp('(^|\\D)0?' + Number(d) + '[./-]0?' + Number(m) + '[./-](' + y + '|' + String(y).slice(2) + ')$').test(subj);
+    return clean((has || !date ? subj : subj + ' - ' + date)) + '.' + ext;
   };
   const protoSearchText = (p) => [p.title, p.participants, p.summary, p.decisions, p.actions, p.location, protoGenStatus(p),
     protoProjName(p), (protoTpl(p) || {}).label, ...(p.items || []).map((i) => [i.topic, i.details, i.instructions, i.due, i.owner].join(' '))].join(' ').toLowerCase();
@@ -10356,8 +10357,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
       ${GOOGLE ? `<div class="field"><label>📂 נתיב</label><div class="pf-path" data-pfpath></div>
         <span class="hint" data-gdocst data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span></div>` : ''}
-      <div class="field"><label>📑 שם קובץ ה-PDF</label><input class="input" name="pdfName" value="${esc(p.pdfName || protoAutoPdfName(p))}">
-        <span class="hint">השם הקבוע של קובצי ה-PDF בדרייב. אפשר לערוך אותו; השם נשמר לקובץ ה-PDF בדרייב בסיום העריכה, ובמייל.</span></div>
+      <div class="field"><label>📑 שם קובץ ה-PDF</label><input class="input" name="pdfName" value="${esc(protoAutoPdfName(p))}" readonly tabindex="-1" style="background:var(--bg)">
+        <span class="hint">תמיד הנדון ואחריו התאריך. משתנה לבד כשמשנים את הנדון או את התאריך.</span></div>
       <div class="field full pf-mail"><label>📧 שליחה במייל: נמענים</label>
         <div class="pf-mail-row"><input class="input" name="emailTo" dir="ltr" value="${esc(p.emailTo)}" placeholder="name@example.com, ...">
         <button type="button" class="btn primary" data-savemail>שמירה ושליחה במייל</button></div>
@@ -10572,7 +10573,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       return s ? { s, date: prev.date || '', no: prev.reportNo || '' } : null;
     };
     const persist = (data, auto) => {
-      if (data.pdfName != null && (!String(data.pdfName).trim() || String(data.pdfName).trim() === protoAutoPdfName(Object.assign({}, p, data)))) data.pdfName = '';
+      data.pdfName = ''; // the files' name is always the subject and the date
       const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const raw = readProtoItems();
       const pick = gpTouched ? data.gdocPick : undefined; delete data.gdocPick; delete data.tplFrom; delete data.tplDoc;
@@ -10805,9 +10806,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The PDF name shows the automatic one, and follows the date / subject / number while it was not edited by hand.
     const pdfInp = $('[name="pdfName"]', body);
     if (pdfInp) {
-      let pdfOwn = !!p.pdfName;
-      pdfInp.addEventListener('input', () => { pdfOwn = !!pdfInp.value.trim(); });
-      const pdfFollow = (e) => { if (pdfOwn || e.target === pdfInp) return; const data = {}; new FormData($('#modalForm')).forEach((v, k) => { if (typeof v === 'string') data[k] = v; }); delete data.pdfName; pdfInp.value = protoAutoPdfName(Object.assign({}, p, data)); };
+      const pdfFollow = (e) => { if (e.target === pdfInp) return; const data = {}; new FormData($('#modalForm')).forEach((v, k) => { if (typeof v === 'string') data[k] = v; }); delete data.pdfName; pdfInp.value = protoAutoPdfName(Object.assign({}, p, data)); };
       body.addEventListener('input', pdfFollow); body.addEventListener('change', pdfFollow);
     }
     body.addEventListener('change', markDirty);
