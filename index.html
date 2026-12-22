@@ -3236,8 +3236,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 
   // The task as it is now, when it was replaced meanwhile by a sync (a task that got its row in the sheet has a new id).
   const taskNow = (t) => byId(db.tasks, t.id) || db.tasks.find((x) => x.wasId === t.id) || null;
+  // The project on the screen: a new task goes to it by itself. On a project's page it is that project; on the tasks
+  // page it is the project picked in the filter or by its tile.
+  function screenProject() {
+    const v = currentView();
+    const id = v === 'project' ? ui.projectId : v === 'tasks' ? ui.taskFilter.project || (ui.taskView === 'projects' ? ui.taskProj : '') : '';
+    return byId(db.projects, id) ? id : '';
+  }
   function openTaskForm(task, defaults) {
-    const t = task || Object.assign({ title: '', projectId: ui.taskFilter.project || '', assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
+    const t = task || Object.assign({ title: '', projectId: screenProject(), assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
     openModal(task ? 'עריכת משימה' : 'משימה חדשה', `
       ${t.sheet ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">המשימה מגיעה מהגיליון "משימות פמי" (${esc(t.sheetClient || '')}${t.sheetNum ? ', שורה ' + esc(t.sheetNum) : ''}). שינוי כאן (כותרת, פירוט, אחראי, איש קשר, עדיפות, סטטוס ותאריך יעד) נכתב גם בגיליון, ומחיקה כאן מוחקת גם את השורה בגיליון. מעבר לפרויקט אחר נעשה בגיליון. <a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון</a></div>` : ''}
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(t.title)}"></div>
@@ -12286,14 +12293,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (!input.title) return { error: 'missing title' };
       const t = {
         id: uid(), title: String(input.title),
-        projectId: byId(db.projects, input.projectId) ? input.projectId : '',
+        projectId: byId(db.projects, input.projectId) ? input.projectId : screenProject(),
         assignee: input.assignee || '',
         priority: PRIORITY.some((p) => p.id === input.priority) ? input.priority : 'medium',
         status: 'todo', due: isDate(input.due) ? input.due : '', notes: input.notes || '',
       };
       db.tasks.push(t); save(); render();
       aiAdd('note', '✓ נוצרה משימה: ' + t.title);
-      return { ok: true, taskId: t.id };
+      return { ok: true, taskId: t.id, project: (byId(db.projects, t.projectId) || {}).name || '' };
     }
     if (name === 'update_task') {
       const t = byId(db.tasks, input.taskId);
@@ -16493,8 +16500,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else if (v === 'accounts') { if (ui.accTab === 'invoices') openInvoiceForm(); else openLedgerImport(); }
       else if (v === 'protocols') openProtocolForm();
       else if (v === 'contacts') openContactForm();
-      else if (v === 'project') openTaskForm(null, { projectId: ui.projectId });
-      else openTaskForm();
+      else openTaskForm(); // on a project's page: a task of that project (see screenProject)
     });
     window.addEventListener('hashchange', render);
     loadDriveProtos();
