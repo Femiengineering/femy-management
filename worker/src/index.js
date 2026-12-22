@@ -52,6 +52,13 @@
 //   POST /zoom/delete            { token, id } (a meeting cancelled on the site)
 //   POST /zoom/upcoming          { token } -> { meetings: [{ id, topic, start_time, duration, timezone, join_url }] }
 
+// Claude (one company key for everyone; docs/CLAUDE-SETUP.md): the site's assistant and the mail scan send their
+// requests here, and the worker adds the key. The key never reaches the browser.
+//   ANTHROPIC_API_KEY           secret (wrangler secret put)
+//   AI_ALLOWED                  who may use it, by the Google account connected on the site: emails, or @domain
+//   GET  /ai/status             { configured }
+//   POST /ai/messages           { token, request } -> Claude's answer (Messages API)
+
 import DP from '../../drive-protocols.js';
 
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
@@ -102,6 +109,7 @@ export default {
         return new Response(out, { headers: Object.assign({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }, cors) });
       }
       if (req.method === 'GET' && path === '/zoom/status') return reply(200, { configured: zoomConfigured(env) });
+      if (req.method === 'GET' && path === '/ai/status') return reply(200, { configured: !!env.ANTHROPIC_API_KEY });
       if (req.method === 'GET' && path === '/data/status') return reply(200, JSON.parse((await env.TOKENS.get('sync:status')) || '{}'));
       if (req.method === 'POST' && path === '/data/refresh') return reply(...(await refresh(env)));
     } catch (e) {
@@ -117,6 +125,7 @@ export default {
       if (path === '/token') return reply(...(await token(env, body)));
       if (path === '/revoke') return reply(...(await revoke(env, body)));
       if (path === '/forget') return reply(...(await forget(env, body)));
+      if (path === '/ai/messages') return reply(...(await aiMessages(env, body)));
       if (path === '/zoom/meeting') return reply(...(await zoomMeeting(env, body)));
       if (path === '/zoom/upcoming') return reply(...(await zoomUpcoming(env, body)));
       if (path === '/zoom/update') return reply(...(await zoomUpdate(env, body)));
@@ -324,6 +333,45 @@ async function zoomUpcoming(env, body) {
     if (st !== 200) return [st, j];
     return [200, { meetings: (j.meetings || []).map((m) => ({ id: m.id, topic: m.topic, start_time: m.start_time, duration: m.duration, timezone: m.timezone, join_url: m.join_url })) }];
   } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
+}
+
+// ---------- Claude: the company's key ----------
+const AI_API = 'https://api.anthropic.com/v1/messages';
+const AI_MODELS = ['claude-haiku-5-5'];
+const AI_FIELDS = ['model', 'max_tokens', 'system', 'messages', 'tools', 'output_config'];
+
+// The Google account behind an access token of the site's app, or ''. The site does not ask Google for the
+// "email" scope, so the address comes from the account's Gmail profile, as on sign-in.
+async function siteEmail(env, tok) {
+  if (!(await siteUser(env, tok))) return '';
+  const r = await fetch(GMAIL_PROFILE, { headers: { Authorization: 'Bearer ' + tok } });
+  return r.ok ? String((await r.json()).emailAddress || '').toLowerCase() : '';
+}
+function aiAllowed(env, email) {
+  return String(env.AI_ALLOWED || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean)
+    .some((a) => (a.startsWith('@') ? email.endsWith(a) : email === a));
+}
+async function aiMessages(env, body) {
+  if (!env.ANTHROPIC_API_KEY) return [503, { error: 'ai_not_configured' }];
+  const email = await siteEmail(env, body && body.token);
+  if (!email) return [401, { error: 'not_connected' }];
+  if (!aiAllowed(env, email)) return [403, { error: 'ai_not_allowed', email }];
+  const q = body.request || {};
+  if (!AI_MODELS.includes(q.model) || !Array.isArray(q.messages)) return [400, { error: 'bad_request' }];
+  const send = {};
+  AI_FIELDS.forEach((k) => { if (q[k] !== undefined) send[k] = q[k]; });
+  send.max_tokens = Math.min(Math.max(Math.round(Number(q.max_tokens) || 4000), 1), 16000);
+  const r = await fetch(AI_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify(send),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return [200, j];
+  const type = (j.error && j.error.type) || '';
+  console.error('femy-google claude: ' + r.status + ' ' + type + ' ' + ((j.error && j.error.message) || ''));
+  // 401 to the site means "connect Google again", so a bad company key is told apart from it.
+  return r.status === 401 || r.status === 403 ? [502, { error: 'ai_bad_key' }] : [r.status, { error: 'ai_failed', message: (j.error && j.error.message) || '' }];
 }
 
 // ---------- Background Drive sync (the connected account's stored token) ----------
