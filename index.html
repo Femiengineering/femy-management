@@ -1983,6 +1983,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   <script src="google-config.js"></script>
   <script src="google.js"></script>
   <script src="sheet-sync.js"></script>
+  <script src="task-share.js"></script>
   <script src="client-doc.js"></script>
   <script src="drive-protocols.js"></script>
   <script src="ledger-xlsx.js"></script>
@@ -2117,7 +2118,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     scheduleDocAutoSync();
     queueSheetOut();
     if (CLOUD) { if (cloud && me) cloud.push(db).catch(() => {}); return; }
-    psStamp(); ssStamp();
+    psStamp(); ssStamp(); tsStamp();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
     catch (e) { toast('שמירה נכשלה: האחסון בדפדפן אינו זמין'); }
   }
@@ -2622,11 +2623,215 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     window.addEventListener('online', () => ssSync());
     G.onChange(() => { if (G.silent()) ssSync(); });
   }
+  // ---------- Shared tasks (local mode) ----------
+  // Every change in a task, by any user, shows at the others within a few seconds and without reloading: the tasks are
+  // kept in tasks.json beside protocols.json. A change is written there right after it is saved (also while the task's
+  // form is being typed in), and every open site checks the file every TS_EVERY and when it comes back to the screen
+  // (one small request; the file itself is read only when it changed). The merge is in task-share.js.
+  // The sheet "משימות פמי" goes on as before. Only the browser where a change was made writes it to the sheet
+  // (sheetDev), so a new task gets one row and not one from every user.
+  const TS_FILE = 'tasks.json';
+  const TS_EVERY = 2500, TS_EVERY_SERVER = 10000; // the second: a device without Google, through the sync server
+  const TS_NEW = () => ({ ready: false, base: {}, edits: {}, del: {}, sent: null, gone: {}, fileId: '', mod: '', ahead: false, synced: false, last: 0, err: '', via: '', serverDown: false, rev: 0, importing: null });
+  const ts = Object.assign(TS_NEW(), { timer: null, since: 0, run: null });
+  const tsKey = () => STORE_KEY + '-tshare';
+  const TS_DEV = (() => { // this browser
+    try { let d = localStorage.getItem('femy-device'); if (!d) { d = uid(); localStorage.setItem('femy-device', d); } return d; } catch (e) { return uid(); }
+  })();
+  // The task has something to be written to the sheet.
+  const tsPending = (t) => !!TASK_SHEET && !!window.FemySheet && (t.sheet ? !!t.sheetBase && Object.keys(FemySheet.changes(FemySheet.fields(t), t.sheetBase)).length > 0 : !!t.sheetNew);
+  // Whether this browser is the one to write it. A change another device did not write within 10 minutes is written
+  // by whoever has it (the same values twice do no harm; a new task twice would be two rows, so it waits for its own).
+  const tsMine = (t) => !PSHARE || !t.sheetDev || t.sheetDev === TS_DEV
+    || (!!t.sheet && !!ts.base[t.id] && Date.now() - Date.parse(ts.base[t.id].at || 0) > 10 * 60 * 1000);
+  function tsStore() {
+    try { localStorage.setItem(tsKey(), JSON.stringify({ base: ts.base, edits: ts.edits, del: ts.del, sent: ts.sent, gone: ts.gone, fileId: ts.fileId, mod: ts.mod, ahead: ts.ahead, synced: ts.synced, last: ts.last })); } catch (e) { /* ignore */ }
+  }
+  // On the first run the tasks already here count as older than the shared file; the ones it lacks are added to it.
+  // Changes that still wait for the sheet count as new.
+  function tsInit() {
+    if (ts.ready || !PSHARE || db.demo || !window.FemyTaskShare) return ts.ready;
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(tsKey()) || 'null'); } catch (e) { /* ignore */ }
+    if (s && s.base) Object.assign(ts, { edits: {}, del: {}, sent: null, gone: {} }, s);
+    else {
+      db.tasks.forEach((t) => { if (FemyTaskShare.shareable(t) && !tsPending(t)) ts.base[t.id] = { at: '', s: FemyTaskShare.sig(t) }; });
+      ts.ahead = true;
+    }
+    ts.ready = true; tsStore();
+    return true;
+  }
+  function tsReset() {
+    clearTimeout(ts.timer); ts.timer = null;
+    try { localStorage.removeItem(tsKey()); } catch (e) { /* ignore */ }
+    Object.assign(ts, TS_NEW());
+  }
+  // Called on every save: notes the tasks that changed or were deleted, and writes them to Drive at once.
+  function tsStamp() {
+    if (db.demo || !tsInit()) return;
+    const imp = ts.importing;
+    const changed = FemyTaskShare.stamp(ts, db.tasks, new Date().toISOString(), { dev: TS_DEV, pending: tsPending, importing: !!imp, trusted: !!(imp && imp.direct && ts.synced) });
+    if (changed) { ts.ahead = true; ts.rev++; tsSchedule(300); }
+    if (changed || imp) tsStore();
+  }
+  // While changes keep coming they are still written at least every 3 seconds.
+  function tsSchedule(delay) {
+    if (!PSHARE) return;
+    if (ts.timer && Date.now() - ts.since > 3000) return;
+    clearTimeout(ts.timer); if (!ts.timer) ts.since = Date.now();
+    ts.timer = setTimeout(() => { ts.timer = null; tsSync(); }, delay);
+  }
+  const tsServerOn = () => PSHARE && !db.demo && !!SYNC && !ts.serverDown && !G.silent();
+  async function tsServerRead(mod) {
+    let r;
+    try { r = await fetch(SYNC + '/data/tasks' + (mod ? '?mod=' + encodeURIComponent(mod) : ''), { cache: 'no-store' }); }
+    catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    if (r.status === 404 || r.status === 405) {
+      let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
+      if (j.error === 'no_file') return null; // nobody shared tasks yet
+      ts.serverDown = true; throw new Error('server_old'); // the server was not published again since tasks were added to it
+    }
+    if (!r.ok) throw new Error('שרת הסנכרון: HTTP ' + r.status);
+    return r.json();
+  }
+  // One sync at a time; a call during one gets its result.
+  function tsSync() {
+    if (!ts.run) ts.run = tsRun().finally(() => { ts.run = null; });
+    return ts.run;
+  }
+  async function tsRun() {
+    const viaServer = !psOn() && tsServerOn();
+    if (!(psOn() || viaServer) || !tsInit()) return;
+    let changes = null, again = false;
+    try {
+      let file = null, remote = null;
+      if (viaServer) {
+        const r = await tsServerRead(ts.synced ? ts.mod : '');
+        ts.via = 'server';
+        if (!r || r.same) { ts.last = Date.now(); ts.err = ''; return; }
+        file = { id: r.fileId, modifiedTime: r.modifiedTime }; remote = r.data || {};
+      } else {
+        ts.via = 'google';
+        if (ts.fileId) {
+          try { file = await G.drive.shared.meta(ts.fileId); } catch (e) { if (!e || e.status !== 404) throw e; }
+        }
+        if (!file || file.trashed) { file = await G.drive.shared.find(TS_FILE); ts.mod = ''; }
+        if (file && file.modifiedTime === ts.mod) FemyTaskShare.confirm(ts, db.tasks, true, TS_DEV);
+        if (file && file.modifiedTime === ts.mod && !ts.ahead) { ts.last = Date.now(); ts.err = ''; return; }
+        // A file that cannot be read is not written over: it may hold the other users' changes.
+        if (file) remote = JSON.parse(await G.drive.shared.read(file.id));
+      }
+      if (db.demo || !ts.ready) return; // wiped meanwhile
+      tsStamp(); // up to date with whatever changed while reading
+      FemyTaskShare.confirm(ts, db.tasks, remote, TS_DEV);
+      const rev = ts.rev;
+      const m = FemyTaskShare.merge(ts, db.tasks, remote, { now: new Date().toISOString(), by: psWho(), first: !ts.synced });
+      const recent = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      ts.gone = Object.fromEntries(Object.entries(m.deleted).filter(([, at]) => at > recent));
+      const w = new Date().toISOString() + '-' + uid();
+      const body = m.push && !viaServer ? JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), tasks: m.tasks, deleted: m.deleted, seen: Object.assign(m.seen, { [TS_DEV]: w }) }) : '';
+      if (m.changes.size) { tsApply(m.changes); changes = m.changes; }
+      FemyTaskShare.agree(ts, db.tasks, m.agreed);
+      if (body) {
+        // Shown here before it is written, so a slow connection does not hold the other users' changes back.
+        if (changes) { tsShow(changes); changes = null; }
+        file = await G.drive.shared.write(TS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
+        if (!ts.ready) return;
+        ts.sent = { w, base: m.sent };
+      }
+      ts.fileId = file ? file.id : ''; ts.mod = file ? file.modifiedTime || '' : '';
+      ts.synced = true; ts.last = Date.now(); ts.err = '';
+      ts.ahead = viaServer ? m.push : ts.rev !== rev; again = !viaServer && ts.ahead;
+    } catch (e) {
+      ts.err = e && e.message === 'server_old' ? '' : e instanceof SyntaxError ? 'קובץ המשימות המשותף לא נקרא'
+        : viaServer ? (e && e.message) || 'שרת הסנכרון לא זמין'
+          : e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
+    } finally {
+      if (changes) tsShow(changes); else if (ts.ready) tsStore();
+      showSheetStatus();
+      if (again) tsSchedule(300);
+    }
+  }
+  // Puts the other users' versions into this browser's tasks (undefined removes one). In place, so an open form or
+  // card goes on with the same task.
+  function tsApply(changes) {
+    const removed = new Set();
+    changes.forEach((v, id) => {
+      const l = byId(db.tasks, id);
+      if (v === undefined) { removed.add(id); delete ts.base[id]; delete ts.edits[id]; return; }
+      if (!l) { db.tasks.push(v); return; }
+      if (l.sheet && l.projectId) v.projectId = l.projectId;
+      tsFormUpdate(l, v);
+      Object.keys(l).forEach((k) => { if (!(k in v)) delete l[k]; });
+      Object.assign(l, v);
+    });
+    if (removed.size) db.tasks = db.tasks.filter((t) => !removed.has(t.id));
+    // A task of a project another user has just opened: bring the project too.
+    if (Array.from(changes.values()).some((v) => v && v.projectId && !byId(db.projects, v.projectId))) ssSchedule(100);
+  }
+  function tsShow(changes) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
+    tsStore(); tsRedraw();
+    // A merged change may be this browser's to write to the sheet.
+    if (Array.from(changes.values()).some((v) => v && tsPending(v) && tsMine(v))) queueSheetOut();
+  }
+  // The task's form is open here while another user changes the task: the fields not touched here follow, so saving
+  // the form does not put the old values back.
+  let tsForm = null; // { gen, task: () => the form's task }
+  function tsFormUpdate(was, now) {
+    if (!tsForm || tsForm.gen !== modalGen || !$('#modalBg').classList.contains('show') || tsForm.task() !== was) return;
+    $$('#modalBody [name]').forEach((inp) => {
+      const k = inp.name;
+      if (inp.type === 'checkbox' || String(was[k] || '') === String(now[k] || '')) return;
+      if (inp.value.trim() === String(was[k] || '').trim()) inp.value = now[k] || '';
+    });
+  }
+  // The page follows at once. Typing in the page (a search box, a filter) or dragging a task is not interrupted:
+  // on the tasks page only the list below the search is drawn again, elsewhere it waits until the typing ends.
+  let tsWait = null;
+  function tsRedraw() {
+    clearTimeout(tsWait); tsWait = null;
+    updateBadge();
+    const v = currentView();
+    if (!['dashboard', 'tasks', 'projects', 'project', 'client'].includes(v)) return;
+    const later = () => { tsWait = setTimeout(tsRedraw, 1000); };
+    if (picking() || $('.dragging')) { later(); return; }
+    const a = document.activeElement, area = v === 'tasks' ? $('#taskArea') : null;
+    if (a && (area || content()).contains(a) && (/TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable || (a.tagName === 'INPUT' && a.type !== 'checkbox'))) { later(); return; }
+    if (area) {
+      const k = $('.kanban', area), x = k ? k.scrollLeft : 0;
+      drawTasks(area);
+      const n = $('.kanban', area); if (n) n.scrollLeft = x;
+    } else render();
+  }
+  function tsStatusText() {
+    if (!PSHARE || db.demo) return '';
+    if (ts.err) return ' · 👥 עדכון מיידי בין המשתמשים: ' + ts.err;
+    if (G.silent()) return ts.last ? ' · 👥 מתעדכן מיד אצל כל המשתמשים' : '';
+    if (ts.via === 'server' && ts.last) return ' · 👥 שינויים של משתמשים אחרים מתעדכנים כאן' + (ts.ahead ? '. שינויים מהמכשיר הזה יישלחו אחרי חיבור חשבון ה-Google' : '');
+    return ' · 👥 לעדכון מיידי בין המשתמשים חברו את חשבון ה-Google';
+  }
+  // Resolves after the first sync, so the sheet is read into tasks that are up to date.
+  function tsStart() {
+    if (!PSHARE) return Promise.resolve();
+    let last = Date.now();
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || ts.run) return;
+      // After an error (no network, too many requests) it asks less often.
+      const every = ts.err ? 15000 : G.silent() ? TS_EVERY : TS_EVERY_SERVER;
+      if (Date.now() - last >= every) { last = Date.now(); tsSync(); }
+    }, 500);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tsSync(); });
+    window.addEventListener('online', () => tsSync());
+    G.onChange(() => { if (G.silent()) tsSync(); });
+    return tsSync();
+  }
+
   // Wiping or loading the sample data on this device is not a change for everyone: the sharing state starts over,
-  // so the next sync brings back the shared protocols, settings and projects instead of deleting them.
+  // so the next sync brings back the shared protocols, settings, projects and tasks instead of deleting them.
   function shareReset() {
     if (!PSHARE) return;
-    clearTimeout(ps.timer); ps.timer = null; clearTimeout(ss.timer); ss.timer = null;
+    clearTimeout(ps.timer); ps.timer = null; clearTimeout(ss.timer); ss.timer = null; tsReset();
     try { localStorage.removeItem(psKey()); localStorage.removeItem(ssKey()); } catch (e) { /* ignore */ }
     Object.assign(ps, { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false });
     Object.assign(ss, { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false });
@@ -2847,7 +3052,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="seg" id="taskViews">${TASK_VIEWS.map(([k, l]) => `<button data-v="${k}" class="${ui.taskView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       </div>
       ${msBar()}
-      ${TASK_SHEET ? `<div class="sheet-bar"><span class="hint" id="sheetStatus">${sheetStatusText()}</span>
+      ${TASK_SHEET ? `<div class="sheet-bar"><span class="hint" id="sheetStatus">${esc(sheetStatusText() + tsStatusText())}</span>
         <a class="hint" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון ↗</a>
         <button class="btn sm" id="sheetSyncBtn">🔄 סנכרון עכשיו</button></div>` : ''}
       <div class="tleg"><span class="hint" style="background:none;border:0;padding:0;font-weight:400">צבע לפי דחיפות:</span>${PRIORITY.map((p) => `<span class="p-${p.id}">${esc(p.label)}</span>`).join('')}</div>
@@ -3021,6 +3226,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $('#badgeTasks').textContent = n || ''; $('#badgeTasks').style.display = n ? '' : 'none';
   }
 
+  // The task as it is now, when it was replaced meanwhile by a sync (a task that got its row in the sheet has a new id).
+  const taskNow = (t) => byId(db.tasks, t.id) || db.tasks.find((x) => x.wasId === t.id) || null;
   function openTaskForm(task, defaults) {
     const t = task || Object.assign({ title: '', projectId: ui.taskFilter.project || '', assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
     openModal(task ? 'עריכת משימה' : 'משימה חדשה', `
@@ -3039,21 +3246,22 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${GOOGLE ? `<div class="field full"><label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--text)"><input type="checkbox" name="toCal" ${taskCalId(t) ? 'checked' : ''}> ${taskCalId(t) ? 'לעדכן את האירוע ביומן Google שלי' : 'להוסיף ליומן Google שלי (ביום היעד)'}</label></div>` : ''}`,
     (data) => {
       const toCal = data.toCal; delete data.toCal;
-      if (rec && !db.tasks.includes(rec)) rec = byId(db.tasks, rec.id) || null;
+      if (rec && !db.tasks.includes(rec)) rec = taskNow(rec);
       const saved = rec || Object.assign({ id: uid() }, data, TASK_SHEET ? { sheetNew: true } : {});
       if (rec) Object.assign(rec, data); else db.tasks.push(rec = saved); // rec: so the save on closing does not add it again
       save(); render(); toast(task ? 'המשימה עודכנה' : 'המשימה נוספה');
       if (toCal) taskToCalendar(saved);
     },
-    task ? () => { sheetDelete(task); db.tasks = db.tasks.filter((x) => x !== task); save(); render(); toast(task.sheet ? 'המשימה נמחקה (וגם מהגיליון)' : 'המשימה נמחקה'); } : null,
+    task ? () => { task = taskNow(task) || task; sheetDelete(task); db.tasks = db.tasks.filter((x) => x !== task); save(); render(); toast(task.sheet ? 'המשימה נמחקה (וגם מהגיליון)' : 'המשימה נמחקה'); } : null,
     t.sheet ? 'המשימה תימחק גם מהגיליון "משימות פמי".' : '');
     // Saved while typing, so the other users see it at once (a new task once it has a title).
     // A task from the sheet is written back to the sheet once the form is closed (see flushSheetOut).
     let rec = task;
+    tsForm = { gen: modalGen, task: () => rec };
     liveForm(() => {
       const data = modalData(); delete data.toCal;
       if (!data.title) return;
-      if (rec && !db.tasks.includes(rec)) rec = byId(db.tasks, rec.id) || null;
+      if (rec && !db.tasks.includes(rec)) rec = taskNow(rec);
       const isNew = !rec;
       if (rec) Object.assign(rec, data); else db.tasks.push(rec = Object.assign({ id: uid() }, data, TASK_SHEET ? { sheetNew: true } : {}));
       save();
@@ -3062,7 +3270,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         modalDelete = () => { db.tasks = db.tasks.filter((x) => x.id !== rec.id); save(); render(); toast('המשימה נמחקה'); };
         $('#modalDelete').style.display = '';
       }
-    });
+    }, 700);
   }
 
   // ---------- Sync from the tasks sheet ("משימות פמי" in Drive) ----------
@@ -3082,7 +3290,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const min = Math.round((Date.now() - st.at) / 60000);
     return `מסונכרן מהגיליון "משימות פמי": ${st.tasks} משימות, ${st.contacts} אנשי קשר · ${min < 1 ? 'עכשיו' : min < 60 ? `לפני ${min} דק׳` : new Date(st.at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
   }
-  function showSheetStatus() { const e = $('#sheetStatus'); if (e) e.textContent = sheetStatusText(); }
+  function showSheetStatus() { const e = $('#sheetStatus'); if (e) e.textContent = sheetStatusText() + tsStatusText(); }
   // With a Google account connected the site reads the sheet itself (always the latest); without one it
   // takes the copy the sync server keeps (at most 15 minutes old).
   async function syncTaskSheet(manual) {
@@ -3091,6 +3299,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (!direct && !useSync(manual)) return;
     sheetSyncing = true; showSheetStatus();
     try {
+      await tsSync(); // the other users' latest changes first, so the sheet is compared to them
       let buf, at = Date.now();
       if (direct) {
         if (manual) await G.token(); // may ask to connect, straight from the click
@@ -3106,13 +3315,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const JSZip = await loadJSZip();
       const res = FemySheet.parse(await FemySheet.readXlsx(buf, JSZip));
       if (!res.tasks.length) throw new Error('לא נמצאו משימות בגיליון');
-      applySheet(res, at);
+      applySheet(res, at, direct);
       if (manual) toast(`סונכרנו ${res.tasks.length} משימות ו-${res.contacts.length} אנשי קשר מהגיליון`);
     } catch (e) {
       if (manual) toast('הסנכרון מהגיליון נכשל: ' + gErr(e));
     } finally { sheetSyncing = false; showSheetStatus(); }
   }
-  function applySheet(res, at) {
+  // direct: read from the sheet itself now, not the sync server's copy.
+  function applySheet(res, at, direct) {
     const st = settings();
     const map = st.sheetMap = st.sheetMap || {}; // "לקוח|פרויקט בגיליון" -> project id on the site
     const real = db.projects.filter((p) => !/^sh-p-/.test(p.id));
@@ -3138,8 +3348,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const wroteAfter = (time) => time && time > (at || Date.now()) - 2 * 60 * 1000;
     // Deleted on the site: not yet in the sheet, or deleted from it a moment ago.
     db.sheetGone = Object.fromEntries(Object.entries(db.sheetGone || {}).filter(([, time]) => wroteAfter(time)));
-    const gone = new Set((db.sheetDel || []).map((d) => d.id).concat(Object.keys(db.sheetGone)));
-    const fromSheet = res.tasks.filter((t) => !gone.has(t.id)).map((t) => {
+    const gone = new Set((db.sheetDel || []).map((d) => d.id).concat(Object.keys(db.sheetGone), Object.keys(ts.gone))); // ts.gone: by another user
+    let fromSheet = res.tasks.filter((t) => !gone.has(t.id)).map((t) => {
       const o = old[t.id];
       const n = {
         id: t.id, sheet: true, sheetClient: t.client, sheetTab: t.tab, sheetGroup: t.group, sheetNum: t.num, title: t.title, notes: t.notes,
@@ -3151,6 +3361,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         sheetStatus: t.status,
       };
       n.sheetBase = FemySheet.fields(Object.assign({}, n, { status: t.status }));
+      if (o && o.sheetDev) n.sheetDev = o.sheetDev;
       if (o && o.sheetBase) {
         if (wroteAfter(o.sheetWroteAt)) {
           SHEET_EDIT.forEach((k) => { n[k] = o[k]; });
@@ -3167,6 +3378,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // A row the site added a moment ago, not in this copy of the sheet yet.
     const seen = new Set(fromSheet.map((t) => t.id));
     Object.values(old).forEach((o) => { if (!seen.has(o.id) && o.sheetBase && wroteAfter(o.sheetWroteAt)) fromSheet.push(o); });
+    // The server's copy of the sheet may be older than the tasks shared between the users: those stay as they are.
+    if (!direct && ts.via === 'server' && Date.now() - ts.last < 15 * 60 * 1000) {
+      const known = (id) => old[id] && ts.base[id] && ts.base[id].at;
+      fromSheet = fromSheet.filter((t) => !known(t.id)).concat(Object.values(old).filter((o) => known(o.id)));
+    }
     // The tasks taken from the status reports (drv-t-) are replaced by the sheet, which is the real list.
     db.tasks = db.tasks.filter((t) => !t.sheet && !/^drv-t-/.test(t.id)).concat(fromSheet);
     db.sheetContacts = res.contacts;
@@ -3180,7 +3396,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const edited = (p) => (p.team && p.team.length) || p.logo || p.notes !== 'נוצר מהגיליון "משימות פמי".';
     db.projects = db.projects.filter((p) => !/^sh-p-/.test(p.id) || used.has(p.id) || linked(p.id) || edited(p));
     st.sheetSync = { at: at || Date.now(), tasks: fromSheet.length, contacts: res.contacts.length };
-    save();
+    ts.importing = { direct };
+    try { save(); } finally { ts.importing = null; }
     // Don't redraw under someone who is typing or has a form open.
     const a = document.activeElement;
     const busy = (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || ($('#modalBg') && $('#modalBg').classList.contains('show'));
@@ -3218,8 +3435,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function sheetPending() {
     if (!TASK_SHEET || !window.FemySheet) return { edits: [], adds: [], dels: [] };
     return {
-      edits: db.tasks.filter((t) => t.sheet && t.sheetBase && Object.keys(FemySheet.changes(FemySheet.fields(t), t.sheetBase)).length),
-      adds: db.tasks.filter((t) => !t.sheet && t.sheetNew && t.title),
+      edits: db.tasks.filter((t) => t.sheet && tsPending(t) && tsMine(t)),
+      adds: db.tasks.filter((t) => !t.sheet && t.sheetNew && t.title && tsMine(t)),
       dels: db.sheetDel || [],
     };
   }
@@ -3263,7 +3480,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         t.sheetBase = f; t.sheetWroteAt = Date.now(); t.sheetStatus = t.status;
         // A row with no number is known by its title: a new title is a new id (as the next sync will see it).
         const nid = FemySheet.taskId(t.sheetClient, t.sheetGroup || '', t.sheetNum, t.title);
-        if (nid !== t.id && !byId(db.tasks, nid)) { (db.sheetGone = db.sheetGone || {})[t.id] = Date.now(); t.id = nid; }
+        if (nid !== t.id && !byId(db.tasks, nid)) { (db.sheetGone = db.sheetGone || {})[t.id] = Date.now(); t.wasId = t.id; t.id = nid; }
         changed = true;
       });
       // 2. New tasks: a row of their own at the end of their project's tasks.
@@ -3281,6 +3498,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         delete cache[tab];
         const oldId = t.id, nid = FemySheet.taskId(tab, g.group, '', t.title);
         Object.assign(t, { id: byId(db.tasks, nid) ? oldId : nid, sheet: true, sheetClient: tab, sheetTab: tab, sheetGroup: g.group, sheetNum: '', sheetBase: f, sheetStatus: t.status, sheetWroteAt: Date.now() });
+        if (t.id !== oldId) t.wasId = oldId;
         delete t.sheetNew;
         changed = true;
       }
@@ -3502,7 +3720,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     list.forEach((c) => { const k = c.category || c.section || ''; let s = sections.find((x) => x.k === k); if (!s) sections.push(s = { k, sub: c.section !== k ? c.section : '', items: [] }); s.items.push(c); });
     el.innerHTML = `
       <div class="toolbar"><input class="input search" id="cq" placeholder="חיפוש לפי שם, תחום, פרויקט או טלפון..." value="${esc(ui.contactQ)}">
-        <span class="spacer"></span>${TASK_SHEET ? `<span class="hint" id="sheetStatus">${sheetStatusText()}</span> <button class="btn sm" id="sheetSyncBtn">🔄 סנכרון</button>` : ''}</div>
+        <span class="spacer"></span>${TASK_SHEET ? `<span class="hint" id="sheetStatus">${esc(sheetStatusText() + tsStatusText())}</span> <button class="btn sm" id="sheetSyncBtn">🔄 סנכרון</button>` : ''}</div>
       ${sections.map((s) => `<div class="card tgroup"><div class="tg-head"><b>${esc(s.k || 'אנשי קשר')}</b><span class="hint">${s.sub ? esc(s.sub) + ' · ' : ''}${s.items.length}</span></div>
         ${s.items.map((c) => `<div class="tg-row contact" data-ct="${esc(c.key)}" title="פתיחת פרטי איש הקשר">
           <div class="tg-title"><b>${esc(c.name)}</b>${c.role ? `<div class="hint">${esc(c.role)}</div>` : ''}</div>
@@ -16074,7 +16292,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           const d = JSON.parse(r.result);
           if (!d || !Array.isArray(d.tasks) || !Array.isArray(d.projects)) throw new Error();
           if (!confirm(CLOUD ? 'הטעינה תחליף את כל נתוני החברה בענן, אצל כל המשתמשים. להמשיך?' : 'הטעינה תחליף את כל הנתונים הנוכחיים במכשיר. להמשיך?')) return;
-          db = Object.assign(emptyDb(), d); if (CLOUD) db.demo = false; save(); render(); toast('הגיבוי נטען בהצלחה');
+          db = Object.assign(emptyDb(), d); if (CLOUD) db.demo = false;
+          ts.base = {}; ts.edits = {}; ts.sent = null; // the backup's tasks win, and tasks it lacks are not deleted for the other users
+          save(); render(); toast('הגיבוי נטען בהצלחה');
         } catch (err) { toast('הקובץ אינו קובץ גיבוי תקין'); }
       };
       r.readAsText(file);
@@ -16265,12 +16485,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (e.key === STORE_KEY) { db = load(); mergeContacts(); render(); }
         if (e.key === psKey()) { ps.ready = false; psInit(); } // another tab synced the protocols
         if (e.key === ssKey()) { ss.ready = false; ssInit(); } // another tab synced the settings
+        if (e.key === tsKey() && e.newValue) { ts.ready = false; tsInit(); } // another tab synced the tasks
       });
       if (!localStorage.getItem(STORE_KEY)) save();
-      psInit();
+      psInit(); tsInit();
       mergeContacts();
       render();
-      importDriveProjects(false).then(() => { psStart(); ssStart(); }).then(() => importLedgers(false)).then(() => syncTaskSheet(false));
+      importDriveProjects(false).then(() => { psStart(); ssStart(); }).then(() => Promise.all([tsStart(), importLedgers(false)])).then(() => syncTaskSheet(false));
       setInterval(() => syncTaskSheet(false), 10 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         const st = settings().sheetSync;
