@@ -3262,7 +3262,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <span class="hint">${op.length} פתוחות${od ? ` · <span class="overdue">${od} באיחור</span>` : ''}</span></button>`;
         };
         const withTile = groups.filter((g) => g.items.length || g.key === sel || anyClient(g)).sort((a, b) => (byProj ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
-        if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="${byProj ? 'בחירת פרויקט' : 'בחירת לקוח'}">${tile('', byProj ? 'כל הפרויקטים' : 'כל הלקוחות', byProj ? '🏗️' : '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️', g.items)).join('')}</div>`;
+        if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="${byProj ? 'בחירת פרויקט' : 'בחירת לקוח'}">${tile('', byProj ? 'כל הפרויקטים' : 'כל הלקוחות', byProj ? '🏗️' : '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : /_none$/.test(g.key) ? FEMY_LOGO : '🗂️', g.items)).join('')}</div>`;
         if (sel) shown = shown.filter((g) => g.key === sel);
       }
       const cube = (t) => taskCube(t, { proj: mode !== 'projects' });
@@ -3289,7 +3289,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const showDone = ui.taskOpenDone[g.key];
         const count = `${open.length} פתוחות${odN ? ` · <span class="overdue">${odN} באיחור</span>` : ''}`;
         const add = `<button class="btn sm" data-addg="${esc(JSON.stringify(g.add))}">+ משימה</button>`;
-        return (bubble ? `<div class="gb-head"><span class="gb-logo">${g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️'}</span>
+        return (bubble ? `<div class="gb-head"><span class="gb-logo">${g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : /_none$/.test(g.key) ? FEMY_LOGO : '🗂️'}</span>
             <div><div class="gb-name">${esc(g.title)}</div><div class="gb-sum">${g.head}<span class="hint">${count}</span></div></div>
             <div class="gb-acts">${g.client ? `<a class="btn sm" href="${clientHref(g.client)}">לדף הלקוח</a>` : ''}${add}</div></div><div class="gb-body">`
           : `<div class="tg-head"><div class="grow"><b>${esc(g.title)}</b> ${g.head}</div>
@@ -4378,6 +4378,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // Client names as they appear on the site or in the sheet -> a key of WEB_LOGOS.
   const WEB_LOGO_NAMES = [[/מכבי/, 'מכבי'], [/נתיבות/, 'עיריית נתיבות'], [/בני ברק/, 'עיריית בני ברק'], [/ממשלתית לתיירות|חמ"ת/, 'החברה הממשלתית לתיירות'], [/אלעד|^ערים/, 'ערים'], [/ראש העין/, 'עיריית ראש העין'], [/שמידמן/, 'שמידמן']];
   function webLogo(name) { const m = WEB_LOGO_NAMES.find(([re]) => re.test(name || '')); return m ? WEB_LOGOS[m[1]] : ''; }
+  // The company's own logo mark, for the group "משימות פמי" on the tasks page.
+  const FEMY_LOGO = '<img src="icons/icon-192.png" alt="">';
   // The client's logo: the uploaded one (a photo id), else the website's, else the initials.
   function clientLogoHtml(name, lg, imgCls, avCls) {
     if (lg) return `<img${imgCls ? ` class="${imgCls}"` : ''} data-photo="${esc(lg)}" alt="">`;
