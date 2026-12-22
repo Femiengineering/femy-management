@@ -2177,6 +2177,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return demoData();
   }
   function save() {
+    if (!ts.importing) repeatRun(); // not in the middle of reading the sheet (see applySheet)
     scheduleDocAutoSync();
     queueSheetOut();
     if (CLOUD) { if (cloud && me) cloud.push(db).catch(() => {}); return; }
@@ -3180,6 +3181,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="t-meta">${pill(PRIORITY, t.priority)}
         ${t.assignee ? `<span>👤 ${esc(t.assignee)}</span>` : ''}
         ${t.due ? `<span class="${od ? 'overdue' : ''}">📅 ${fmtDate(t.due)}</span>` : ''}
+        ${repeatLabel(t) ? `<span title="משימה חוזרת">🔁 ${repeatLabel(t)}</span>` : ''}
       </div>
       ${p ? `<div class="t-meta" style="margin-top:4px">🏗 ${esc(p.name)}</div>` : ''}
       <div class="t-meta" style="margin-top:6px">${taskLinks(t)}</div>
@@ -3321,7 +3323,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <td>${esc(t.assignee || '')}</td>
             <td>${pill(PRIORITY, t.priority)}</td>
             <td>${pill(TASK_STATUS, t.status)}</td>
-            <td class="${od ? 'overdue' : ''}">${fmtDate(t.due)}</td>
+            <td class="${od ? 'overdue' : ''}">${fmtDate(t.due)}${repeatLabel(t) ? `<div class="hint" style="white-space:nowrap">🔁 ${repeatLabel(t)}</div>` : ''}</td>
             <td class="actions" style="white-space:nowrap">${taskLinks(t)} <button class="icon-btn" data-edit title="עריכה">✏️</button></td></tr>`;
         }).join('') || '<tr><td colspan="8" class="empty">לא נמצאו משימות</td></tr>'}</tbody></table></div>`;
       $$('tr[data-id]', area).forEach((tr) => {
@@ -3334,6 +3336,58 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function updateBadge() {
     const n = db.tasks.filter((t) => t.status !== 'done').length;
     $('#badgeTasks').textContent = n || ''; $('#badgeTasks').style.display = n ? '' : 'none';
+  }
+
+  // ---------- Recurring tasks ----------
+  // t.repeat: day / week / month. When such a task is marked done, wherever that was done (the form, the board, the
+  // list, the assistant, the sheet), a done copy of it stays as the record, and the task itself opens again with its
+  // next date. So the task keeps its row in the sheet and its mail thread: a second row with the same title could not
+  // be told from the first one. The copy's id is made of the task and its date, so two devices that do this for the
+  // same task end up with one copy.
+  const REPEAT = [{ id: 'day', label: 'כל יום' }, { id: 'week', label: 'פעם בשבוע' }, { id: 'month', label: 'פעם בחודש' }];
+  const repeatLabel = (t) => (byId(REPEAT, t.repeat) || {}).label || '';
+  const isoUTC = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+  const monthLen = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  // The task's day of the month. A task of the 31st is on the 28th in February and on the 31st again in March, so
+  // the day is kept (repeatDay) as long as the due date was not moved to another day by hand.
+  function repeatDayOf(t, base) {
+    const [y, m, d] = base.split('-').map(Number);
+    return t.repeatDay && Math.min(t.repeatDay, monthLen(y, m - 1)) === d ? t.repeatDay : d;
+  }
+  // The next date after the due date that is still ahead; a task with no due date counts from today.
+  function repeatNext(t) {
+    const today = todayStr(), base = t.due || today;
+    const [y, m, d] = base.split('-').map(Number), day = repeatDayOf(t, base);
+    for (let k = 1; ; k++) {
+      const n = t.repeat === 'month' ? isoUTC(y, m - 1 + k, Math.min(day, monthLen(y, m - 1 + k))) : isoUTC(y, m - 1, d + k * (t.repeat === 'week' ? 7 : 1));
+      if (n > today) return n;
+    }
+  }
+  const repeatDone = (t) => t.status === 'done' && !!byId(REPEAT, t.repeat);
+  function repeatRun() {
+    let msg = '';
+    // A done copy that was returned to work: when the next one was not touched yet, the task goes back to its date.
+    db.tasks.filter((h) => h.repeatOf && h.status !== 'done').forEach((h) => {
+      const t = byId(db.tasks, h.repeatOf) || db.tasks.find((x) => x.wasId === h.repeatOf);
+      if (t && t.repeat && t.status === 'todo' && t.due === h.repeatDue && !t.handle) {
+        t.due = h.due || ''; t.status = h.status;
+        if (h.handle) t.handle = h.handle;
+        if (h.cal && !t.cal) t.cal = h.cal;
+        db.tasks = db.tasks.filter((x) => x !== h);
+      } else { delete h.repeatOf; delete h.repeatDue; }
+    });
+    db.tasks.filter(repeatDone).forEach((t) => {
+      const next = repeatNext(t), h = JSON.parse(JSON.stringify(t));
+      Object.keys(h).forEach((k) => { if (/^(sheet|repeat)/.test(k) || k === 'wasId') delete h[k]; }); // the copy is on the site only
+      const id = 'rd-' + t.id + '-' + (t.due || todayStr());
+      Object.assign(h, { id: byId(db.tasks, id) ? uid() : id, client: t.sheet ? generalClient(t) : t.client, doneAt: t.doneAt || Date.now(), repeatOf: t.id, repeatDue: next });
+      if (t.repeat === 'month') t.repeatDay = repeatDayOf(t, t.due || todayStr()); else delete t.repeatDay;
+      t.due = next; t.status = 'todo';
+      delete t.handle; delete t.doneAt; delete t.cal; // the calendar event is of the date that was done
+      db.tasks.push(h);
+      msg = `המשימה הושלמה. המשימה הבאה נפתחה ל-${fmtDate(next)}`;
+    });
+    if (msg) setTimeout(() => toast(msg, 4000), 0); // after the message of whoever saved
   }
 
   // The task as it is now, when it was replaced meanwhile by a sync (a task that got its row in the sheet has a new id).
@@ -3361,6 +3415,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="field"><label>עדיפות</label><select class="input" name="priority">${dictOptions(PRIORITY, t.priority)}</select></div>
       <div class="field"><label>סטטוס</label><select class="input" name="status">${dictOptions(TASK_STATUS, t.status)}</select></div>
       <div class="field"><label>תאריך יעד</label><input class="input" type="date" name="due" value="${esc(t.due)}"></div>
+      ${t.repeatOf ? '' : `<div class="field"><label>משימה חוזרת</label><select class="input" name="repeat" title="כשהמשימה מסומנת כהושלמה, נפתחת לבד המשימה הבאה עם התאריך הבא">${dictOptions(REPEAT, t.repeat || '', 'לא חוזרת')}</select></div>`}
       <div class="field full"><label>הערות</label><textarea class="input" name="notes">${esc(t.notes)}</textarea></div>
       ${GOOGLE ? `<div class="field full"><label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--text)"><input type="checkbox" name="toCal" ${taskCalId(t) ? 'checked' : ''}> ${taskCalId(t) ? 'לעדכן את האירוע ביומן Google שלי' : 'להוסיף ליומן Google שלי (ביום היעד)'}</label></div>` : ''}`,
     (data) => {
@@ -3377,7 +3432,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // Saved while typing, so the other users see it at once (a new task once it has a title).
     // A task from the sheet is written back to the sheet once the form is closed (see flushSheetOut).
     $('#modalBg').classList.add('soft'); // comes in smoothly, like the task's bubble
-    let rec = task;
+    // The status that completes a recurring task (or returns its done copy to work) waits until the form is closed.
+    let rec = task, held = '';
     tsForm = { gen: modalGen, task: () => rec };
     openRec = { gen: modalGen, kind: 'task', id: () => rec && rec.id };
     liveForm(() => {
@@ -3385,6 +3441,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       taskPlace(data, rec && rec.sheet);
       if (!data.title) return;
       if (rec && !db.tasks.includes(rec)) rec = taskNow(rec);
+      held = repeatDone(data) || (rec && rec.repeatOf && data.status !== 'done') ? data.status : '';
+      if (held) data.status = rec ? rec.status : 'todo';
       const isNew = !rec;
       if (rec) Object.assign(rec, data); else db.tasks.push(rec = Object.assign({ id: uid() }, data, TASK_SHEET ? { sheetNew: true } : {}));
       save();
@@ -3394,6 +3452,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         $('#modalDelete').style.display = '';
       }
     }, 700);
+    const flush = modalOnClose;
+    modalOnClose = () => {
+      flush();
+      if (held) setTimeout(() => { // not when the form was closed by deleting the task
+        if (rec && !db.tasks.includes(rec)) rec = taskNow(rec);
+        if (rec) { rec.status = held; save(); render(); }
+      }, 0);
+    };
   }
 
   // ---------- Sync from the tasks sheet ("משימות פמי" in Drive) ----------
@@ -3480,6 +3546,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         cal: o && o.cal,
         // What was done on the site stays until the sheet changes: the handling date, and "הושלם טיפול".
         handle: o && o.due === t.due && o.handle || '',
+        ...(o && o.repeat ? { repeat: o.repeat } : {}), ...(o && o.repeatDay ? { repeatDay: o.repeatDay } : {}),
         ...(o && o.doneAt && !o.sheetBase && t.status !== 'done' && (o.sheetStatus == null || o.sheetStatus === t.status) ? { status: 'done', doneAt: o.doneAt } : {}),
         sheetStatus: t.status,
       };
@@ -3523,6 +3590,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     mergeContacts();
     ts.importing = { direct };
     try { save(); } finally { ts.importing = null; }
+    if (direct && db.tasks.some(repeatDone)) save(); // a recurring task marked "בוצע" in the sheet: its next date
     // Don't redraw under someone who is typing or has a form open.
     const a = document.activeElement;
     const busy = (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || ($('#modalBg') && $('#modalBg').classList.contains('show'));
@@ -6920,6 +6988,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <span>👤 ${esc(t.assignee || 'לא שויך')}</span>
         ${t.due ? `<span class="${od ? 'overdue' : ''}" title="תאריך יעד">📅 ${fmtDate(t.due)}</span>` : ''}
         ${h ? `<span title="תאריך טיפול (אחרי הקפצה)">⏰ ${fmtDate(h)}</span>` : ''}
+        ${repeatLabel(t) ? `<span title="משימה חוזרת">🔁 ${repeatLabel(t)}</span>` : ''}
       </div>`;
   }
   function taskExpand(t) {
