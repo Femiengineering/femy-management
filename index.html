@@ -3214,7 +3214,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       };
       const byProject = (g, open) => {
         const general = open.filter((t) => !projOf(t));
-        return (g.client && (general.length || !filtering) ? subGroup('', '<b>📌 משימות כלליות ללקוח</b>', g.add, general) : '')
+        return (g.client && (general.length || !filtering) ? subGroup('', `<b>📌 משימות כלליות ל${esc(g.client)}</b>`, g.add, general) : '')
           + db.projects.map((pj) => ({ pj, items: open.filter((t) => t.projectId === pj.id) })).filter((x) => x.items.length).sort((a, b) => b.items.length - a.items.length)
             .map(({ pj, items }) => subGroup(pj.id, `<a href="#project/${encodeURIComponent(pj.id)}" title="לדף הפרויקט">🏗 ${esc(pj.name)}</a> ${pill(PROJECT_STATUS, pj.status)}`, { projectId: pj.id }, items)).join('');
       };
