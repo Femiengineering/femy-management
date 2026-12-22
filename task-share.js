@@ -2,16 +2,17 @@
 // Pure logic, no network and no page: what changed here since the last sync (stamp), and how it is merged with the
 // shared file (merge). The site (index.html, "Shared tasks") reads and writes the file.
 //
-// The file: { v, updatedAt, updatedBy, tasks: { id: { v: task, at, by } }, deleted: { id: time } }
+// The file: { v, updatedAt, updatedBy, tasks: { id: { v: task, at, by, f: { field: time } } }, deleted: { id: time } }
 // Kept in each browser:
 //   base   { id: { at, s } }  the task as last agreed with the file (at '' = here before sharing began, never agreed)
-//   edits  { id: { at, s } }  changed here and not in the file yet
+//   edits  { id: { at, s, f } }  changed here and not in the file yet (f: when each field was last changed)
 //   del    { id: time }       deleted here (kept for a week and written every time, so it is not lost when two users
 //                             write the file at the same moment)
 //   sent   { w, base }        this browser's last write, until it is known that the others build on it: two users who
 //                             write at the same moment replace each other's file. The file lists the last write of each
 //                             browser it includes (seen: { device: w }); a write that is missing there is merged again.
-// Two users who changed different fields of one task both keep their change; in the same field the later one wins.
+// Two users who changed different fields of one task both keep their change; in the same field the last edit wins,
+// by the time of the edit in that field and not by who synced first.
 (function (root) {
   'use strict';
 
@@ -33,6 +34,7 @@
   const shareable = (t) => !!(t && t.id) && !/^drv-t-/.test(t.id);
   // The time of a change, always later than the version it was made on, also when this computer's clock is behind.
   const after = (now, prev) => (prev && prev >= now ? new Date(Date.parse(prev) + 1).toISOString() : now);
+  const same = (x, y) => (empty(x) && empty(y)) || str(x) === str(y);
   const copy = (v) => JSON.parse(JSON.stringify(v));
 
   // Notes what changed in the tasks since base. Returns true when something did.
@@ -51,7 +53,10 @@
       if (e && e.s === s) return;
       if (o.importing && !o.trusted) { if (!e) st.base[t.id] = { at: '', s }; return; }
       if (o.pending && o.pending(t) && (!t.sheetDev || !(o.importing || t.sheetNew)) && t.sheetDev !== o.dev) { t.sheetDev = o.dev; s = sig(t); }
-      st.edits[t.id] = { at: after(now, b && b.at), s }; changed = true;
+      const at = after(now, b && b.at), f = Object.assign({}, e && e.f);
+      const was = JSON.parse((e || b || { s: '{}' }).s), is = JSON.parse(s);
+      new Set(Object.keys(was).concat(Object.keys(is))).forEach((k) => { if (!same(was[k], is[k])) f[k] = at; });
+      st.edits[t.id] = { at, s, f }; changed = true;
     });
     Object.keys(st.edits).forEach((id) => { if (!seen.has(id) && !st.base[id]) delete st.edits[id]; });
     Object.keys(st.base).forEach((id) => {
@@ -104,8 +109,8 @@
         res.tasks[id] = r; res.agreed[id] = { at: rt, s: sig(r.v) };
         if (!l || sig(l) !== sig(r.v)) res.changes.set(id, copy(r.v));
       };
-      const give = (v, at) => { // this browser's version
-        res.tasks[id] = { v, at, by: o.by }; res.sent[id] = { at, s: sig(v) }; res.push = true;
+      const give = (v, at, f) => { // this browser's version
+        res.tasks[id] = { v, at, by: o.by, f: f || Object.assign({}, r && r.f, e && e.f) }; res.sent[id] = { at, s: sig(v) }; res.push = true;
       };
       if (!l) { take(); return; }
       if (!r) {
@@ -121,15 +126,16 @@
       if (!e) { take(); return; }
       if (!b) { if (e.at > rt) give(l, lt); else take(); return; }
       // Changed on both sides: field by field, against the version both started from.
-      const was = JSON.parse(b.s), v = {};
-      const same = (x, y) => (empty(x) && empty(y)) || str(x) === str(y);
+      const was = JSON.parse(b.s), v = {}, f = Object.assign({}, r.f);
       new Set(Object.keys(l).concat(Object.keys(r.v))).forEach((k) => {
         const mine = !same(l[k], was[k]), theirs = !same(r.v[k], was[k]);
-        const x = mine && (!theirs || e.at > rt) ? l[k] : r.v[k];
+        const mt = (e.f && e.f[k]) || e.at, won = mine && (!theirs || mt > ((r.f && r.f[k]) || rt));
+        if (won) f[k] = mt;
+        const x = won ? l[k] : r.v[k];
         if (x !== undefined) v[k] = x;
       });
       if (sig(v) === sig(r.v)) { take(); return; }
-      give(v, after(o.now, rt > lt ? rt : lt));
+      give(v, after(o.now, rt > lt ? rt : lt), f);
       // From here on the change here is on top of the file's version, whether or not this write gets in.
       res.agreed[id] = { at: rt, s: sig(r.v) }; e.s = sig(v);
       if (sig(v) !== sig(l)) res.changes.set(id, copy(v));

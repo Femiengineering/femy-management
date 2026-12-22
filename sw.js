@@ -1,5 +1,5 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v71';
+const CACHE = 'femy-v72';
 const ASSETS = [
   './',
   './index.html',
