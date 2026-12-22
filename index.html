@@ -3125,10 +3125,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           const ids = db.projects.filter((pj) => (pj.client || '').trim() === c).map((pj) => pj.id);
           return { key: 'cl-' + c, client: c, title: c || 'ללא לקוח', head: `<span class="hint">${ids.length} פרויקטים</span>`, add: {}, items: list.filter((t) => ids.includes(t.projectId)) };
         });
-        groups.push({ key: 'cl-_none', title: 'ללא פרויקט', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
+        groups.push({ key: 'cl-_none', title: 'משימות פמי', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
       } else {
         groups = db.projects.map((pj) => ({ key: pj.id, client: clientKey(pj), title: pj.name, head: `<span class="hint">${esc(pj.client || '')}</span> ${pill(PROJECT_STATUS, pj.status)}`, add: { projectId: pj.id }, pid: pj.id, items: list.filter((t) => t.projectId === pj.id) }));
-        groups.push({ key: '_none', title: 'ללא פרויקט', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
+        groups.push({ key: '_none', title: 'משימות פמי', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
       }
       const filtering = ui.taskFilter.q || ui.taskFilter.assignee || ui.taskFilter.priority || ui.taskFilter.project;
       const hasOpen = (g) => g.items.some((t) => t.status !== 'done');
@@ -3248,7 +3248,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     openModal(task ? 'עריכת משימה' : 'משימה חדשה', `
       ${t.sheet ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">המשימה מגיעה מהגיליון "משימות פמי" (${esc(t.sheetClient || '')}${t.sheetNum ? ', שורה ' + esc(t.sheetNum) : ''}). שינוי כאן (כותרת, פירוט, אחראי, איש קשר, עדיפות, סטטוס ותאריך יעד) נכתב גם בגיליון, ומחיקה כאן מוחקת גם את השורה בגיליון. מעבר לפרויקט אחר נעשה בגיליון. <a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון</a></div>` : ''}
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(t.title)}"></div>
-      <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(t.projectId, 'ללא פרויקט')}</select></div>
+      <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(t.projectId, 'משימות פמי')}</select></div>
       <div class="field"><label>אחראי</label><input class="input" name="assignee" list="assigneeList" value="${esc(t.assignee)}">
         <datalist id="assigneeList">${assignees().map((a) => `<option value="${esc(a)}">`).join('')}</datalist></div>
       <div class="field"><label>איש קשר לטיפול</label><input class="input" name="contactName" list="contactList" value="${esc(t.contactName || '')}">
@@ -6539,7 +6539,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const who = taskPerson(t); const c = contactFor(who.name);
     const tel = telOf(who.phone); const done = t.status === 'done';
     return `<div class="tc-exp">
-      <div class="tc-proj">${pj ? `🏗 ${esc(pj.name)}${pj.client ? ` · ${esc(pj.client)}` : ''}` : 'ללא פרויקט'}${pr ? ` · ${esc(pr.label)}` : ''}${ts ? ` · ${esc(ts.label)}` : ''}</div>
+      <div class="tc-proj">${pj ? `🏗 ${esc(pj.name)}${pj.client ? ` · ${esc(pj.client)}` : ''}` : 'משימות פמי'}${pr ? ` · ${esc(pr.label)}` : ''}${ts ? ` · ${esc(ts.label)}` : ''}</div>
       ${t.notes ? `<div class="tc-note">${esc(t.notes)}</div>` : ''}
       <div class="tc-who"><div class="ct-av">${esc((who.name || '?').trim().charAt(0) || '?')}</div>
         <div class="grow">${who.name ? `<b>${c ? `<a href="#" data-tcontact>${esc(who.name)}</a>` : esc(who.name)}</b><span class="hint">${esc([c && c.role, who.phone, who.email].filter(Boolean).join(' · '))}</span>` : '<span class="hint">אין איש קשר למשימה. אפשר להוסיף בעריכה.</span>'}</div></div>
@@ -12646,7 +12646,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${it.reason ? `<div class="ms-why">${esc(it.reason)}</div>` : ''}
       ${gone ? '<div class="hint">המשימה הזו כבר לא קיימת ברשימה.</div>' : `<div class="ms-grid">
         <div class="field full"><label>כותרת</label><input class="input" data-f="title" value="${esc(val('title'))}">${was('title')}</div>
-        ${t ? '' : `<div class="field"><label>פרויקט</label><select class="input" data-f="projectId">${projectOptions(val('projectId'), 'ללא פרויקט')}</select></div>`}
+        ${t ? '' : `<div class="field"><label>פרויקט</label><select class="input" data-f="projectId">${projectOptions(val('projectId'), 'משימות פמי')}</select></div>`}
         <div class="field"><label>אחראי</label><input class="input" data-f="assignee" list="msAssignees" value="${esc(val('assignee'))}">${was('assignee')}</div>
         <div class="field"><label>עדיפות</label><select class="input" data-f="priority">${dictOptions(PRIORITY, val('priority'))}</select>${was('priority')}</div>
         <div class="field"><label>סטטוס</label><select class="input" data-f="status">${dictOptions(TASK_STATUS, val('status'))}</select>${was('status')}</div>
