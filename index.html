@@ -359,7 +359,6 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; align-items: start; }
 .ccard { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; transition: border-color .15s, box-shadow .15s; }
 .ccard:hover { border-color: var(--primary); }
-.ccard.open { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
 .ccard-main { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 12px 10px 10px; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: center; border-radius: var(--radius); }
 .ccard-main:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .ccard-logo { width: 100%; height: 96px; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
@@ -372,9 +371,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .ccard-acts { position: absolute; top: 16px; inset-inline-end: 14px; display: flex; gap: 3px; opacity: 0; transition: opacity .15s; }
 .ccard:hover .ccard-acts, .ccard:focus-within .ccard-acts { opacity: 1; }
 @media (hover: none) { .ccard-acts { opacity: 1; } }
-.cpanel { grid-column: 1 / -1; display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s ease; }
-.cpanel.open { grid-template-rows: 1fr; }
-.cpanel-inner { min-height: 0; overflow: hidden; }
+.cpanel { grid-column: 1 / -1; }
 .cpanel-box { background: var(--surface); border: 1px solid var(--primary); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 /* The client's parent row ("<client> כללי"): above its projects, opens the client's statuses and reports. */
 .cgen { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #e2e5e9; border-radius: 10px; background: #f3f4f6; color: var(--text); text-decoration: none; font-size: 13px; }
@@ -488,7 +485,6 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .cl-behind { color: var(--red); } .cl-ahead { color: var(--green); }
 .cl-dp-proj { color: var(--muted); font-size: 12px; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 700px) { .cl-hide-sm { display: none; } .dp-cols.cl-dp { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .cpanel { transition: none; } }
 @media (max-width: 520px) { .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .ccard-logo { height: 76px; } .ccard-logo img { max-height: 70px; } }
 .pgroup-top { display: flex; align-items: center; }
 .pgroup-top .pgroup-head { flex: 1; min-width: 0; }
@@ -817,6 +813,33 @@ label.ptk-photo { margin: 0; }
 .tbub .tc-who { background: var(--surface-2); }
 .tbub .tc-foot { padding-top: 12px; }
 @media (max-width: 800px) { .tbub .tc-foot .btn, .tbub .tc-acts .tlink { min-height: 42px; font-size: 14px; display: inline-flex; align-items: center; } .tbub .tc-acts .tlink[hidden] { display: none; } .tbub-x { width: 42px; height: 42px; } }
+/* A client opened from its tile (projects / tasks page): a big bubble; its head stays while what is under it scrolls. */
+.tbub.big { max-width: 1120px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; --pc-bg: var(--primary-soft); --pc-t: var(--text); }
+.tbub.big .gb-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 14px 18px; padding-inline-end: 64px; background: var(--pc-bg); }
+.gb-logo { width: 64px; height: 48px; flex: none; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 24px; }
+.gb-logo img { max-width: 92%; max-height: 44px; object-fit: contain; }
+.gb-logo .ccard-av, .gb-logo .cl-av { width: 38px; height: 38px; font-size: 14px; }
+.gb-name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.gb-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12.5px; }
+.gb-sum > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.gb-acts { margin-inline-start: auto; display: flex; gap: 8px; }
+.gb-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px 20px; }
+.gb-body .ptile-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.gb-body .ptile { min-height: 88px; font-size: 13px; }
+@media (max-width: 800px) { .tbub-bg.big { padding: 10px 8px; } .tbub.big { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); } .tbub.big .gb-head { padding: 12px 14px; padding-inline-end: 60px; } .gb-body { padding: 12px 12px 16px; } .gb-body .ptile-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
+/* Entering a project: the bubble (or the tile) that was clicked grows into the page, and going back it shrinks into it
+   (see morphPage). Where the browser has no view transitions, the page fades in. */
+.tbub-bg.still, .tbub-bg.still .tbub { animation: none; }
+html.vt .main > .content { flex: 1 0 auto; }
+html.vt .ai-fab { view-transition-name: ai-fab; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .3s; }
+::view-transition-group(page-morph) { animation-duration: .42s; animation-timing-function: cubic-bezier(.22,1,.36,1); background: var(--bg); border-radius: 18px; overflow: clip; box-shadow: 0 18px 50px rgba(15,23,42,.22); }
+::view-transition-old(page-morph), ::view-transition-new(page-morph) { width: 100%; height: auto; mix-blend-mode: normal; }
+::view-transition-old(page-morph) { animation-duration: .18s; }
+::view-transition-new(page-morph) { animation-duration: .32s; }
+.content.pg-in { animation: pg-in .3s cubic-bezier(.22,1,.36,1); }
+@keyframes pg-in { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .content.pg-in { animation: none; } }
 /* The task's form comes in the same way. */
 .modal-bg.soft.show { animation: tb-fade .24s ease-out; }
 .modal-bg.soft.show .modal { animation: tb-in .32s cubic-bezier(.22,1,.36,1); }
@@ -2944,7 +2967,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'client', taskClient: '', taskProj: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'client', taskProj: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -2988,6 +3011,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (addMap[v]) { addBtn.style.display = ''; $('.lbl', addBtn).textContent = addMap[v]; }
     else addBtn.style.display = 'none';
     document.body.classList.toggle('mail-mode', v === 'mail');
+    viewNow = v;
     VIEWS[v].render(content());
     closeSidebar();
   }
@@ -3220,24 +3244,23 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const openN = (g) => g.items.filter((t) => t.status !== 'done').length;
       // By client, with no filter: every client has a tile, also with no tasks yet, to add its general tasks.
       const anyClient = (g) => mode === 'client' && g.client && !filtering;
-      let shown = groups.filter((g) => (g.items.length || (g.always && list.length) || (anyClient(g) && g.key === ui.taskClient)) && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
+      let shown = groups.filter((g) => (g.items.length || (g.always && list.length)) && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
       if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => (mode === 'projects' ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
       // By client / by project: a tile for each one on top (the projects from the most open tasks to the least).
-      // The chosen one (ui.taskClient / ui.taskProj, a group's key) shows only its tasks; its tile stays also when the
-      // other filters leave it without tasks, so the choice is always visible. A project picked in the filter above
+      // A client opens as a big bubble over the page (openGroupBubble). The chosen project (ui.taskProj, a group's key)
+      // shows only its tasks; its tile stays also when the other filters leave it without tasks, so the choice is always visible. A project picked in the filter above
       // already shows one project, so there are no tiles then.
       let tiles = '', sel = '';
-      const selKey = mode === 'client' ? 'taskClient' : mode === 'projects' && !ui.taskFilter.project ? 'taskProj' : '';
-      if (selKey) {
-        if (!groups.some((g) => g.key === ui[selKey])) ui[selKey] = '';
-        sel = ui[selKey];
+      const byProj = mode === 'projects' && !ui.taskFilter.project;
+      if (byProj || mode === 'client') {
+        if (byProj && !groups.some((g) => g.key === ui.taskProj)) ui.taskProj = '';
+        sel = byProj ? ui.taskProj : '';
         const tile = (key, name, logo, items) => {
           const op = items.filter((t) => t.status !== 'done'), od = op.filter(isOverdueTask).length;
-          return `<button type="button" class="tclient ${sel === key ? 'on' : ''}" data-tcl="${esc(key)}" aria-pressed="${sel === key}" title="${esc(name)}">
+          return `<button type="button" class="tclient ${sel === key ? 'on' : ''}" data-tcl="${esc(key)}" ${byProj || !key ? `aria-pressed="${sel === key}"` : 'aria-haspopup="dialog"'} title="${esc(name)}">
             <span class="cl-logo">${logo}</span><b>${esc(name)}</b>
             <span class="hint">${op.length} פתוחות${od ? ` · <span class="overdue">${od} באיחור</span>` : ''}</span></button>`;
         };
-        const byProj = mode === 'projects';
         const withTile = groups.filter((g) => g.items.length || g.key === sel || anyClient(g)).sort((a, b) => (byProj ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
         if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="${byProj ? 'בחירת פרויקט' : 'בחירת לקוח'}">${tile('', byProj ? 'כל הפרויקטים' : 'כל הלקוחות', byProj ? '🏗️' : '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️', g.items)).join('')}</div>`;
         if (sel) shown = shown.filter((g) => g.key === sel);
@@ -3259,33 +3282,45 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           + db.projects.map((pj) => ({ pj, items: open.filter((t) => t.projectId === pj.id) })).filter((x) => x.items.length).sort((a, b) => b.items.length - a.items.length)
             .map(({ pj, items }) => subGroup(pj.id, `<a href="#project/${encodeURIComponent(pj.id)}" title="לדף הפרויקט">🏗 ${esc(pj.name)}</a> ${pill(PROJECT_STATUS, pj.status)}`, { projectId: pj.id }, items)).join('');
       };
-      area.innerHTML = tiles + (!shown.length ? `<div class="card empty">${filtering || sel ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : `<div class="tgroups${sel ? ' one' : ''}${mode === 'date' ? ' dates' : ''}">` + shown.map((g) => {
+      const groupHtml = (g, bubble) => {
         const open = g.items.filter((t) => t.status !== 'done'); const done = g.items.filter((t) => t.status === 'done');
         // By handling date the group itself says what is late (a snoozed task is not, even when its due date passed).
         const odN = mode === 'date' ? 0 : open.filter(isOverdueTask).length;
         const showDone = ui.taskOpenDone[g.key];
-        return `<div class="card tgroup" data-key="${esc(g.key)}">
-          <div class="tg-head"><div class="grow"><b>${esc(g.title)}</b> ${g.head}</div>
-            <span class="hint">${open.length} פתוחות${odN ? ` · <span class="overdue">${odN} באיחור</span>` : ''}</span>
-            <button class="btn sm" data-addg="${esc(JSON.stringify(g.add))}">+ משימה</button></div>
+        const count = `${open.length} פתוחות${odN ? ` · <span class="overdue">${odN} באיחור</span>` : ''}`;
+        const add = `<button class="btn sm" data-addg="${esc(JSON.stringify(g.add))}">+ משימה</button>`;
+        return (bubble ? `<div class="gb-head"><span class="gb-logo">${g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️'}</span>
+            <div><div class="gb-name">${esc(g.title)}</div><div class="gb-sum">${g.head}<span class="hint">${count}</span></div></div>
+            <div class="gb-acts">${g.client ? `<a class="btn sm" href="${clientHref(g.client)}">לדף הלקוח</a>` : ''}${add}</div></div><div class="gb-body">`
+          : `<div class="tg-head"><div class="grow"><b>${esc(g.title)}</b> ${g.head}</div>
+            <span class="hint">${count}</span>
+            ${add}</div>`) + `
           ${mode === 'client' && g.key !== 'cl-_none' && (open.length || (g.client && !filtering)) ? byProject(g, open) : !open.length ? '<div class="hint" style="padding:8px 0">אין משימות פתוחות</div>' : `<div class="tcubes">${open.map(cube).join('')}</div>`}
           ${done.length ? `<a href="#" class="hint" data-toggle-done style="display:inline-block;padding-top:8px">${showDone ? 'הסתרת' : 'הצגת'} ${done.length} משימות שהושלמו</a>${showDone ? `<div class="tcubes" style="margin-top:8px">${done.map(cube).join('')}</div>` : ''}` : ''}
-        </div>`;
-      }).join('') + '</div>');
+          ${bubble ? '</div>' : ''}`;
+      };
+      area.innerHTML = tiles + (!shown.length ? `<div class="card empty">${filtering || sel ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : `<div class="tgroups${sel ? ' one' : ''}${mode === 'date' ? ' dates' : ''}">` + shown.map((g) => `<div class="card tgroup" data-key="${esc(g.key)}">${groupHtml(g)}</div>`).join('') + '</div>');
       bindTaskCubes(area);
       if (tiles) fillPhotos(area); // the uploaded logos
-      // A click on a tile shows only its tasks; another click on it (or the "all" tile) goes back to everyone.
+      // A click on a client opens its bubble. A click on a project shows only its tasks; another click on it (or the
+      // "all" tile) goes back to everyone.
       $$('[data-tcl]', area).forEach((b) => b.addEventListener('click', () => {
         const key = b.dataset.tcl;
-        ui[selKey] = ui[selKey] === key ? '' : key;
+        if (!byProj) { if (key) { openGroupBubble('tasks', key, b); drawTasks(area); } return; }
+        ui.taskProj = ui.taskProj === key ? '' : key;
         drawTasks(area);
         const again = $$('[data-tcl]', area).find((x) => x.dataset.tcl === key);
         if (again) again.focus({ preventScroll: true });
       }));
-      $$('.tgroup', area).forEach((g) => {
+      const bindGroup = (g, key) => {
         const tg = $('[data-toggle-done]', g);
-        if (tg) tg.addEventListener('click', (e) => { e.preventDefault(); ui.taskOpenDone[g.dataset.key] = !ui.taskOpenDone[g.dataset.key]; drawTasks(area); });
+        if (tg) tg.addEventListener('click', (e) => { e.preventDefault(); ui.taskOpenDone[key] = !ui.taskOpenDone[key]; drawTasks(area); });
         $$('[data-addg]', g).forEach((b) => b.addEventListener('click', (e) => openTaskForm(null, JSON.parse(e.currentTarget.dataset.addg))));
+      };
+      $$('.tgroup', area).forEach((g) => bindGroup(g, g.dataset.key));
+      fillGroupBubble('tasks', (key) => {
+        const g = mode === 'client' && groups.find((x) => x.key === key);
+        return g && { title: g.title, html: groupHtml(g, true), bind: (box) => { bindGroup(box, key); bindTaskCubes(box); fillPhotos(box); } };
       });
     } else if (ui.taskView === 'board') {
       area.innerHTML = `<div class="kanban">${TASK_STATUS.map((s) => {
@@ -3399,8 +3434,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const id = v === 'project' ? ui.projectId : v === 'tasks' ? ui.taskFilter.project || (ui.taskView === 'projects' ? ui.taskProj : '') : '';
     return byId(db.projects, id) ? id : '';
   }
-  // In the same way, the client chosen by its tile: a new task is one of its general tasks.
-  const screenClient = () => (currentView() === 'tasks' && ui.taskView === 'client' ? allClients().find((c) => 'cl-' + c === ui.taskClient) || '' : '');
+  // In the same way, the client whose bubble is open: a new task is one of its general tasks.
+  const screenClient = () => (cbub && cbub.kind === 'tasks' ? allClients().find((c) => 'cl-' + c === cbub.key) || '' : '');
   function openTaskForm(task, defaults) {
     const t = task || Object.assign({ title: '', projectId: screenProject(), client: screenClient(), assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
     openModal(task ? 'עריכת משימה' : 'משימה חדשה', `
@@ -4310,7 +4345,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function bindProjCards(root) {
     $$('.proj.click', root).forEach((c) => c.addEventListener('click', (e) => {
       if (e.target.closest('[data-stop]')) return;
-      location.hash = 'project/' + encodeURIComponent(c.dataset.id);
+      goProject(c.dataset.id, c);
     }));
   }
 
@@ -4739,11 +4774,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }
     const statusSum = (items) => STATUS_ORDER.map((s) => { const n = items.filter((p) => p.status === s).length; const st = byId(PROJECT_STATUS, s);
       return n ? `<span title="${esc(st.label)}"><span class="pdot ${st.color}"></span>${n} ${esc(st.label)}</span>` : ''; }).join('');
-    // By client: each client is a card with a big logo; clicking it opens its projects under the cards' line (one at a time).
+    // By client: each client is a card with a big logo; clicking it opens its projects as a bubble over the page.
     const cards = !byClientView ? '' : groups.map((g) => {
       const real = g.name !== 'ללא לקוח', lg = real && clientLogo(g.name);
       return `<div class="ccard" data-client="${esc(g.name)}">
-        <button type="button" class="ccard-main" aria-expanded="false" title="${esc(g.name)}">
+        <button type="button" class="ccard-main" aria-haspopup="dialog" title="${esc(g.name)}">
           <span class="ccard-logo">${real ? clientLogoHtml(g.name, lg, '', 'ccard-av') : avatarHtml(g.name, 'ccard-av')}</span>
           <span class="ccard-name">${esc(g.name)}</span>
           <span class="ccard-sum">${statusSum(g.items)}</span>
@@ -4814,33 +4849,26 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         save(); renderProjects(el);
       }
     }));
-    const bindTiles = (root) => $$('.ptile', root).forEach((c) => c.addEventListener('click', () => { location.hash = 'project/' + encodeURIComponent(c.dataset.id); }));
-    bindTiles(el);
-    // The open client's projects: a full-width panel placed after the last card on the open card's line.
+    const bindTiles = (root) => $$('.ptile', root).forEach((c) => c.addEventListener('click', () => goProject(c.dataset.id, c)));
+    const clientBody = (g) => `${g.name !== 'ללא לקוח' ? clientGenRowHtml(g.name) : ''}<div class="ptile-grid">${g.items.map((p) => projTile(p)).join('')}</div>`;
     const grid = $('.cgrid', el);
-    if (grid) {
-      const place = (name, animate) => {
-        const old = $('.cpanel', grid); if (old) old.remove();
-        $$('.ccard', grid).forEach((c) => { const on = c.dataset.client === name; c.classList.toggle('open', on); $('.ccard-main', c).setAttribute('aria-expanded', on); });
-        const card = name && $$('.ccard', grid).find((c) => c.dataset.client === name);
-        const g = card && groups.find((x) => x.name === name);
-        if (!g) return;
-        const line = $$('.ccard', grid).filter((c) => c.offsetTop === card.offsetTop);
-        const panel = document.createElement('div'); panel.className = 'cpanel' + (animate ? '' : ' open');
-        panel.innerHTML = `<div class="cpanel-inner"><div class="cpanel-box">${g.name !== 'ללא לקוח' ? clientGenRowHtml(g.name) : ''}<div class="ptile-grid">${g.items.map((p) => projTile(p)).join('')}</div></div></div>`;
-        line[line.length - 1].after(panel); bindTiles(panel); if (g.name !== 'ללא לקוח') bindClientTiles(panel, g.name);
-        if (animate) requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.add('open')));
-      };
-      $$('.ccard-main', grid).forEach((b) => b.addEventListener('click', () => {
-        const name = b.closest('.ccard').dataset.client;
-        ui.projClient = ui.projClient === name ? '' : name; place(ui.projClient, true);
-      }));
-      const start = q && groups.length === 1 ? groups[0].name : ui.projClient;
-      if (start) place(start, false);
-      let w = grid.clientWidth;
-      const ro = new ResizeObserver(() => { if (!grid.isConnected) { ro.disconnect(); return; } if (grid.clientWidth !== w) { w = grid.clientWidth; const o = $('.ccard.open', grid); if (o) place(o.dataset.client, false); } });
-      ro.observe(grid);
+    // A search that leaves one client shows its projects right away, under its card.
+    if (grid && q && groups.length === 1) {
+      const panel = document.createElement('div'); panel.className = 'cpanel';
+      panel.innerHTML = `<div class="cpanel-box">${clientBody(groups[0])}</div>`;
+      grid.appendChild(panel);
+      if (groups[0].name !== 'ללא לקוח') bindClientTiles(panel, groups[0].name);
     }
+    bindTiles(el);
+    $$('.ccard-main', el).forEach((b) => b.addEventListener('click', () => { openGroupBubble('projects', b.closest('.ccard').dataset.client, b); renderProjects(el); }));
+    fillGroupBubble('projects', (name) => {
+      const g = byClientView && !ui.projEdit && groups.find((x) => x.name === name); if (!g) return null;
+      const real = name !== 'ללא לקוח';
+      return { title: name, html: `<div class="gb-head"><span class="gb-logo">${real ? clientLogoHtml(name, clientLogo(name), '', 'ccard-av') : avatarHtml(name, 'ccard-av')}</span>
+          <div><div class="gb-name">${esc(name)}</div><div class="gb-sum"><span>${g.items.length} פרויקטים</span>${statusSum(g.items)}</div></div></div>
+        <div class="gb-body">${clientBody(g)}</div>`,
+      bind: (box) => { bindTiles(box); if (real) bindClientTiles(box, name); fillPhotos(box); } };
+    });
     fillPhotos(el);
   }
 
@@ -5067,7 +5095,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="dp-cols cl-dp">${['report', 'meeting'].map((k) => { const l = gen.filter((it) => it.kind === k);
           return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
       </div>` : ''}`;
-    $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => { location.hash = 'project/' + encodeURIComponent(tr.dataset.pid); }));
+    $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => goProject(tr.dataset.pid, tr)));
     $$('[data-cldoc]', el).forEach((b) => b.addEventListener('click', () => openClientDocForm(name)));
     $('[data-clprint]', el).addEventListener('click', () => {
       const w = window.open('', '_blank'); if (!w) { toast('הדפדפן חסם את החלון. אפשרו חלונות קופצים לאתר'); return; }
@@ -6105,7 +6133,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       el.innerHTML = `<a href="#projects" class="back-link">→ כל הפרויקטים</a><div class="card empty">לא נמצאו פרויקטים ללקוח "${esc(name)}".</div>`;
       return;
     }
-    ui.projGroup = 'client'; ui.projClient = name;
+    ui.projGroup = 'client';
     if (ui.clientSec === 'status') { renderClientStatus(el, name, d); return; }
     if (ui.clientSec === 'report') { renderClientRep(el, name); return; }
     if (ui.clientSec === 'meet') { renderClientRep(el, SLOT_MEET + name); return; }
@@ -6165,7 +6193,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="card-head"><h2>סיכומי פגישות ודוחות מה-Drive (${d.dpDocs.length})</h2></div>
         <div class="dp-cols cl-dp">${dpCols}</div>
       </div>` : ''}`;
-    $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => { location.hash = 'project/' + encodeURIComponent(tr.dataset.pid); }));
+    $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => goProject(tr.dataset.pid, tr)));
     bindTaskCubes($('#clTasks', el));
     bindProtoCards($('#clProtos', el));
     $$('[data-clfolder]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openClientFolderForm(name); }));
@@ -7034,6 +7062,30 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // The opened task, as a bubble over the page. It stays while the page under it is drawn again (another user's change,
   // a snooze) and follows the task; the task's form and the other windows open above it.
   let tbub = null; // { id, el, html }
+  function bubbleShell(from, close) {
+    const bg = document.createElement('div'); bg.className = 'tbub-bg';
+    bg.innerHTML = '<div role="dialog" aria-modal="true" tabindex="-1"></div>';
+    const box = bg.firstElementChild;
+    if (from) { // starts a little toward the square that was clicked
+      const r = from.getBoundingClientRect();
+      const part = (d) => Math.round(Math.max(-90, Math.min(90, d * 0.22))) + 'px';
+      box.style.setProperty('--fx', part(r.left + r.width / 2 - window.innerWidth / 2));
+      box.style.setProperty('--fy', part(r.top + r.height / 2 - window.innerHeight / 2));
+    }
+    document.body.appendChild(bg);
+    bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
+    return bg;
+  }
+  // What is under the top bubble is out of reach for the keyboard too.
+  function bubbleInert() {
+    $('.layout').inert = !!(tbub || cbub);
+    if (cbub) cbub.el.inert = !!tbub;
+  }
+  function bubbleOut(el, now) {
+    if (now) { el.remove(); return; }
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 200);
+  }
   function taskBubbleHtml(t) {
     return `<div class="tbub-head"><div class="tc-title">${esc(t.title)}</div>${taskCubeMeta(t, isOverdueTask(t))}</div>
       <button type="button" class="tbub-x" data-tclose aria-label="סגירה" title="סגירה">✕</button>${taskExpand(t)}`;
@@ -7041,21 +7093,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function openTaskBubble(id, from) {
     const t0 = byId(db.tasks, id); if (!t0) return;
     if (tbub) closeTaskBubble();
-    const bg = document.createElement('div'); bg.className = 'tbub-bg';
-    bg.innerHTML = '<div role="dialog" aria-modal="true" tabindex="-1"></div>';
-    const box = bg.firstElementChild;
+    const bg = bubbleShell(from, closeTaskBubble);
     tbub = { id: t0.id, el: bg, html: '' };
     refreshTaskBubble();
-    document.body.appendChild(bg);
-    if (from) { // starts a little toward the square that was clicked
-      const r = from.getBoundingClientRect();
-      const part = (d) => Math.round(Math.max(-90, Math.min(90, d * 0.22))) + 'px';
-      box.style.setProperty('--fx', part(r.left + r.width / 2 - window.innerWidth / 2));
-      box.style.setProperty('--fy', part(r.top + r.height / 2 - window.innerHeight / 2));
-    }
-    $('.layout').inert = true; // the page under it is out of reach for the keyboard too
-    box.focus({ preventScroll: true });
-    bg.addEventListener('mousedown', (e) => { if (e.target === bg) closeTaskBubble(); });
+    bubbleInert();
+    bg.firstElementChild.focus({ preventScroll: true });
     bg.addEventListener('click', (e) => {
       if (e.target.closest('[data-tclose]')) { closeTaskBubble(); return; }
       const b = e.target.closest('[data-tedit], [data-tcontact], [data-tnewmail], [data-tdone], [data-tundone], [data-tsnooze]'); if (!b) return;
@@ -7089,19 +7131,107 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     box.innerHTML = tbub.html = html;
     if (had) box.focus({ preventScroll: true });
   }
-  function closeTaskBubble() {
+  function closeTaskBubble(now) {
     if (!tbub) return;
     const { id, el } = tbub; tbub = null;
-    $('.layout').inert = false;
-    if (el.contains(document.activeElement)) { const c = $(`.tcube[data-id="${CSS.escape(id)}"]`); if (c) c.focus({ preventScroll: true }); }
-    el.classList.add('out');
-    setTimeout(() => el.remove(), 200);
+    bubbleInert();
+    if (el.contains(document.activeElement)) { const c = $(`.tcube[data-id="${CSS.escape(id)}"]`, cbub && cbub.el); if (c) c.focus({ preventScroll: true }); }
+    bubbleOut(el, now === true);
   }
-  window.addEventListener('hashchange', closeTaskBubble);
+
+  // A client opened from its tile, as a big bubble over the page: its projects (the projects page, key: the client) or
+  // its tasks (the tasks page, key: the group's key). The page that opened it fills it every time it is drawn, so the
+  // bubble follows the data; a task opens as its own bubble above it.
+  let cbub = null; // { kind, key, el, html }
+  function openGroupBubble(kind, key, from) {
+    closeGroupBubble(true);
+    const el = bubbleShell(from, closeGroupBubble); el.classList.add('big');
+    cbub = { kind, key, el, html: '' };
+    bubbleInert();
+    el.firstElementChild.focus({ preventScroll: true });
+    el.addEventListener('click', (e) => { if (e.target.closest('[data-gclose]')) closeGroupBubble(); });
+  }
+  // get(key) -> { title, html, bind(box) }, or nothing when the client is no longer there.
+  function fillGroupBubble(kind, get) {
+    if (!cbub || cbub.kind !== kind) return;
+    const g = get(cbub.key); if (!g) { closeGroupBubble(); return; }
+    if (g.html === cbub.html) return;
+    const box = cbub.el.firstElementChild, y = ($('.gb-body', box) || {}).scrollTop || 0;
+    const had = box.contains(document.activeElement);
+    box.className = 'tbub big';
+    box.setAttribute('aria-label', g.title);
+    cbub.html = g.html;
+    box.innerHTML = g.html + '<button type="button" class="tbub-x" data-gclose aria-label="סגירה" title="סגירה">✕</button>';
+    g.bind(box);
+    $('.gb-body', box).scrollTop = y;
+    if (had) box.focus({ preventScroll: true });
+  }
+  function closeGroupBubble(now) {
+    if (!cbub) return;
+    const { key, el } = cbub; cbub = null;
+    bubbleInert();
+    if (el.contains(document.activeElement)) { const c = $(`[data-tcl="${CSS.escape(key)}"], .ccard[data-client="${CSS.escape(key)}"] .ccard-main`); if (c) c.focus({ preventScroll: true }); }
+    bubbleOut(el, now === true);
+  }
+
+  // ---------- Moving between the pages ----------
+  // Entering a project (or a client, a folder) from a bubble or a tile: it grows into the page. Going back to the page
+  // it was opened from: that page is at the same scroll with the same bubble open, and the project shrinks into it.
+  const INNER_VIEWS = ['project', 'client', 'folder'];
+  let viewNow = '';    // the page on the screen
+  let navFrom = null;  // the tile that was just clicked
+  let navBack = null;  // { view, y, bub, pid }: where the inner page was opened from
+  function goProject(id, tile) { navFrom = tile; location.hash = 'project/' + encodeURIComponent(id); }
+  function route() {
+    const was = viewNow, to = currentView(), tile = navFrom; navFrom = null;
+    const goesIn = INNER_VIEWS.includes(to) && !INNER_VIEWS.includes(was);
+    const goesBack = INNER_VIEWS.includes(was) && navBack && navBack.view === to ? navBack : null;
+    if (goesIn) {
+      const top = tbub || cbub, from = top ? top.el.firstElementChild : tile;
+      navBack = { view: was, y: window.scrollY, bub: cbub && { kind: cbub.kind, key: cbub.key }, pid: to === 'project' ? ui.projectId : '' };
+      morphPage(from, () => { closeTaskBubble(true); closeGroupBubble(true); render(); window.scrollTo(0, 0); return content(); });
+      return;
+    }
+    if (!INNER_VIEWS.includes(to)) navBack = null;
+    closeTaskBubble(); closeGroupBubble();
+    if (!goesBack) { render(); return; }
+    morphPage(content(), () => {
+      if (goesBack.bub) { openGroupBubble(goesBack.bub.kind, goesBack.bub.key); cbub.el.classList.add('still'); }
+      render(); window.scrollTo(0, goesBack.y);
+      if (cbub) return cbub.el.firstElementChild;
+      const id = CSS.escape(goesBack.pid);
+      return goesBack.pid ? $(`.ptile[data-id="${id}"], .proj[data-id="${id}"], tr[data-pid="${id}"]`, content()) : null;
+    });
+  }
+  // update() draws the new page and returns the element that `from` turns into.
+  let morphEnd = null;
+  function morphPage(from, update) {
+    if (morphEnd) morphEnd();
+    const el = content();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return; }
+    if (!from || !from.isConnected || !document.startViewTransition) {
+      update();
+      el.classList.remove('pg-in'); void el.offsetWidth; el.classList.add('pg-in');
+      setTimeout(() => el.classList.remove('pg-in'), 350);
+      return;
+    }
+    let named = from;
+    const end = () => { if (morphEnd !== end) return; morphEnd = null; named.style.viewTransitionName = ''; document.documentElement.classList.remove('vt'); };
+    morphEnd = end;
+    document.documentElement.classList.add('vt');
+    from.style.viewTransitionName = 'page-morph';
+    const vt = document.startViewTransition(() => {
+      from.style.viewTransitionName = '';
+      const t = update();
+      if (t && morphEnd === end) { named = t; t.style.viewTransitionName = 'page-morph'; }
+    });
+    vt.ready.catch(() => {}); // skipped: the page is in the background, or another move started
+    vt.finished.catch((e) => { console.warn('page', e); }).then(end);
+  }
   // Before the other Escape handlers, so one press closes only the top window.
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !tbub || $('#modalBg').classList.contains('show') || $('.mb-dlgbg') || $('#aiPanel').contains(e.target)) return;
-    e.stopPropagation(); closeTaskBubble();
+    if (e.key !== 'Escape' || !(tbub || cbub) || $('#modalBg').classList.contains('show') || $('.mb-dlgbg') || $('#aiPanel').contains(e.target)) return;
+    e.stopPropagation(); if (tbub) closeTaskBubble(); else closeGroupBubble();
   }, true);
 
   // Quick buttons at the top of every project page: a new meeting summary or a new execution report of the project,
@@ -12961,7 +13091,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const msSince = () => Math.max(msState().to || Date.now() - MS_FIRST_BACK, Date.now() - MS_MAX_BACK);
   const msDue = () => { const s = msState(); return !s.off && (!s.to || toISO(new Date(s.to)) !== todayStr()); };
   const msWhen = (at) => new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const msUserBusy = () => document.visibilityState !== 'visible' || picking() || !!tbub || $('#modalBg').classList.contains('show') || !!(document.activeElement && (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable));
+  const msUserBusy = () => document.visibilityState !== 'visible' || picking() || !!tbub || !!cbub || $('#modalBg').classList.contains('show') || !!(document.activeElement && (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable));
 
   // The line in the tasks page and on the home page (there only when something waits).
   function msBarHtml(home) {
@@ -17114,7 +17244,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const id = openRec.id(); if (id) form = { kind: openRec.kind, id, y: $('#modalBg').scrollTop };
     }
     try {
-      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ user: placeUser(), hash: location.hash, y: Math.round(window.scrollY), ui: st, form, bub: tbub ? tbub.id : '',
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ user: placeUser(), hash: location.hash, y: Math.round(window.scrollY), ui: st, form, bub: tbub ? tbub.id : '', gbub: cbub ? { kind: cbub.kind, key: cbub.key } : null,
         mail: { view: M.view, arg: M.arg, page: M.page, tokens: M.tokens, scroll: M.scroll } }));
     } catch (e) { /* ignore */ }
   }
@@ -17129,6 +17259,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   function placeFinish(pl) {
     if (!pl) return;
+    if (pl.gbub && pl.gbub.kind === currentView()) { openGroupBubble(pl.gbub.kind, pl.gbub.key); render(); }
     if (pl.bub) openTaskBubble(pl.bub);
     const f = pl.form;
     const rec = f && byId(f.kind === 'task' ? db.tasks : db.protocols, f.id);
@@ -17177,7 +17308,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else if (v === 'contacts') openContactForm();
       else openTaskForm(); // on a project's page: a task of that project (see screenProject)
     });
-    window.addEventListener('hashchange', render);
+    window.addEventListener('hashchange', route);
+    // The side menu opens the page itself, not the place that was left in it.
+    $('.nav').addEventListener('click', () => { navBack = null; });
     const place = placeRestore();
     loadDriveProtos();
     G.onChange(() => { if (currentView() === 'google' || currentView() === 'drive' || currentView() === 'mail' || currentView() === 'settings') render(); refreshMailBadge(); });
