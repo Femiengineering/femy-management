@@ -748,6 +748,15 @@ label.ptk-photo { margin: 0; }
 .tgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .tgroups .tgroup { margin-bottom: 0; }
 .tgroups.one { grid-template-columns: minmax(0, 1fr); }
+/* By client: inside each client, its tasks split by project */
+.tsub { margin-top: 14px; }
+.tsub-head { display: flex; gap: 8px; align-items: center; padding: 5px 10px; background: var(--surface-2); border-inline-start: 3px solid var(--primary); border-radius: 6px; }
+.tsub-head .grow { flex: 1; display: flex; gap: 4px 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.tsub-head a { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.tsub-head a:hover { color: var(--primary); text-decoration: underline; }
+.tsub-head > .hint { white-space: nowrap; }
+.tsub .tcubes { margin-top: 8px; }
+.tsub.gen .tsub-head { border-inline-start-color: var(--amber); }
 /* By handling date: late, soon and later side by side, and the tasks with no date under them. */
 @media (min-width: 1100px) {
   .tgroups.dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -2895,7 +2904,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskClient: '', taskProj: '', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'client', taskClient: '', taskProj: '', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -3046,6 +3055,36 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   const assignees = () => Array.from(new Set(db.tasks.map((t) => t.assignee).filter(Boolean))).sort();
 
+  // A client's general tasks: with no project, only a client (t.client). A task from the sheet that is under no project
+  // heading belongs to the client of its tab. Returns '' for a task of no client ("משימות פמי") or of a project.
+  const allClients = () => Array.from(new Set(db.projects.map(clientKey).filter(Boolean)));
+  function tabClient(tab) {
+    const name = String(tab || '').trim(), all = allClients();
+    if (!name || all.includes(name)) return name;
+    const near = name.length > 2 ? all.filter((c) => c.length > 2 && (c.includes(name) || name.includes(c))) : [];
+    if (near.length === 1) return near[0];
+    // Else the client that all the tab's projects on the site share.
+    const map = settings().sheetMap || {};
+    const of = Array.from(new Set(Object.keys(map).filter((k) => k.startsWith(name + '|')).map((k) => byId(db.projects, map[k])).filter(Boolean).map(clientKey)));
+    return of.length === 1 ? of[0] : '';
+  }
+  function generalClient(t) {
+    if (byId(db.projects, t.projectId)) return '';
+    if (t.sheet) return t.sheetGroup ? '' : tabClient(t.sheetClient);
+    return t.client && allClients().includes(t.client) ? t.client : '';
+  }
+  // The project field of the task form: a project, or a client's general tasks ("cl:" + the client).
+  function taskPlaceOptions(t) {
+    const gen = generalClient(t);
+    return projectOptions(gen ? '' : t.projectId, 'משימות פמי').replace('</option>', '</option>' + `<optgroup label="משימות כלליות ללקוח">${allClients().map((c) => `<option value="${esc('cl:' + c)}" ${c === gen ? 'selected' : ''}>${esc(c)} - כללי</option>`).join('')}</optgroup><optgroup label="פרויקטים">`) + '</optgroup>';
+  }
+  function taskPlace(data, sheet) {
+    const gen = /^cl:/.test(data.projectId || '') ? data.projectId.slice(3) : '';
+    if (gen) data.projectId = '';
+    if (!sheet) data.client = gen; // a task from the sheet has its client from its tab
+    return data;
+  }
+
   const GROUP_VIEWS = ['projects', 'client', 'priority', 'date'];
   const TASK_VIEWS = [['projects', 'לפי פרויקט'], ['client', 'לפי לקוח'], ['priority', 'לפי דחיפות'], ['date', 'לפי תאריך טיפול'], ['board', 'לוח'], ['list', 'רשימה']];
   function renderTasks(el) {
@@ -3124,13 +3163,13 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       } else if (mode === 'priority') {
         groups = PRIORITY.map((pr) => ({ key: 'pr-' + pr.id, title: pr.label, head: '', add: { priority: pr.id }, items: list.filter((t) => t.priority === pr.id) }));
       } else if (mode === 'client') {
-        const clients = [];
+        const clients = [], gen = new Map(list.map((t) => [t, generalClient(t)]));
         db.projects.forEach((pj) => { const c = (pj.client || '').trim(); if (!clients.includes(c)) clients.push(c); });
         groups = clients.map((c) => {
           const ids = db.projects.filter((pj) => (pj.client || '').trim() === c).map((pj) => pj.id);
-          return { key: 'cl-' + c, client: c, title: c || 'ללא לקוח', head: `<span class="hint">${ids.length} פרויקטים</span>`, add: {}, items: list.filter((t) => ids.includes(t.projectId)) };
+          return { key: 'cl-' + c, client: c, title: c || 'ללא לקוח', head: `<span class="hint">${ids.length} פרויקטים</span>`, add: c ? { projectId: '', client: c } : {}, items: list.filter((t) => ids.includes(t.projectId) || (c && gen.get(t) === c)) };
         });
-        groups.push({ key: 'cl-_none', title: 'משימות פמי', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
+        groups.push({ key: 'cl-_none', title: 'משימות פמי', head: '', add: { projectId: '', client: '' }, items: list.filter((t) => !projOf(t) && !gen.get(t)) });
       } else {
         groups = db.projects.map((pj) => ({ key: pj.id, client: clientKey(pj), title: pj.name, head: `<span class="hint">${esc(pj.client || '')}</span> ${pill(PROJECT_STATUS, pj.status)}`, add: { projectId: pj.id }, pid: pj.id, items: list.filter((t) => t.projectId === pj.id) }));
         groups.push({ key: '_none', title: 'משימות פמי', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
@@ -3138,7 +3177,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const filtering = ui.taskFilter.q || ui.taskFilter.assignee || ui.taskFilter.priority || ui.taskFilter.project;
       const hasOpen = (g) => g.items.some((t) => t.status !== 'done');
       const openN = (g) => g.items.filter((t) => t.status !== 'done').length;
-      let shown = groups.filter((g) => (g.items.length || (g.always && list.length)) && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
+      // By client, with no filter: every client has a tile, also with no tasks yet, to add its general tasks.
+      const anyClient = (g) => mode === 'client' && g.client && !filtering;
+      let shown = groups.filter((g) => (g.items.length || (g.always && list.length) || (anyClient(g) && g.key === ui.taskClient)) && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
       if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => (mode === 'projects' ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
       // By client / by project: a tile for each one on top (the projects from the most open tasks to the least).
       // The chosen one (ui.taskClient / ui.taskProj, a group's key) shows only its tasks; its tile stays also when the
@@ -3156,11 +3197,27 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
             <span class="hint">${op.length} פתוחות${od ? ` · <span class="overdue">${od} באיחור</span>` : ''}</span></button>`;
         };
         const byProj = mode === 'projects';
-        const withTile = groups.filter((g) => g.items.length || g.key === sel).sort((a, b) => (byProj ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
+        const withTile = groups.filter((g) => g.items.length || g.key === sel || anyClient(g)).sort((a, b) => (byProj ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
         if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="${byProj ? 'בחירת פרויקט' : 'בחירת לקוח'}">${tile('', byProj ? 'כל הפרויקטים' : 'כל הלקוחות', byProj ? '🏗️' : '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️', g.items)).join('')}</div>`;
         if (sel) shown = shown.filter((g) => g.key === sel);
       }
       const cube = (t) => taskCube(t, { proj: mode !== 'projects' });
+      // By client: first the client's general tasks (of no project), then its open tasks under a heading for each of its
+      // projects, from the most open tasks to the least.
+      const subGroup = (key, name, add, items) => {
+        const od = items.filter(isOverdueTask).length;
+        return `<section class="tsub${key ? '' : ' gen'}" data-sub="${esc(key)}">
+          <div class="tsub-head"><div class="grow">${name}</div>
+            <span class="hint">${items.length} פתוחות${od ? ` · <span class="overdue">${od} באיחור</span>` : ''}</span>
+            <button class="btn sm" data-addg="${esc(JSON.stringify(add))}">+ משימה</button></div>
+          ${items.length ? `<div class="tcubes">${items.map((t) => taskCube(t, { proj: false, gen: false })).join('')}</div>` : ''}</section>`;
+      };
+      const byProject = (g, open) => {
+        const general = open.filter((t) => !projOf(t));
+        return (g.client && (general.length || !filtering) ? subGroup('', '<b>📌 משימות כלליות ללקוח</b>', g.add, general) : '')
+          + db.projects.map((pj) => ({ pj, items: open.filter((t) => t.projectId === pj.id) })).filter((x) => x.items.length).sort((a, b) => b.items.length - a.items.length)
+            .map(({ pj, items }) => subGroup(pj.id, `<a href="#project/${encodeURIComponent(pj.id)}" title="לדף הפרויקט">🏗 ${esc(pj.name)}</a> ${pill(PROJECT_STATUS, pj.status)}`, { projectId: pj.id }, items)).join('');
+      };
       area.innerHTML = tiles + (!shown.length ? `<div class="card empty">${filtering || sel ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : `<div class="tgroups${sel ? ' one' : ''}${mode === 'date' ? ' dates' : ''}">` + shown.map((g) => {
         const open = g.items.filter((t) => t.status !== 'done'); const done = g.items.filter((t) => t.status === 'done');
         // By handling date the group itself says what is late (a snoozed task is not, even when its due date passed).
@@ -3170,7 +3227,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           <div class="tg-head"><div class="grow"><b>${esc(g.title)}</b> ${g.head}</div>
             <span class="hint">${open.length} פתוחות${odN ? ` · <span class="overdue">${odN} באיחור</span>` : ''}</span>
             <button class="btn sm" data-addg="${esc(JSON.stringify(g.add))}">+ משימה</button></div>
-          ${open.length ? `<div class="tcubes">${open.map(cube).join('')}</div>` : '<div class="hint" style="padding:8px 0">אין משימות פתוחות</div>'}
+          ${mode === 'client' && g.key !== 'cl-_none' && (open.length || (g.client && !filtering)) ? byProject(g, open) : !open.length ? '<div class="hint" style="padding:8px 0">אין משימות פתוחות</div>' : `<div class="tcubes">${open.map(cube).join('')}</div>`}
           ${done.length ? `<a href="#" class="hint" data-toggle-done style="display:inline-block;padding-top:8px">${showDone ? 'הסתרת' : 'הצגת'} ${done.length} משימות שהושלמו</a>${showDone ? `<div class="tcubes" style="margin-top:8px">${done.map(cube).join('')}</div>` : ''}` : ''}
         </div>`;
       }).join('') + '</div>');
@@ -3187,7 +3244,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $$('.tgroup', area).forEach((g) => {
         const tg = $('[data-toggle-done]', g);
         if (tg) tg.addEventListener('click', (e) => { e.preventDefault(); ui.taskOpenDone[g.dataset.key] = !ui.taskOpenDone[g.dataset.key]; drawTasks(area); });
-        $('[data-addg]', g).addEventListener('click', (e) => openTaskForm(null, JSON.parse(e.currentTarget.dataset.addg)));
+        $$('[data-addg]', g).forEach((b) => b.addEventListener('click', (e) => openTaskForm(null, JSON.parse(e.currentTarget.dataset.addg))));
       });
     } else if (ui.taskView === 'board') {
       area.innerHTML = `<div class="kanban">${TASK_STATUS.map((s) => {
@@ -3249,12 +3306,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const id = v === 'project' ? ui.projectId : v === 'tasks' ? ui.taskFilter.project || (ui.taskView === 'projects' ? ui.taskProj : '') : '';
     return byId(db.projects, id) ? id : '';
   }
+  // In the same way, the client chosen by its tile: a new task is one of its general tasks.
+  const screenClient = () => (currentView() === 'tasks' && ui.taskView === 'client' ? allClients().find((c) => 'cl-' + c === ui.taskClient) || '' : '');
   function openTaskForm(task, defaults) {
-    const t = task || Object.assign({ title: '', projectId: screenProject(), assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
+    const t = task || Object.assign({ title: '', projectId: screenProject(), client: screenClient(), assignee: '', priority: 'medium', status: 'todo', due: '', notes: '' }, defaults || {});
     openModal(task ? 'עריכת משימה' : 'משימה חדשה', `
       ${t.sheet ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">המשימה מגיעה מהגיליון "משימות פמי" (${esc(t.sheetClient || '')}${t.sheetNum ? ', שורה ' + esc(t.sheetNum) : ''}). שינוי כאן (כותרת, פירוט, אחראי, איש קשר, עדיפות, סטטוס ותאריך יעד) נכתב גם בגיליון, ומחיקה כאן מוחקת גם את השורה בגיליון. מעבר לפרויקט אחר נעשה בגיליון. <a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(TASK_SHEET)}/edit" target="_blank" rel="noopener">פתיחת הגיליון</a></div>` : ''}
       <div class="field full"><label>כותרת *</label><input class="input" name="title" required value="${esc(t.title)}"></div>
-      <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(t.projectId, 'משימות פמי')}</select></div>
+      <div class="field"><label>פרויקט</label><select class="input" name="projectId">${taskPlaceOptions(t)}</select></div>
       <div class="field"><label>אחראי</label><input class="input" name="assignee" list="assigneeList" value="${esc(t.assignee)}">
         <datalist id="assigneeList">${assignees().map((a) => `<option value="${esc(a)}">`).join('')}</datalist></div>
       <div class="field"><label>איש קשר לטיפול</label><input class="input" name="contactName" list="contactList" value="${esc(t.contactName || '')}">
@@ -3267,6 +3326,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${GOOGLE ? `<div class="field full"><label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--text)"><input type="checkbox" name="toCal" ${taskCalId(t) ? 'checked' : ''}> ${taskCalId(t) ? 'לעדכן את האירוע ביומן Google שלי' : 'להוסיף ליומן Google שלי (ביום היעד)'}</label></div>` : ''}`,
     (data) => {
       const toCal = data.toCal; delete data.toCal;
+      taskPlace(data, rec && rec.sheet);
       if (rec && !db.tasks.includes(rec)) rec = taskNow(rec);
       const saved = rec || Object.assign({ id: uid() }, data, TASK_SHEET ? { sheetNew: true } : {});
       if (rec) Object.assign(rec, data); else db.tasks.push(rec = saved); // rec: so the save on closing does not add it again
@@ -3281,6 +3341,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     tsForm = { gen: modalGen, task: () => rec };
     liveForm(() => {
       const data = modalData(); delete data.toCal;
+      taskPlace(data, rec && rec.sheet);
       if (!data.title) return;
       if (rec && !db.tasks.includes(rec)) rec = taskNow(rec);
       const isNew = !rec;
@@ -6527,11 +6588,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function taskCube(t, o = {}) {
     const od = isOverdueTask(t); const done = t.status === 'done';
     const pj = o.proj === false ? null : byId(db.projects, t.projectId);
+    const gen = o.gen === false ? '' : generalClient(t);
     const open = ui.taskExp === t.id;
     const h = t.handle && t.handle !== t.due ? t.handle : '';
     return `<div class="tcube p-${esc(t.priority || 'medium')}${done ? ' done' : ''}${open ? ' open' : ''}" data-id="${esc(t.id)}" title="${open ? '' : esc(t.title)}">
       <div class="tc-title">${esc(t.title)}</div>
-      ${pj ? `<div class="tc-ptag" title="${esc(pj.name)}">🏗 ${esc(pj.name)}</div>` : ''}
+      ${pj ? `<div class="tc-ptag" title="${esc(pj.name)}">🏗 ${esc(pj.name)}</div>` : gen ? `<div class="tc-ptag" title="משימה כללית ללקוח">📌 ${esc(gen)} - כללי</div>` : ''}
       <div class="tc-meta">
         <span>👤 ${esc(t.assignee || 'לא שויך')}</span>
         ${t.due ? `<span class="${od ? 'overdue' : ''}" title="תאריך יעד">📅 ${fmtDate(t.due)}</span>` : ''}
@@ -6545,7 +6607,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const who = taskPerson(t); const c = contactFor(who.name);
     const tel = telOf(who.phone); const done = t.status === 'done';
     return `<div class="tc-exp">
-      <div class="tc-proj">${pj ? `🏗 ${esc(pj.name)}${pj.client ? ` · ${esc(pj.client)}` : ''}` : 'משימות פמי'}${pr ? ` · ${esc(pr.label)}` : ''}${ts ? ` · ${esc(ts.label)}` : ''}</div>
+      <div class="tc-proj">${pj ? `🏗 ${esc(pj.name)}${pj.client ? ` · ${esc(pj.client)}` : ''}` : generalClient(t) ? `📌 ${esc(generalClient(t))} - כללי` : 'משימות פמי'}${pr ? ` · ${esc(pr.label)}` : ''}${ts ? ` · ${esc(ts.label)}` : ''}</div>
       ${t.notes ? `<div class="tc-note">${esc(t.notes)}</div>` : ''}
       <div class="tc-who"><div class="ct-av">${esc((who.name || '?').trim().charAt(0) || '?')}</div>
         <div class="grow">${who.name ? `<b>${c ? `<a href="#" data-tcontact>${esc(who.name)}</a>` : esc(who.name)}</b><span class="hint">${esc([c && c.role, who.phone, who.email].filter(Boolean).join(' · '))}</span>` : '<span class="hint">אין איש קשר למשימה. אפשר להוסיף בעריכה.</span>'}</div></div>
