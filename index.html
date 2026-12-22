@@ -3379,7 +3379,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const st = settings().sheetSync;
     if (sheetSyncing) return '🔄 מסנכרן מהגיליון "משימות פמי"...';
     if (sheetOut.busy) return '🔄 כותב את השינויים בגיליון "משימות פמי"...';
-    const pend = sheetPending(), n = pend.edits.length + pend.adds.length + pend.dels.length;
+    const pend = sheetPending(), n = sheetCount(pend);
     if (n && sheetOut.err) return `⚠️ ${n} שינויים לא נכתבו בגיליון: ${sheetOut.err}`;
     if (n && GOOGLE && !G.silent()) return `${n} שינויים ממתינים לכתיבה בגיליון. חברו את חשבון ה-Google (בלשונית קבצים) כדי לכתוב אותם`;
     if (!st) return GOOGLE && G.status().connected ? 'המשימות יסונכרנו מהגיליון "משימות פמי"' : 'כדי לסנכרן מהגיליון "משימות פמי", חברו את חשבון ה-Google (בלשונית קבצים)';
@@ -3481,8 +3481,6 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }
     // The tasks taken from the status reports (drv-t-) are replaced by the sheet, which is the real list.
     db.tasks = db.tasks.filter((t) => !t.sheet && !/^drv-t-/.test(t.id)).concat(fromSheet);
-    db.sheetContacts = res.contacts;
-    mergeContacts();
     // Projects the sheet opened on its own (sh-p-) that no heading points to any more, and that nothing on the
     // site uses, are removed (e.g. "כללי" headings, or a heading that now belongs to a real project).
     const heads = new Set(res.groups.map((g) => g.client + '|' + g.name));
@@ -3492,6 +3490,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const edited = (p) => (p.team && p.team.length) || p.logo || p.notes !== 'נוצר מהגיליון "משימות פמי".';
     db.projects = db.projects.filter((p) => !/^sh-p-/.test(p.id) || used.has(p.id) || linked(p.id) || edited(p));
     st.sheetSync = { at: at || Date.now(), tasks: fromSheet.length, contacts: res.contacts.length };
+    ctRenamed(db.sheetContacts || [], res.contacts);
+    db.sheetContacts = res.contacts;
+    ctClean();
+    mergeContacts();
     ts.importing = { direct };
     try { save(); } finally { ts.importing = null; }
     // Don't redraw under someone who is typing or has a form open.
@@ -3506,6 +3508,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // changed (the form, the board, "הושלם טיפול"), and is written into the task's row a few seconds after it is saved,
   // with "עדכון אחרון" set to now. A task added on the site in a project that has a heading in the sheet gets a row of
   // its own at the end of that project's tasks, and a task from the sheet deleted on the site has its row deleted.
+  // The contacts go both ways too (see ctFlush).
   // Written with the Google account connected on this device (it needs edit access to the sheet); until then the
   // changes wait, and the sync from the sheet keeps them over the sheet's values.
   const SHEET_FIELD = [['title', 'title'], ['detail', 'notes'], ['source', 'notes'], ['who', 'assignee'], ['due', 'due'], ['pri', 'priority'], ['status', 'status'], ['contact', 'contactName'], ['phone', 'contactPhone']];
@@ -3529,13 +3532,15 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     return { tab: key.slice(0, i), group: key.slice(i + 1) };
   }
   function sheetPending() {
-    if (!TASK_SHEET || !window.FemySheet) return { edits: [], adds: [], dels: [] };
+    if (!TASK_SHEET || !window.FemySheet) return { edits: [], adds: [], dels: [], contacts: { edits: [], adds: [], dels: [] } };
     return {
+      contacts: ctPending(),
       edits: db.tasks.filter((t) => t.sheet && tsPending(t) && tsMine(t)),
       adds: db.tasks.filter((t) => !t.sheet && t.sheetNew && t.title && tsMine(t)),
       dels: db.sheetDel || [],
     };
   }
+  const sheetCount = (p) => [p, p.contacts].reduce((n, x) => n + x.edits.length + x.adds.length + x.dels.length, 0);
   let sheetTitles = {}; // the site's name of a tab -> its title in the sheet (set by flushSheetOut)
   const sheetCell = (tab, col, row) => `'${String(sheetTitles[String(tab).replace(/\s+/g, ' ').trim()] || tab).replace(/'/g, "''")}'!${FemySheet.colName(col)}${row}`;
   async function flushSheetOut() {
@@ -3546,7 +3551,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const p = sheetPending();
     // A new task in a project with no heading in the sheet stays on the site only.
     p.adds = p.adds.filter((t) => { const g = sheetGroupOf(t.projectId); if (!g) delete t.sheetNew; return !!g; });
-    if (!p.edits.length && !p.adds.length && !p.dels.length) { if (sheetOut.err) { sheetOut.err = ''; showSheetStatus(); } return; }
+    if (!sheetCount(p)) { if (sheetOut.err) { sheetOut.err = ''; showSheetStatus(); } return; }
     if (!G.silent()) { showSheetStatus(); return; } // waits for a connected Google account
     sheetOut.busy = true; showSheetStatus();
     let changed = false;
@@ -3609,6 +3614,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         (db.sheetGone = db.sheetGone || {})[d.id] = Date.now();
         changed = true;
       }
+      // 4. The contacts.
+      if (sheetCount({ edits: [], adds: [], dels: [], contacts: p.contacts })) {
+        delete cache[FemySheet.SUMMARY];
+        await ctFlush(p.contacts, () => G.sheets.values(TASK_SHEET, tabOf(FemySheet.SUMMARY).title), await tabId(FemySheet.SUMMARY), () => { changed = true; });
+      }
       sheetOut.err = '';
     } catch (e) {
       sheetOut.err = e && e.status === 403 && /Sheets API|has not been used|disabled/i.test(e.message || '')
@@ -3617,7 +3627,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       queueSheetOut(60000); // try again in a minute
     } finally {
       sheetOut.busy = false;
-      if (changed) { save(); updateBadge(); }
+      if (changed) { mergeContacts(); save(); updateBadge(); }
       showSheetStatus();
       if (sheetOut.again) { sheetOut.again = false; queueSheetOut(500); }
     }
@@ -3786,31 +3796,74 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }, true);
 
   // ---------- Contacts (from the tasks sheet, plus what was edited or added on the site) ----------
-  // The sheet's contacts are kept as they came (db.sheetContacts). Edits to them are kept apart, in the shared
-  // settings (contactEdits, by the contact's name), so the next sync of the sheet doesn't wipe them; contacts
-  // added on the site live in settings.contactsAdded. db.contacts is the merged list everything else reads.
+  // The sheet's contacts are kept as they came (db.sheetContacts). What the site changed in them is kept apart, in the
+  // shared settings (contactEdits, by the contact's name): the fields the sheet has (CT_SHEET) wait there until they
+  // are written into the contact's row, a few seconds after they are saved, and the ones it has no column for
+  // (company, address, notes...) stay there for good. Contacts added on the site wait in settings.contactsAdded until
+  // they get a row of their own. db.contacts is the merged list everything else reads.
+  // An entry of contactEdits, beside the changed fields:
+  //   dev, at        the browser that made the change, and when
+  //   hidden, del    deleted on the site, its row not deleted yet (hidden without del: only hidden on the site)
+  //   wrote, gone    written into the sheet / row deleted, a moment ago: a copy of the sheet read before that (on any
+  //                  user's device) does not show it yet, so it stands over the copy
   const CT_FIELDS = [['name', 'שם'], ['role', 'ארגון / תפקיד'], ['category', 'תחום'], ['company', 'חברה'], ['projects', 'פרויקטים'], ['phone', 'טלפון'], ['phone2', 'טלפון נוסף'], ['email', 'מייל'], ['address', 'כתובת'], ['notes', 'הערות']];
   const ctKey = (name) => 'k' + (window.FemySheet ? FemySheet.hash(normName(name)) : normName(name).replace(/[^\w]/g, ''));
-  function mergeContacts() {
+  const CT_SHEET = ['name', 'phone', 'email', 'role', 'projects', 'category'];
+  const CT_META = ['dev', 'at', 'hidden', 'del', 'wrote', 'gone'];
+  const ctPick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
+  const ctOwn = (e) => ctPick(e, Object.keys(e || {}).filter((k) => !CT_META.includes(k)));
+  const ctWaits = (e) => !!e && !e.hidden && CT_SHEET.some((k) => e[k] !== undefined);
+  const ctFresh = (time) => !!time && time > ((settings().sheetSync || {}).at || 0) - 2 * 60 * 1000;
+  const ctEdits = () => settings().contactEdits || {};
+  function ctSetEdit(key, e) {
+    const all = Object.assign({}, ctEdits());
+    if (e && !ctWaits(e) && !e.hidden) { delete e.dev; delete e.at; }
+    if (e && Object.keys(e).length) all[key] = e; else delete all[key];
+    settings().contactEdits = all;
+  }
+  // The sheet's contacts as they are now: the last copy, with what was written since.
+  function ctBase() {
     if (!db.sheetContacts) db.sheetContacts = (db.contacts || []).filter((c) => !c.local);
-    const st = settings(), edits = st.contactEdits || {};
-    const out = [];
-    db.sheetContacts.forEach((c) => {
+    const edits = ctEdits(), out = [], keys = new Set();
+    const add = (c0) => {
+      let c = c0; const seen = new Set();
+      for (let k = ctKey(c.name); !seen.has(k); k = ctKey(c.name)) { // a rename leads on to the entry of the new name
+        seen.add(k); keys.add(k);
+        const e = edits[k]; if (!e) break;
+        if (ctFresh(e.gone)) return;
+        if (e.wrote && ctFresh(e.wrote.at)) c = Object.assign({}, c, e.wrote.v);
+      }
+      out.push(c);
+    };
+    db.sheetContacts.forEach(add);
+    Object.keys(edits).forEach((k) => {
+      const w = edits[k].wrote;
+      if (w && w.add && ctFresh(w.at) && !keys.has(k) && !keys.has(ctKey(w.v.name))) add(Object.assign({ id: 'ct-' + k, section: '' }, w.v));
+    });
+    return out;
+  }
+  function mergeContacts() {
+    const edits = ctEdits(), out = [];
+    ctBase().forEach((c) => {
       const key = ctKey(c.name), e = edits[key];
       if (e && e.hidden) return;
-      out.push(Object.assign({}, c, e || {}, { key, edited: !!e }));
+      const own = ctOwn(e);
+      out.push(Object.assign({}, c, own, { key, edited: Object.keys(own).length > 0, waits: ctWaits(e) }));
     });
-    (st.contactsAdded || []).forEach((c) => out.push(Object.assign({}, c, { key: c.id, local: true })));
+    (settings().contactsAdded || []).forEach((c) => out.push(Object.assign({}, c, { key: c.id, local: true })));
     db.contacts = out;
   }
-  function contactSheetBase(c) { return c && !c.local ? (db.sheetContacts || []).find((x) => ctKey(x.name) === c.key) : null; }
+  function contactSheetBase(c) { return c && !c.local ? ctBase().find((x) => ctKey(x.name) === c.key) : null; }
+  // The contact as it is now: it may have been written into the sheet (a new key) while its card was open.
+  const ctNow = (c) => c && (contactByKey(c.key) || (c.local && (db.contacts || []).find((x) => !x.local && normName(x.name) === normName(c.name))) || c);
   // Saves the form's fields onto the contact: a site contact is replaced, a sheet contact keeps only what differs.
-  function saveContact(c, data) {
-    const st = settings();
+  function saveContact(c0, data) {
+    const st = settings(), c = ctNow(c0);
+    data = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
     if (!c || c.local) {
       const list = st.contactsAdded = (st.contactsAdded || []).slice();
       const i = c ? list.findIndex((x) => x.id === c.key) : -1;
-      const rec = Object.assign({ id: c ? c.key : 'ct-' + uid(), section: 'נוספו באתר', category: '' }, data);
+      const rec = Object.assign({ id: c ? c.key : 'ct-' + uid(), section: 'נוספו באתר', category: '' }, data, { dev: TS_DEV, at: Date.now() });
       if (i >= 0) list[i] = rec; else list.push(rec);
       mergeContacts(); save();
       return rec.id;
@@ -3818,22 +3871,160 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const base = contactSheetBase(c) || {};
     const diff = {};
     Object.keys(data).forEach((k) => { if (k === 'extra' ? (data.extra || []).length : (data[k] || '') !== (base[k] || '')) diff[k] = data[k]; });
-    const edits = st.contactEdits = Object.assign({}, st.contactEdits || {});
-    // A renamed sheet contact stays tied to its row in the sheet by its original name.
-    if (Object.keys(diff).length) edits[c.key] = diff; else delete edits[c.key];
+    ctSetEdit(c.key, Object.assign(ctPick(ctEdits()[c.key], ['wrote', 'gone']), diff, { dev: TS_DEV, at: Date.now() }));
     mergeContacts(); save();
     return c.key;
   }
-  function deleteContact(c) {
-    const st = settings();
+  function deleteContact(c0) {
+    const st = settings(), c = ctNow(c0);
     if (c.local) st.contactsAdded = (st.contactsAdded || []).filter((x) => x.id !== c.key);
-    else st.contactEdits = Object.assign({}, st.contactEdits || {}, { [c.key]: { hidden: true } });
+    else ctSetEdit(c.key, Object.assign({ hidden: true, dev: TS_DEV, at: Date.now() }, TASK_SHEET ? { del: ctPick(contactSheetBase(c), ['phone', 'email']) } : {}));
     mergeContacts(); save(); render(); toast('איש הקשר נמחק');
   }
-  const contactByKey = (key) => (db.contacts || []).find((c) => c.key === key);
+  const ctMoved = {}; // a contact's earlier key -> its key now (on this page)
+  const contactByKey = (key) => {
+    const find = (k) => (db.contacts || []).find((c) => c.key === k);
+    let k = key; const seen = new Set();
+    while (!find(k) && ctMoved[k] && !seen.has(k)) { seen.add(k); k = ctMoved[k]; }
+    return find(k);
+  };
+  // A contact got another key (its name changed, or it got a row in the sheet): the project teams follow it.
+  function ctRelink(from, to) {
+    if (from === to) return;
+    ctMoved[from] = to; delete ctMoved[to];
+    db.projects.forEach((p) => (p.team || []).forEach((m) => { if (m.contactKey === from) m.contactKey = to; }));
+  }
+
+  // ---------- Contacts: writing back to the sheet ----------
+  const ctPhone = (v) => String(v || '').replace(/\D/g, '').replace(/^972/, '0');
+  const ctMail = (v) => String(v || '').trim().toLowerCase();
+  // Which device writes: the one that made the change, or any other when it did not within 10 minutes.
+  const ctMine = (e) => !PSHARE || !e.dev || e.dev === TS_DEV || Date.now() - (e.at || 0) > 10 * 60 * 1000;
+  function ctPending() {
+    const edits = ctEdits(), keys = Object.keys(edits).filter((k) => ctMine(edits[k]));
+    const here = keys.some((k) => ctWaits(edits[k])) ? new Set(ctBase().map((c) => ctKey(c.name))) : null;
+    return {
+      edits: keys.filter((k) => ctWaits(edits[k]) && here.has(k)),
+      adds: (settings().contactsAdded || []).filter((c) => c.name && !c.sheetSkip && ctMine(c)).map((c) => c.id),
+      dels: keys.filter((k) => edits[k].hidden && edits[k].del),
+    };
+  }
+  // The contact's row by its name; when several share the name, the one with the same phone or mail.
+  function ctFind(table, key, like) {
+    const l = table.list.filter((x) => ctKey(x.name) === key);
+    return (l.length > 1 && like && l.find((x) => x.phone === (like.phone || '') && x.email === (like.email || ''))) || l[0] || null;
+  }
+  // read: the tab's cells as they are now. The settings may be replaced by another user's change while waiting for
+  // Google, so they are taken again after every wait, and a field changed meanwhile stays for the next write.
+  async function ctFlush(p, read, sheetId, done) {
+    const tab = FemySheet.SUMMARY;
+    const table = async () => { const t = FemySheet.contactTable(await read()); if (!t) throw new Error('טבלת אנשי הקשר לא נמצאה בלשונית "' + tab + '"'); return t; };
+    // 1. Deleted on the site: the row is deleted.
+    for (const key of p.dels) {
+      const t = await table(), e = ctEdits()[key];
+      if (!e || !e.hidden || !e.del) continue;
+      const row = ctFind(t, key, e.del);
+      if (row) await G.sheets.update(TASK_SHEET, [{ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row.row - 1, endIndex: row.row } } }]);
+      ctSetEdit(key, { gone: Date.now() }); done();
+    }
+    // 2. Changed fields, all in one write.
+    if (p.edits.length) {
+      const t = await table(), data = [], wrote = [], base = ctBase();
+      p.edits.forEach((key) => {
+        const e = ctEdits()[key]; if (!ctWaits(e)) return;
+        const row = ctFind(t, key, base.find((c) => ctKey(c.name) === key));
+        if (!row) return; // renamed or deleted in the sheet: the next sync settles it
+        const v = ctPick(e, CT_SHEET);
+        FemySheet.contactCells(t, v).forEach((c) => data.push({ range: sheetCell(tab, c.col, row.row), values: [[c.value]] }));
+        wrote.push([key, v, row.name]);
+      });
+      if (data.length) await G.sheets.write(TASK_SHEET, data);
+      wrote.forEach(([key, v, name]) => {
+        const e = ctEdits()[key] || {}, w = e.wrote && ctFresh(e.wrote.at) ? e.wrote : null;
+        const mark = Object.assign({ at: Date.now(), v: Object.assign({}, w && w.v, v) }, w && w.add ? { add: true } : {});
+        const rest = Object.assign({}, e); delete rest.wrote; delete rest.gone;
+        CT_SHEET.forEach((k) => { if (rest[k] === v[k]) delete rest[k]; });
+        const to = ctKey(v.name || name);
+        if (to === key) ctSetEdit(key, Object.assign(rest, { wrote: mark }));
+        else {
+          ctSetEdit(key, { wrote: mark });
+          ctSetEdit(to, Object.assign(ctPick(ctEdits()[to], ['wrote']), rest));
+          ctRelink(key, to);
+        }
+        done();
+      });
+    }
+    // 3. Added on the site: a row of its own, after the last contact of its category (one request: the row and its cells).
+    for (const id of p.adds) {
+      const t = await table(), rec = (settings().contactsAdded || []).find((c) => c.id === id);
+      if (!rec) continue;
+      const v = Object.fromEntries(CT_SHEET.map((k) => [k, String(rec[k] || '').trim()])), key = ctKey(v.name);
+      const row = ctFind(t, key, v);
+      let has = v;
+      if (row) {
+        // Already in the sheet (typed there too, or written by another device): only its empty cells are filled.
+        // Another phone or mail: someone else with the same name, who stays on the site only.
+        const other = (a, b) => a && b && a !== b;
+        if (other(ctPhone(row.phone), ctPhone(v.phone)) || other(ctMail(row.email), ctMail(v.email))) {
+          settings().contactsAdded = settings().contactsAdded.map((c) => (c.id === id ? Object.assign({}, c, { sheetSkip: true }) : c)); done(); continue;
+        }
+        const fill = ctPick(v, CT_SHEET.filter((k) => v[k] && !row[k]));
+        const cells = FemySheet.contactCells(t, fill);
+        if (cells.length) await G.sheets.write(TASK_SHEET, cells.map((c) => ({ range: sheetCell(tab, c.col, row.row), values: [[c.value]] })));
+        has = Object.assign(ctPick(row, CT_SHEET), fill);
+      } else {
+        const at = FemySheet.contactRowFor(t, v.category);
+        await G.sheets.update(TASK_SHEET, [{ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: at - 1, endIndex: at }, inheritFromBefore: at > t.hi + 2 } }]
+          .concat(FemySheet.contactCells(t, v).filter((c) => c.value).map((c) => ({ updateCells: { start: { sheetId, rowIndex: at - 1, columnIndex: c.col }, rows: [{ values: [{ userEnteredValue: { stringValue: c.value } }] }], fields: 'userEnteredValue' } }))));
+      }
+      // From here on it is a contact of the sheet; what the sheet has no column for is kept as its edits.
+      const now = (settings().contactsAdded || []).find((c) => c.id === id);
+      settings().contactsAdded = (settings().contactsAdded || []).filter((c) => c.id !== id);
+      const e = { wrote: { at: Date.now(), v: has, add: true } };
+      if (now) {
+        Object.keys(ctOwn(now)).forEach((k) => {
+          if (k === 'id' || k === 'section' || k === 'sheetSkip') return;
+          if (CT_SHEET.includes(k)) { const x = String(now[k] || '').trim(); if (x !== v[k]) e[k] = x; } else if (Array.isArray(now[k]) ? now[k].length : now[k]) e[k] = now[k];
+        });
+        Object.assign(e, { dev: TS_DEV, at: Date.now() });
+      } else Object.assign(e, { hidden: true, del: ctPick(has, ['phone', 'email']), dev: TS_DEV, at: Date.now() }); // deleted meanwhile
+      ctSetEdit(key, e); ctRelink(id, key); done();
+    }
+  }
+  // Renamed in the sheet: a contact that is gone, and a new one with its phone or mail. What the site keeps for it follows.
+  function ctRenamed(was, now) {
+    const keysOf = (l) => new Set(l.map((c) => ctKey(c.name))), before = keysOf(was), after = keysOf(now);
+    const gone = was.filter((c) => !after.has(ctKey(c.name))), came = now.filter((c) => !before.has(ctKey(c.name)));
+    const same = (a, b) => (ctPhone(a.phone) && ctPhone(a.phone) === ctPhone(b.phone)) || (ctMail(a.email) && ctMail(a.email) === ctMail(b.email));
+    gone.forEach((c) => {
+      const hit = came.filter((x) => same(c, x));
+      if (hit.length !== 1 || gone.filter((x) => same(x, hit[0])).length !== 1) return;
+      const from = ctKey(c.name), to = ctKey(hit[0].name), e = ctEdits()[from];
+      if (e && (Object.keys(ctOwn(e)).length || e.hidden)) {
+        const move = Object.assign({}, e); delete move.wrote; delete move.gone;
+        ctSetEdit(to, Object.assign(move, ctEdits()[to] || {}));
+        ctSetEdit(from, ctPick(e, ['wrote', 'gone']));
+      }
+      ctRelink(from, to);
+    });
+  }
+  // The marks of what was written are of no use once every device has read the sheet again.
+  function ctClean() {
+    const old = Date.now() - 30 * 86400000, edits = ctEdits();
+    Object.keys(edits).forEach((k) => {
+      const e = Object.assign({}, edits[k]);
+      const w = e.wrote && e.wrote.at < old, g = e.gone && e.gone < old;
+      if (!w && !g) return;
+      if (w) delete e.wrote; if (g) delete e.gone;
+      ctSetEdit(k, e);
+    });
+  }
   const telOf = (p) => String(p || '').replace(/[^\d+]/g, '');
   const waOf = (p) => { let d = telOf(p).replace(/^\+/, ''); if (/^0/.test(d)) d = '972' + d.slice(1); return d; };
 
+  const ctFrom = (c) => (c.local ? 'נוסף באתר' + (!TASK_SHEET ? '' : c.sheetSkip ? '. בגיליון "משימות פמי" כבר יש איש קשר אחר באותו שם, ולכן הוא לא נכתב שם' : ', ממתין לכתיבה בגיליון "משימות פמי"')
+    : 'מסונכרן עם הגיליון "משימות פמי"' + (c.waits ? ', שינוי מהאתר ממתין לכתיבה' : ''));
+  const CT_DEL_NOTE = 'איש הקשר יימחק גם מהגיליון "משימות פמי".';
   // A contact's card: every detail, quick actions, and the open tasks they handle.
   function openContactView(c) {
     const extra = (c.extra || []).filter((x) => x && (x.label || x.value));
@@ -3847,14 +4038,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     openModal('איש קשר', `<div class="ct-view">
       <div class="ct-head"><div class="ct-av">${esc((c.name || '?').trim().charAt(0))}</div>
         <div><b style="font-size:18px">${esc(c.name)}</b>${c.role ? `<div class="hint">${esc(c.role)}</div>` : ''}
-          <div class="hint">${c.local ? 'נוסף באתר' : c.edited ? 'מהגיליון "משימות פמי", עם עדכונים מהאתר' : 'מהגיליון "משימות פמי"'}</div></div></div>
+          <div class="hint">${esc(ctFrom(c))}</div></div></div>
       <div class="ct-actions">
         ${c.phone ? `<a class="tlink" href="tel:${esc(telOf(c.phone))}">📞 התקשרות</a><a class="tlink" href="https://wa.me/${esc(waOf(c.phone))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
         ${c.email ? `<a class="tlink" href="mailto:${esc(c.email)}">✉️ מייל</a>` : ''}
       </div>
       ${rows ? `<dl class="ct-dl">${rows}</dl>` : '<div class="hint">אין עדיין פרטים נוספים. לחצו "עריכה" כדי להוסיף.</div>'}
       ${tasks.length ? `<div><b>משימות פתוחות (${tasks.length})</b>${tasks.map((t) => `<div class="tg-row" style="cursor:pointer" data-ctask="${esc(t.id)}">${esc(t.title)}<span class="spacer"></span><span class="hint">${esc((byId(db.projects, t.projectId) || {}).name || '')}</span></div>`).join('')}</div>` : ''}
-    </div>`, () => openContactForm(c), () => deleteContact(c), c.local ? '' : 'איש הקשר יוסתר באתר. בגיליון "משימות פמי" הוא נשאר.');
+    </div>`, () => openContactForm(c), () => deleteContact(c), c.local ? '' : CT_DEL_NOTE);
     $('#modalForm button[type=submit]').textContent = '✏️ עריכה';
     $$('[data-ctask]', $('#modalBody')).forEach((r) => r.addEventListener('click', () => { const t = byId(db.tasks, r.dataset.ctask); closeModal(); if (t) openTaskForm(t); }));
   }
@@ -3866,7 +4057,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const f = (k, l, attrs) => `<div class="field${k === 'notes' || k === 'address' ? ' full' : ''}"><label>${l}${k === 'name' ? ' *' : ''}</label>${k === 'notes' ? `<textarea class="input" name="notes">${esc(v.notes || '')}</textarea>` : `<input class="input" name="${k}" value="${esc(v[k] || '')}" ${attrs || ''}>`}</div>`;
     const xrow = (x) => `<div class="ct-xrow"><input class="input" data-xl placeholder="שם הפרט (למשל: פקס, אתר, ח.פ.)" value="${esc(x.label || '')}"><input class="input" data-xv placeholder="ערך" value="${esc(x.value || '')}"><button type="button" class="btn sm" data-xdel title="הסרה">✕</button></div>`;
     openModal(c ? 'עריכת איש קשר' : 'איש קשר חדש', `
-      ${c && !c.local ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">איש הקשר מגיע מהגיליון "משימות פמי". השינויים נשמרים באתר ולא נמחקים בסנכרון הבא${c.edited ? ` · <a href="#" id="ctReset">החזרה לפרטים שבגיליון</a>` : ''}.</div>` : ''}
+      ${c && !c.local ? `<div class="field full hint" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">איש הקשר מסונכרן עם הגיליון "משימות פמי": שינוי בשם, תפקיד, תחום, טלפון, מייל או פרויקטים נכתב גם בגיליון. שאר הפרטים נשמרים באתר${c.edited ? ` · <a href="#" id="ctReset">החזרה לפרטים שבגיליון</a>` : ''}.</div>` : ''}
       ${f('name', 'שם', 'required')}${f('role', 'ארגון / תפקיד')}
       ${f('category', 'תחום', 'list="ctCats"')}<datalist id="ctCats">${cats.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
       ${f('company', 'חברה')}${f('phone', 'טלפון', 'type="tel" dir="ltr"')}${f('phone2', 'טלפון נוסף', 'type="tel" dir="ltr"')}
@@ -3880,7 +4071,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const key = saveContact(c, data);
       render(); toast(c ? 'איש הקשר עודכן' : 'איש הקשר נוסף');
       const nc = contactByKey(key); if (nc) openContactView(nc);
-    }, c ? () => deleteContact(c) : null, c && !c.local ? 'איש הקשר יוסתר באתר. בגיליון "משימות פמי" הוא נשאר.' : '');
+    }, c ? () => deleteContact(c) : null, c && !c.local ? CT_DEL_NOTE : '');
     // The extra rows have no name attribute (modalData skips them); they are read here when the form is sent.
     let xs = (v.extra || []).slice();
     const box = $('#ctXrows');
@@ -3889,8 +4080,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     box.addEventListener('click', (e) => { const b = e.target.closest('[data-xdel]'); if (b) { b.closest('.ct-xrow').remove(); read(); } });
     $('#ctXadd').addEventListener('click', () => { box.insertAdjacentHTML('beforeend', xrow({})); $('.ct-xrow:last-child [data-xl]', box).focus(); });
     const rs = $('#ctReset'); if (rs) rs.addEventListener('click', (e) => {
-      e.preventDefault(); if (!confirm('לבטל את כל השינויים שנעשו באתר ולהחזיר את הפרטים שבגיליון?')) return;
-      const st = settings(); st.contactEdits = Object.assign({}, st.contactEdits || {}); delete st.contactEdits[c.key];
+      e.preventDefault(); if (!confirm('לבטל את השינויים והפרטים שנשמרו רק באתר ולהחזיר את הפרטים שבגיליון?')) return;
+      ctSetEdit(c.key, ctPick(ctEdits()[c.key], ['wrote', 'gone']));
       mergeContacts(); save(); closeModal(); render(); toast('הוחזרו הפרטים שבגיליון');
       const nc = contactByKey(c.key); if (nc) openContactView(nc);
     });

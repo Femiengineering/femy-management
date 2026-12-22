@@ -128,14 +128,17 @@
     return { tasks, groups, contacts };
   }
 
-  function parseContacts(rows, out) {
+  // The contacts table of the "סיכום" tab: { hi: its header row (from 0), C: the column of each field, list: its contacts
+  // (each with its row, from 1) }, or null.
+  function contactTable(rows) {
     const start = rows.findIndex((r) => r && /^אנשי קשר/.test(clean(r[0])));
-    if (start < 0) return;
+    if (start < 0) return null;
     const hi = rows.findIndex((r, i) => i > start && r && clean(r[1]) === 'שם');
-    if (hi < 0) return;
+    if (hi < 0) return null;
     const head = rows[hi].map(clean);
     const col = (name) => head.findIndex((h) => h === name);
-    const C = { cat: 0, name: col('שם'), phone: col('טלפון'), email: col('מייל'), role: col('ארגון / תפקיד'), projects: col('פרויקטים') };
+    const C = { category: 0, name: col('שם'), phone: col('טלפון'), email: col('מייל'), role: col('ארגון / תפקיד'), projects: col('פרויקטים') };
+    const list = [];
     let section = '';
     for (let i = hi + 1; i < rows.length; i++) {
       const r = rows[i]; if (!r) continue;
@@ -143,8 +146,21 @@
       const first = clean(r[0]), name = get('name');
       if (first && !name && r.slice(1).every((x) => !clean(x))) { section = first; continue; }
       if (!name) continue;
-      out.push({ id: 'ct-' + hash(name + '|' + get('email') + '|' + get('phone')), section, category: first, name, phone: get('phone'), email: get('email'), role: get('role'), projects: get('projects') });
+      list.push({ id: 'ct-' + hash(name + '|' + get('email') + '|' + get('phone')), section, category: first, name, phone: get('phone'), email: get('email'), role: get('role'), projects: get('projects'), row: i + 1 });
     }
+    return { hi, C, list };
+  }
+  function parseContacts(rows, out) {
+    const t = contactTable(rows);
+    if (t) t.list.forEach((c) => { const x = Object.assign({}, c); delete x.row; out.push(x); });
+  }
+  // The cells of a contact's fields: [{ col (from 0), value }].
+  const contactCells = (table, ch) => Object.keys(ch).filter((k) => table.C[k] >= 0).map((k) => ({ col: table.C[k], value: ch[k] }));
+  // Where a new contact goes: the row (from 1) right after the last contact of its category, else after the last contact.
+  function contactRowFor(table, category) {
+    const same = table.list.filter((c) => c.category === clean(category));
+    const after = (clean(category) && same.length ? same : table.list).slice(-1)[0];
+    return after ? after.row + 1 : table.hi + 2;
   }
 
   // Matches a project heading in the sheet ("מכבי השלום – בריאות הנפש, שטח גדול (אגדתא)") to a project
@@ -243,7 +259,7 @@
   }
   const colName = (i) => { let s = ''; i += 1; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 
-  const api = { readXlsx, parse, matchProject, toDate, hash, taskId, fields, changes, findRow, groupEnd, cells, colName, splitNotes, outDate };
+  const api = { SUMMARY, contactTable, contactCells, contactRowFor, readXlsx, parse, matchProject, toDate, hash, taskId, fields, changes, findRow, groupEnd, cells, colName, splitNotes, outDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemySheet = api;
 })(typeof window !== 'undefined' ? window : globalThis);
