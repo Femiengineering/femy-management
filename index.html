@@ -487,6 +487,9 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .pg-acts { display: flex; gap: 3px; padding-inline-end: 8px; flex: none; }
 .ptile-act { width: 24px; height: 24px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer; font-size: 12px; line-height: 1; padding: 0; }
 .ptile-act:hover { border-color: var(--primary); }
+.ptile-tasks { font-size: 12px; color: #334155; }
+.ptile-tasks b { font-size: 16px; }
+.ptile-grid.by-tasks { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .ptile-name { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
 .ptile-meta { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
 .pg-logo { width: 40px; height: 40px; border-radius: 50%; flex: none; object-fit: contain; background: #fff; border: 1px solid var(--border); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
@@ -745,7 +748,7 @@ label.ptk-photo { margin: 0; }
 .tgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .tgroups .tgroup { margin-bottom: 0; }
 .tgroups.one { grid-template-columns: minmax(0, 1fr); }
-/* Tasks by client: the clients' tiles on top; the chosen one shows only its tasks */
+/* Tasks by client / by project: the tiles on top; the chosen one shows only its tasks */
 .tclients { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin-bottom: 14px; }
 .tclient { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 10px 8px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); text-align: center; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
 .tclient:hover { border-color: var(--primary); }
@@ -2682,7 +2685,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskClient: '',taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'projects', taskClient: '', taskProj: '', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -2919,27 +2922,32 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         });
         groups.push({ key: 'cl-_none', title: 'ללא פרויקט', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
       } else {
-        groups = db.projects.map((pj) => ({ key: pj.id, title: pj.name, head: `<span class="hint">${esc(pj.client || '')}</span> ${pill(PROJECT_STATUS, pj.status)}`, add: { projectId: pj.id }, pid: pj.id, items: list.filter((t) => t.projectId === pj.id) }));
+        groups = db.projects.map((pj) => ({ key: pj.id, client: clientKey(pj), title: pj.name, head: `<span class="hint">${esc(pj.client || '')}</span> ${pill(PROJECT_STATUS, pj.status)}`, add: { projectId: pj.id }, pid: pj.id, items: list.filter((t) => t.projectId === pj.id) }));
         groups.push({ key: '_none', title: 'ללא פרויקט', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
       }
       const filtering = ui.taskFilter.q || ui.taskFilter.assignee || ui.taskFilter.priority || ui.taskFilter.project;
       const hasOpen = (g) => g.items.some((t) => t.status !== 'done');
+      const openN = (g) => g.items.filter((t) => t.status !== 'done').length;
       let shown = groups.filter((g) => g.items.length && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
-      if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => hasOpen(b) - hasOpen(a));
-      // By client: a tile for each client on top. The chosen client (ui.taskClient, a group's key) shows only its tasks;
-      // its tile stays also when the other filters leave it without tasks, so the choice is always visible.
+      if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => (mode === 'projects' ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
+      // By client / by project: a tile for each one on top (the projects from the most open tasks to the least).
+      // The chosen one (ui.taskClient / ui.taskProj, a group's key) shows only its tasks; its tile stays also when the
+      // other filters leave it without tasks, so the choice is always visible. A project picked in the filter above
+      // already shows one project, so there are no tiles then.
       let tiles = '', sel = '';
-      if (mode === 'client') {
-        if (!groups.some((g) => g.key === ui.taskClient)) ui.taskClient = '';
-        sel = ui.taskClient;
+      const selKey = mode === 'client' ? 'taskClient' : mode === 'projects' && !ui.taskFilter.project ? 'taskProj' : '';
+      if (selKey) {
+        if (!groups.some((g) => g.key === ui[selKey])) ui[selKey] = '';
+        sel = ui[selKey];
         const tile = (key, name, logo, items) => {
           const op = items.filter((t) => t.status !== 'done'), od = op.filter(isOverdueTask).length;
           return `<button type="button" class="tclient ${sel === key ? 'on' : ''}" data-tcl="${esc(key)}" aria-pressed="${sel === key}" title="${esc(name)}">
             <span class="cl-logo">${logo}</span><b>${esc(name)}</b>
             <span class="hint">${op.length} פתוחות${od ? ` · <span class="overdue">${od} באיחור</span>` : ''}</span></button>`;
         };
-        const withTile = groups.filter((g) => g.items.length || g.key === sel).sort((a, b) => hasOpen(b) - hasOpen(a));
-        if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="בחירת לקוח">${tile('', 'כל הלקוחות', '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️', g.items)).join('')}</div>`;
+        const byProj = mode === 'projects';
+        const withTile = groups.filter((g) => g.items.length || g.key === sel).sort((a, b) => (byProj ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
+        if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="${byProj ? 'בחירת פרויקט' : 'בחירת לקוח'}">${tile('', byProj ? 'כל הפרויקטים' : 'כל הלקוחות', byProj ? '🏗️' : '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️', g.items)).join('')}</div>`;
         if (sel) shown = shown.filter((g) => g.key === sel);
       }
       const cube = (t) => taskCube(t, { proj: mode !== 'projects' });
@@ -2957,10 +2965,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       }).join('') + '</div>');
       bindTaskCubes(area, () => drawTasks(area));
       if (tiles) fillPhotos(area); // the uploaded logos
-      // A click on a client shows only its tasks; another click on it (or "all the clients") goes back to everyone.
+      // A click on a tile shows only its tasks; another click on it (or the "all" tile) goes back to everyone.
       $$('[data-tcl]', area).forEach((b) => b.addEventListener('click', () => {
         const key = b.dataset.tcl;
-        ui.taskClient = ui.taskClient === key ? '' : key;
+        ui[selKey] = ui[selKey] === key ? '' : key;
         drawTasks(area);
         const again = $$('[data-tcl]', area).find((x) => x.dataset.tcl === key);
         if (again) again.focus({ preventScroll: true });
@@ -3681,12 +3689,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       return id;
     } finally { URL.revokeObjectURL(url); }
   }
-  function projTile(p) {
+  // cnt ({ open, late }): the project's open tasks, shown on the tile in the "by tasks" view.
+  function projTile(p, cnt) {
     const st = byId(PROJECT_STATUS, p.status);
     const tip = [p.name, p.client, st ? st.label : ''].filter(Boolean).join(' · ');
     return `<div class="ptile s-${esc(p.status || 'none')}" data-id="${esc(p.id)}" title="${esc(tip)}">
       <div class="ptile-name">${esc(p.name)}</div>
-      <div class="ptile-meta"><span class="pdot ${st ? st.color : 'gray'}"></span>${esc(st ? st.label : 'ללא סטטוס')}</div></div>`;
+      <div class="ptile-meta"><span class="pdot ${st ? st.color : 'gray'}"></span>${esc(st ? st.label : 'ללא סטטוס')}</div>${cnt ? `
+      <div class="ptile-tasks">${cnt.open ? `<b>${cnt.open}</b> ${cnt.open === 1 ? 'משימה פתוחה' : 'משימות פתוחות'}` : 'אין משימות פתוחות'}${cnt.late ? ` · <span class="overdue">${cnt.late} באיחור</span>` : ''}</div>` : ''}</div>`;
   }
 
   // ---------- A project's Drive folder: from a link, a folder id, or a path ----------
@@ -4035,9 +4045,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const q = ui.projQ.trim().toLowerCase();
     const match = (p) => !q || [p.name, p.client, p.location, p.manager].join(' ').toLowerCase().includes(q);
     const all = db.projects.filter(match).sort(projSort);
-    const byClientView = ui.projGroup !== 'status';
+    const byTasksView = ui.projGroup === 'tasks', byClientView = !byTasksView && ui.projGroup !== 'status';
     let groups;
-    if (byClientView) {
+    if (byTasksView) groups = [];
+    else if (byClientView) {
       const map = new Map();
       all.forEach((p) => { const k = clientKey(p) || 'ללא לקוח'; if (!map.has(k)) map.set(k, []); map.get(k).push(p); });
       groups = Array.from(map, ([name, items]) => ({ key: 'c:' + name, name, items, active: items.filter((p) => p.status !== 'done').length }))
@@ -4076,19 +4087,26 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       }
       return `<div class="pgroup${open ? ' open' : ''}" data-pg="${esc(g.key)}"${byClientView ? ` data-client="${esc(g.name)}"` : ''}>
         <div class="pgroup-top"><button type="button" class="pgroup-head" aria-expanded="${open}"><span class="pg-chev">◀</span>${label}<span class="count">${g.items.length}</span><span class="pg-sum">${sum}</span></button>${acts}</div>
-        <div class="pgroup-body"><div class="pgroup-inner"><div class="ptile-grid">${g.items.map(projTile).join('')}</div></div></div></div>`;
+        <div class="pgroup-body"><div class="pgroup-inner"><div class="ptile-grid">${g.items.map((p) => projTile(p)).join('')}</div></div></div></div>`;
     }).join('');
+    // By tasks: every project is a tile, from the most open tasks to the least (then by status and name, as in projSort).
+    let taskTiles = '';
+    if (byTasksView) {
+      const cnt = new Map(all.map((p) => [p.id, { open: 0, late: 0 }]));
+      db.tasks.forEach((t) => { const c = t.status !== 'done' && cnt.get(t.projectId); if (c) { c.open++; if (isOverdueTask(t)) c.late++; } });
+      taskTiles = all.slice().sort((a, b) => cnt.get(b.id).open - cnt.get(a.id).open).map((p) => projTile(p, cnt.get(p.id))).join('');
+    }
     el.innerHTML = `
       <div class="toolbar">
-        <div class="seg" id="projViews"${ui.projEdit ? ' style="display:none"' : ''}><button data-v="client" class="${byClientView ? 'on' : ''}">לפי לקוח</button><button data-v="status" class="${byClientView ? '' : 'on'}">לפי סטטוס</button></div>
+        <div class="seg" id="projViews"${ui.projEdit ? ' style="display:none"' : ''}><button data-v="client" class="${byClientView ? 'on' : ''}">לפי לקוח</button><button data-v="status" class="${byClientView || byTasksView ? '' : 'on'}">לפי סטטוס</button><button data-v="tasks" class="${byTasksView ? 'on' : ''}">לפי משימות</button></div>
         <input class="input search" id="prq" placeholder="חיפוש פרויקט או לקוח..." value="${esc(ui.projQ)}">
         <span class="hint">${all.length} פרויקטים</span>
         <span class="spacer"></span>
-        ${q || !all.length || byClientView || ui.projEdit ? '' : '<a href="#" class="hint" data-pg-all>פתיחת הכל</a>'}
+        ${q || !all.length || byClientView || byTasksView || ui.projEdit ? '' : '<a href="#" class="hint" data-pg-all>פתיחת הכל</a>'}
         ${ui.projEdit ? '<button class="btn primary" id="projAddBtn">+ הוספת פרויקט</button>' : ''}
         <button class="btn${ui.projEdit ? ' primary' : ''}" id="projEditBtn" title="עריכת פרטי הפרויקטים, הוספת פרויקט וקישור לתיקייה ב-Drive">${ui.projEdit ? '✓ סיום עריכה' : '✏️ עריכה'}</button>
       </div>
-      ${ui.projEdit ? renderProjEdit(el, all) : all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
+      ${ui.projEdit ? renderProjEdit(el, all) : all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : byTasksView ? `<div class="ptile-grid by-tasks">${taskTiles}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
       <input type="file" accept="image/*" id="logoFile" hidden>`;
     $('#prq', el).addEventListener('input', (e) => { ui.projQ = e.target.value; renderProjects(el); const i = $('#prq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
     $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); }));
@@ -4130,7 +4148,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         if (!g) return;
         const line = $$('.ccard', grid).filter((c) => c.offsetTop === card.offsetTop);
         const panel = document.createElement('div'); panel.className = 'cpanel' + (animate ? '' : ' open');
-        panel.innerHTML = `<div class="cpanel-inner"><div class="cpanel-box">${g.name !== 'ללא לקוח' ? clientGenRowHtml(g.name) : ''}<div class="ptile-grid">${g.items.map(projTile).join('')}</div></div></div>`;
+        panel.innerHTML = `<div class="cpanel-inner"><div class="cpanel-box">${g.name !== 'ללא לקוח' ? clientGenRowHtml(g.name) : ''}<div class="ptile-grid">${g.items.map((p) => projTile(p)).join('')}</div></div></div>`;
         line[line.length - 1].after(panel); bindTiles(panel); if (g.name !== 'ללא לקוח') bindClientTiles(panel, g.name);
         if (animate) requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.add('open')));
       };
