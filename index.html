@@ -3284,7 +3284,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       };
       const groupHtml = (g, bubble) => {
         const open = g.items.filter((t) => t.status !== 'done'); const done = g.items.filter((t) => t.status === 'done');
-        // By handling date the group itself says what is late (a snoozed task is not, even when its due date passed).
+        // By handling date the group itself says what is late (a task with an earlier due date and a later handling date is not).
         const odN = mode === 'date' ? 0 : open.filter(isOverdueTask).length;
         const showDone = ui.taskOpenDone[g.key];
         const count = `${open.length} פתוחות${odN ? ` · <span class="overdue">${odN} באיחור</span>` : ''}`;
@@ -3389,9 +3389,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const [y, m, d] = base.split('-').map(Number);
     return t.repeatDay && Math.min(t.repeatDay, monthLen(y, m - 1)) === d ? t.repeatDay : d;
   }
+  // The date the next ones are counted from: the due date, or, when a snooze moved it, the date before the snooze
+  // (repeatFrom), so a weekly task of Sunday that was snoozed once to Tuesday is on Sunday again the next time.
+  const repeatBase = (t) => (t.repeatFrom && t.repeatFrom.to === t.due ? t.repeatFrom.d : t.due);
   // The next date after the due date that is still ahead; a task with no due date counts from today.
   function repeatNext(t) {
-    const today = todayStr(), base = t.due || today;
+    const today = todayStr(), base = repeatBase(t) || today;
     const [y, m, d] = base.split('-').map(Number), day = repeatDayOf(t, base);
     for (let k = 1; ; k++) {
       const n = t.repeat === 'month' ? isoUTC(y, m - 1 + k, Math.min(day, monthLen(y, m - 1 + k))) : isoUTC(y, m - 1, d + k * (t.repeat === 'week' ? 7 : 1));
@@ -3407,18 +3410,19 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       if (t && t.repeat && t.status === 'todo' && t.due === h.repeatDue && !t.handle) {
         t.due = h.due || ''; t.status = h.status;
         if (h.handle) t.handle = h.handle;
+        if (h.repeatFrom) t.repeatFrom = h.repeatFrom;
         if (h.cal && !t.cal) t.cal = h.cal;
         db.tasks = db.tasks.filter((x) => x !== h);
-      } else { delete h.repeatOf; delete h.repeatDue; }
+      } else { delete h.repeatOf; delete h.repeatDue; delete h.repeatFrom; }
     });
     db.tasks.filter(repeatDone).forEach((t) => {
       const next = repeatNext(t), h = JSON.parse(JSON.stringify(t));
       Object.keys(h).forEach((k) => { if (/^(sheet|repeat)/.test(k) || k === 'wasId') delete h[k]; }); // the copy is on the site only
       const id = 'rd-' + t.id + '-' + (t.due || todayStr());
-      Object.assign(h, { id: byId(db.tasks, id) ? uid() : id, client: t.sheet ? generalClient(t) : t.client, doneAt: t.doneAt || Date.now(), repeatOf: t.id, repeatDue: next });
-      if (t.repeat === 'month') t.repeatDay = repeatDayOf(t, t.due || todayStr()); else delete t.repeatDay;
+      Object.assign(h, { id: byId(db.tasks, id) ? uid() : id, client: t.sheet ? generalClient(t) : t.client, doneAt: t.doneAt || Date.now(), repeatOf: t.id, repeatDue: next }, t.repeatFrom ? { repeatFrom: t.repeatFrom } : {});
+      if (t.repeat === 'month') t.repeatDay = repeatDayOf(t, repeatBase(t) || todayStr()); else delete t.repeatDay;
       t.due = next; t.status = 'todo';
-      delete t.handle; delete t.doneAt; delete t.cal; // the calendar event is of the date that was done
+      delete t.handle; delete t.repeatFrom; delete t.doneAt; delete t.cal; // the calendar event is of the date that was done
       db.tasks.push(h);
       msg = `המשימה הושלמה. המשימה הבאה נפתחה ל-${fmtDate(next)}`;
     });
@@ -3581,7 +3585,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         cal: o && o.cal,
         // What was done on the site stays until the sheet changes: the handling date, and "הושלם טיפול".
         handle: o && o.due === t.due && o.handle || '',
-        ...(o && o.repeat ? { repeat: o.repeat } : {}), ...(o && o.repeatDay ? { repeatDay: o.repeatDay } : {}),
+        ...(o && o.repeat ? { repeat: o.repeat } : {}), ...(o && o.repeatDay ? { repeatDay: o.repeatDay } : {}), ...(o && o.repeatFrom ? { repeatFrom: o.repeatFrom } : {}),
         ...(o && o.doneAt && !o.sheetBase && t.status !== 'done' && (o.sheetStatus == null || o.sheetStatus === t.status) ? { status: 'done', doneAt: o.doneAt } : {}),
         sheetStatus: t.status,
       };
@@ -6998,7 +7002,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 
   // A task as a small square, colored all over by its urgency: the title, who handles it and the due date.
   // Clicking it opens it as a bubble over the page (openTaskBubble): the contact (call, new mail, the existing thread), and at the bottom
-  // "הושלם טיפול" or "הקפצה" (which moves the handling date).
+  // "הושלם טיפול" or "הקפצה" (which moves the due date).
+  // t.handle: only on tasks snoozed before the snooze moved the due date itself.
   const taskHandle = (t) => t.handle || t.due || '';
   function taskCube(t, o = {}) {
     const od = isOverdueTask(t); const done = t.status === 'done';
@@ -7039,11 +7044,16 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </div>
     </div>`;
   }
-  // Moves the task's handling date: a quick choice, or a date from the calendar.
+  // Moves the task's due date: a quick choice, or a date from the calendar.
   function snoozeTask(t, after) {
     const opts = [['מחר', 1], ['בעוד יומיים', 2], ['בעוד 3 ימים', 3], ['בעוד שבוע', 7], ['בעוד שבועיים', 14], ['בעוד חודש', 30]];
-    const set = (d) => { t.handle = d; save(); toast('תאריך הטיפול עודכן ל-' + fmtDate(d)); after && after(); };
-    const dlg = mbDialog('הקפצת המשימה', `<p class="hint">${esc(t.title)}${taskHandle(t) ? `<br>תאריך טיפול נוכחי: ${fmtDate(taskHandle(t))}` : ''}</p>
+    const set = (d) => {
+      const x = taskNow(t); if (!x) { toast('המשימה כבר לא קיימת'); return; } // a sync may have replaced it meanwhile
+      if (x.repeat && x.due) x.repeatFrom = { d: repeatBase(x), to: d };
+      x.due = d; delete x.handle;
+      save(); toast('תאריך היעד עודכן ל-' + fmtDate(d)); after && after();
+    };
+    const dlg = mbDialog('הקפצת המשימה', `<p class="hint">${esc(t.title)}${taskHandle(t) ? `<br>תאריך יעד נוכחי: ${fmtDate(taskHandle(t))}` : ''}</p>
       <div class="tsz-q">${opts.map(([l, n]) => `<button class="btn sm" data-tq="${addDays(n)}">${l} · ${fmtDate(addDays(n))}</button>`).join('')}</div>
       <label class="mb-szlbl">או תאריך אחר:</label> <input type="date" class="input mb-szin" min="${addDays(1)}" value="${addDays(1)}">`, 'שמירה', (box) => {
       const v = $('.mb-szin', box).value;
