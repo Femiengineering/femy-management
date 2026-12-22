@@ -1029,6 +1029,19 @@
     return json(`${UP}?uploadType=multipart&fields=${SHARED_FIELDS}&supportsAllDrives=true`, { method: 'POST', body: form });
   }
 
+  // ---------- The user's own data: a file in their My Drive that the other users of the site do not see ----------
+  async function mineFind(name) {
+    const p = new URLSearchParams({ q: `'root' in parents and 'me' in owners and name='${qs(name)}' and trashed=false`, orderBy: 'createdTime', pageSize: '1', fields: 'files(id)' });
+    return ((await json(DAPI + '?' + p)).files || [])[0] || null;
+  }
+  async function mineWrite(name, blob, fileId) {
+    if (fileId) return json(`${UP}/${encodeURIComponent(fileId)}?uploadType=media&fields=id`, { method: 'PATCH', headers: { 'Content-Type': blob.type }, body: blob });
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name, parents: ['root'] })], { type: 'application/json' }));
+    form.append('file', blob);
+    return json(`${UP}?uploadType=multipart&fields=id`, { method: 'POST', body: form });
+  }
+
   // ---------- Google Docs: reading a document's structure and editing it in place (the client's status report) ----------
   // Needs "Google Docs API" enabled in the site's Google Cloud project (docs/GOOGLE-SETUP.md); the drive scope covers it.
   const DOCS = 'https://docs.googleapis.com/v1/documents/';
@@ -1073,6 +1086,7 @@
     docs: { get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
     drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
-      shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME } },
+      shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
+      mine: { find: mineFind, read: sharedRead, write: mineWrite } },
   };
 })();
