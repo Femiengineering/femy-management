@@ -1,5 +1,5 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v70';
+const CACHE = 'femy-v71';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './google-config.js',
   './google.js',
   './sheet-sync.js',
+  './task-share.js',
   './client-doc.js',
   './drive-protocols.js',
   './ledger-xlsx.js',

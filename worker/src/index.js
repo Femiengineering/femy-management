@@ -95,6 +95,7 @@ export default {
       }
       if (req.method === 'GET' && path === '/data/protocols') return reply(...(await readProtocols(env, new URL(req.url).searchParams.get('mod') || '')));
       if (req.method === 'GET' && path === '/data/settings') return reply(...(await readProtocols(env, new URL(req.url).searchParams.get('mod') || '', SS_FILE)));
+      if (req.method === 'GET' && path === '/data/tasks') return reply(...(await readProtocols(env, new URL(req.url).searchParams.get('mod') || '', TS_FILE)));
       if (req.method === 'GET' && path === '/data/photo') {
         const [st, out] = await readPhoto(env, new URL(req.url).searchParams.get('id') || '');
         if (st !== 200) return reply(st, out);
@@ -463,6 +464,8 @@ async function readDoc(env, id) {
 const PS_FOLDER = 'נתוני מערכת הניהול', PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
 // The settings and the projects are shared the same way, in settings.json beside it (GET /data/settings).
 const SS_FILE = 'settings.json';
+// And the tasks, in tasks.json (GET /data/tasks).
+const TS_FILE = 'tasks.json';
 const qs = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 async function childId(tok, parent, name, folder) {
   const q = `'${qs(parent)}' in parents and name='${qs(name)}' and trashed=false` + (folder ? ` and mimeType='${FOLDER_MIME}'` : '');
