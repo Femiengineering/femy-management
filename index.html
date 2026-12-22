@@ -793,9 +793,35 @@ label.ptk-photo { margin: 0; }
 .tc-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; opacity: .9; }
 .tc-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .tc-meta .overdue { color: #b91c1c; font-weight: 700; }
-.tcube.open { grid-column: 1 / -1; cursor: default; box-shadow: 0 4px 16px rgba(15,23,42,.14); }
-.tcube.open .tc-title { -webkit-line-clamp: unset; cursor: pointer; }
-.tc-exp { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--pc-b, #cbd5e1); display: flex; flex-direction: column; gap: 8px; color: #1e293b; }
+.tcube:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* An opened task: a bubble over the page. It grows softly out of the square that was clicked (--fx / --fy: where from)
+   and goes back the same way. */
+.tbub-bg { position: fixed; inset: 0; z-index: 48; display: flex; padding: 20px 14px; overflow-y: auto; overscroll-behavior: contain; background: rgba(15,23,42,.42); animation: tb-fade .24s ease-out backwards; }
+.tbub { position: relative; margin: auto; width: 100%; max-width: 520px; background: var(--surface); border: 1px solid var(--pc-b, #cbd5e1); border-radius: 20px; overflow: hidden; box-shadow: 0 24px 60px rgba(15,23,42,.3); outline: none; animation: tb-in .32s cubic-bezier(.22,1,.36,1) backwards; }
+.tbub.p-urgent { --pc-bg: #fecaca; --pc-b: #f87171; --pc-t: #7f1d1d; }
+.tbub.p-high { --pc-bg: #fed7aa; --pc-b: #fb923c; --pc-t: #7c2d12; }
+.tbub.p-medium { --pc-bg: #fef08a; --pc-b: #eab308; --pc-t: #713f12; }
+.tbub.p-low { --pc-bg: #bbf7d0; --pc-b: #4ade80; --pc-t: #14532d; }
+.tbub-bg.out { pointer-events: none; opacity: 0; animation: none; transition: opacity .18s ease-in; }
+.tbub-bg.out .tbub { transform: translate(var(--fx, 0), var(--fy, 0)) scale(.94); animation: none; transition: transform .18s ease-in; }
+@keyframes tb-fade { from { opacity: 0; } }
+@keyframes tb-in { from { opacity: 0; transform: translate(var(--fx, 0), var(--fy, 12px)) scale(.92); } }
+.tbub-head { padding: 14px 18px 12px; padding-inline-end: 56px; background: var(--pc-bg, #f1f5f9); color: var(--pc-t, #1e293b); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.tbub-head .tc-title { display: block; font-size: 17px; overflow-wrap: anywhere; }
+.tbub.done .tc-title { text-decoration: line-through; }
+.tbub-x { position: absolute; top: 10px; inset-inline-end: 12px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.6); color: var(--pc-t, #1e293b); font-size: 16px; line-height: 1; cursor: pointer; }
+.tbub-x:hover { background: #fff; }
+.tbub .tc-exp { padding: 14px 18px 16px; gap: 12px; font-size: 14px; }
+.tbub .tc-exp .tc-proj, .tbub .tc-note { font-size: 13.5px; }
+.tbub .tc-note { max-height: 34vh; overflow-wrap: anywhere; }
+.tbub .tc-who { background: var(--surface-2); }
+.tbub .tc-foot { padding-top: 12px; }
+@media (max-width: 800px) { .tbub .tc-foot .btn, .tbub .tc-acts .tlink { min-height: 42px; font-size: 14px; display: inline-flex; align-items: center; } .tbub .tc-acts .tlink[hidden] { display: none; } .tbub-x { width: 42px; height: 42px; } }
+/* The task's form comes in the same way. */
+.modal-bg.soft.show { animation: tb-fade .24s ease-out; }
+.modal-bg.soft.show .modal { animation: tb-in .32s cubic-bezier(.22,1,.36,1); }
+@media (prefers-reduced-motion: reduce) { .tbub, .tbub-bg, .modal-bg.soft.show, .modal-bg.soft.show .modal { animation: none; } .tbub-bg.out, .tbub-bg.out .tbub { transition: none; } }
+.tc-exp { display: flex; flex-direction: column; gap: 8px; color: #1e293b; }
 .tc-exp .tc-proj { font-size: 12px; }
 .tc-note { white-space: pre-wrap; font-size: 12.5px; max-height: 6.5em; overflow: auto; }
 .tc-who { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.7); border-radius: 8px; padding: 6px 8px; }
@@ -2917,7 +2943,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'client', taskClient: '', taskProj: '', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'client', taskClient: '', taskProj: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -3244,7 +3270,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${done.length ? `<a href="#" class="hint" data-toggle-done style="display:inline-block;padding-top:8px">${showDone ? 'הסתרת' : 'הצגת'} ${done.length} משימות שהושלמו</a>${showDone ? `<div class="tcubes" style="margin-top:8px">${done.map(cube).join('')}</div>` : ''}` : ''}
         </div>`;
       }).join('') + '</div>');
-      bindTaskCubes(area, () => drawTasks(area));
+      bindTaskCubes(area);
       if (tiles) fillPhotos(area); // the uploaded logos
       // A click on a tile shows only its tasks; another click on it (or the "all" tile) goes back to everyone.
       $$('[data-tcl]', area).forEach((b) => b.addEventListener('click', () => {
@@ -3350,6 +3376,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     t.sheet ? 'המשימה תימחק גם מהגיליון "משימות פמי".' : '');
     // Saved while typing, so the other users see it at once (a new task once it has a title).
     // A task from the sheet is written back to the sheet once the form is closed (see flushSheetOut).
+    $('#modalBg').classList.add('soft'); // comes in smoothly, like the task's bubble
     let rec = task;
     tsForm = { gen: modalGen, task: () => rec };
     openRec = { gen: modalGen, kind: 'task', id: () => rec && rec.id };
@@ -6071,7 +6098,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="dp-cols cl-dp">${dpCols}</div>
       </div>` : ''}`;
     $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => { location.hash = 'project/' + encodeURIComponent(tr.dataset.pid); }));
-    bindTaskCubes($('#clTasks', el), () => render());
+    bindTaskCubes($('#clTasks', el));
     bindProtoCards($('#clProtos', el));
     $$('[data-clfolder]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openClientFolderForm(name); }));
     $$('[data-cldoc]', el).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openClientDocForm(name); }));
@@ -6874,25 +6901,26 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
 
   // A task as a small square, colored all over by its urgency: the title, who handles it and the due date.
-  // Clicking it opens it in place: the contact (call, new mail, the existing thread), and at the bottom
+  // Clicking it opens it as a bubble over the page (openTaskBubble): the contact (call, new mail, the existing thread), and at the bottom
   // "הושלם טיפול" or "הקפצה" (which moves the handling date).
   const taskHandle = (t) => t.handle || t.due || '';
   function taskCube(t, o = {}) {
     const od = isOverdueTask(t); const done = t.status === 'done';
     const pj = o.proj === false ? null : byId(db.projects, t.projectId);
     const gen = o.gen === false ? '' : generalClient(t);
-    const open = ui.taskExp === t.id;
-    const h = t.handle && t.handle !== t.due ? t.handle : '';
-    return `<div class="tcube p-${esc(t.priority || 'medium')}${done ? ' done' : ''}${open ? ' open' : ''}" data-id="${esc(t.id)}" title="${open ? '' : esc(t.title)}">
+    return `<div class="tcube p-${esc(t.priority || 'medium')}${done ? ' done' : ''}" data-id="${esc(t.id)}" title="${esc(t.title)}" role="button" tabindex="0">
       <div class="tc-title">${esc(t.title)}</div>
       ${pj ? `<div class="tc-ptag" title="${esc(pj.name)}">🏗 ${esc(pj.name)}</div>` : gen ? `<div class="tc-ptag" title="משימה כללית ללקוח">📌 ${esc(gen)} - כללי</div>` : ''}
-      <div class="tc-meta">
+      ${taskCubeMeta(t, od)}
+    </div>`;
+  }
+  function taskCubeMeta(t, od) {
+    const h = t.handle && t.handle !== t.due ? t.handle : '';
+    return `<div class="tc-meta">
         <span>👤 ${esc(t.assignee || 'לא שויך')}</span>
         ${t.due ? `<span class="${od ? 'overdue' : ''}" title="תאריך יעד">📅 ${fmtDate(t.due)}</span>` : ''}
         ${h ? `<span title="תאריך טיפול (אחרי הקפצה)">⏰ ${fmtDate(h)}</span>` : ''}
-      </div>
-      ${open ? taskExpand(t) : ''}
-    </div>`;
+      </div>`;
   }
   function taskExpand(t) {
     const pj = byId(db.projects, t.projectId); const pr = byId(PRIORITY, t.priority); const ts = byId(TASK_STATUS, t.status);
@@ -6927,31 +6955,85 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     });
     $$('[data-tq]', dlg).forEach((b) => b.addEventListener('click', () => { dlg.remove(); set(b.dataset.tq); }));
   }
-  function bindTaskCubes(root, redraw) {
+  function bindTaskCubes(root) {
     $$('.tcube', root).forEach((c) => {
-      const t = byId(db.tasks, c.dataset.id); if (!t) return;
-      const open = ui.taskExp === t.id;
-      c.addEventListener('click', (e) => {
-        if (e.target.closest('a, button, input')) return;
-        if (open && !e.target.closest('.tc-title, .tc-meta')) return;
-        ui.taskExp = open ? '' : t.id; redraw();
-        if (!open) { const n = $(`.tcube[data-id="${CSS.escape(t.id)}"]`, root); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-      });
-      if (!open) return;
-      const on = (sel, fn) => { const b = $(sel, c); if (b) b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); };
-      on('[data-tedit]', () => openTaskForm(t));
-      on('[data-tcontact]', () => { const x = contactFor(taskPerson(t).name); if (x) openContactView(x); });
-      on('[data-tnewmail]', () => {
+      c.addEventListener('click', (e) => { if (!e.target.closest('a, button, input')) openTaskBubble(c.dataset.id, c); });
+      c.addEventListener('keydown', (e) => { if (e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTaskBubble(c.dataset.id, c); } });
+    });
+    refreshTaskBubble();
+  }
+  // The opened task, as a bubble over the page. It stays while the page under it is drawn again (another user's change,
+  // a snooze) and follows the task; the task's form and the other windows open above it.
+  let tbub = null; // { id, el, html }
+  function taskBubbleHtml(t) {
+    return `<div class="tbub-head"><div class="tc-title">${esc(t.title)}</div>${taskCubeMeta(t, isOverdueTask(t))}</div>
+      <button type="button" class="tbub-x" data-tclose aria-label="סגירה" title="סגירה">✕</button>${taskExpand(t)}`;
+  }
+  function openTaskBubble(id, from) {
+    const t0 = byId(db.tasks, id); if (!t0) return;
+    if (tbub) closeTaskBubble();
+    const bg = document.createElement('div'); bg.className = 'tbub-bg';
+    bg.innerHTML = '<div role="dialog" aria-modal="true" tabindex="-1"></div>';
+    const box = bg.firstElementChild;
+    tbub = { id: t0.id, el: bg, html: '' };
+    refreshTaskBubble();
+    document.body.appendChild(bg);
+    if (from) { // starts a little toward the square that was clicked
+      const r = from.getBoundingClientRect();
+      const part = (d) => Math.round(Math.max(-90, Math.min(90, d * 0.22))) + 'px';
+      box.style.setProperty('--fx', part(r.left + r.width / 2 - window.innerWidth / 2));
+      box.style.setProperty('--fy', part(r.top + r.height / 2 - window.innerHeight / 2));
+    }
+    $('.layout').inert = true; // the page under it is out of reach for the keyboard too
+    box.focus({ preventScroll: true });
+    bg.addEventListener('mousedown', (e) => { if (e.target === bg) closeTaskBubble(); });
+    bg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-tclose]')) { closeTaskBubble(); return; }
+      const b = e.target.closest('[data-tedit], [data-tcontact], [data-tnewmail], [data-tdone], [data-tundone], [data-tsnooze]'); if (!b) return;
+      e.preventDefault();
+      const t = tbub && taskNow({ id: tbub.id }); if (!t) return;
+      const redraw = () => { const area = currentView() === 'tasks' && $('#taskArea'); if (area) drawTasks(area); else render(); refreshTaskBubble(); };
+      if (b.matches('[data-tedit]')) openTaskForm(t);
+      else if (b.matches('[data-tcontact]')) { const x = contactFor(taskPerson(t).name); if (x) openContactView(x); }
+      else if (b.matches('[data-tnewmail]')) {
         const who = taskPerson(t); const pj = byId(db.projects, t.projectId);
         const subject = (pj ? pj.name + ' - ' : '') + t.title;
-        if (GOOGLE && G.valid()) mbCompose({ to: who.email ? (who.name ? `${who.name} <${who.email}>` : who.email) : '', subject });
+        if (GOOGLE && G.valid()) { closeTaskBubble(); mbCompose({ to: who.email ? (who.name ? `${who.name} <${who.email}>` : who.email) : '', subject }); }
         else location.href = `mailto:${encodeURIComponent(who.email || '')}?subject=${encodeURIComponent(subject)}`;
-      });
-      on('[data-tdone]', () => { t.status = 'done'; t.doneAt = Date.now(); ui.taskExp = ''; save(); redraw(); updateBadge(); toast('המשימה סומנה כהושלמה'); });
-      on('[data-tundone]', () => { t.status = t.sheet && t.sheetStatus && t.sheetStatus !== 'done' ? t.sheetStatus : 'todo'; delete t.doneAt; save(); redraw(); updateBadge(); });
-      on('[data-tsnooze]', () => snoozeTask(t, redraw));
+      } else if (b.matches('[data-tdone]')) {
+        t.status = 'done'; t.doneAt = Date.now(); closeTaskBubble(); save(); redraw(); updateBadge(); toast('המשימה סומנה כהושלמה');
+      } else if (b.matches('[data-tundone]')) {
+        t.status = t.sheet && t.sheetStatus && t.sheetStatus !== 'done' ? t.sheetStatus : 'todo'; delete t.doneAt; save(); redraw(); updateBadge();
+      } else snoozeTask(t, redraw);
     });
   }
+  // The bubble shows the task as it is now; a task that was deleted closes it.
+  function refreshTaskBubble() {
+    if (!tbub) return;
+    const t = taskNow({ id: tbub.id }); if (!t) { closeTaskBubble(); return; }
+    tbub.id = t.id;
+    const box = tbub.el.firstElementChild, html = taskBubbleHtml(t);
+    box.className = `tbub p-${t.priority || 'medium'}${t.status === 'done' ? ' done' : ''}`;
+    box.setAttribute('aria-label', t.title);
+    if (html === tbub.html) return;
+    const had = box.contains(document.activeElement);
+    box.innerHTML = tbub.html = html;
+    if (had) box.focus({ preventScroll: true });
+  }
+  function closeTaskBubble() {
+    if (!tbub) return;
+    const { id, el } = tbub; tbub = null;
+    $('.layout').inert = false;
+    if (el.contains(document.activeElement)) { const c = $(`.tcube[data-id="${CSS.escape(id)}"]`); if (c) c.focus({ preventScroll: true }); }
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 200);
+  }
+  window.addEventListener('hashchange', closeTaskBubble);
+  // Before the other Escape handlers, so one press closes only the top window.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !tbub || $('#modalBg').classList.contains('show') || $('.mb-dlgbg') || $('#aiPanel').contains(e.target)) return;
+    e.stopPropagation(); closeTaskBubble();
+  }, true);
 
   // Quick buttons at the top of every project page: a new meeting summary or a new execution report of the project,
   // and the folders of each kind (set once for the project).
@@ -7125,7 +7207,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       bindProjGallery(p, el);
     } else if (sec === 'tasks') {
       $('[data-addtask]', el).addEventListener('click', () => openTaskForm(null, { projectId: p.id }));
-      bindTaskCubes($('#projTasks', el), () => render());
+      bindTaskCubes($('#projTasks', el));
       const td = $('[data-toggle-done]', el);
       if (td) td.addEventListener('click', (e) => { e.preventDefault(); ui.projTaskDone = !ui.projTaskDone; render(); });
     } else if (sec === 'reports') {
@@ -12810,7 +12892,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const msSince = () => Math.max(msState().to || Date.now() - MS_FIRST_BACK, Date.now() - MS_MAX_BACK);
   const msDue = () => { const s = msState(); return !s.off && (!s.to || toISO(new Date(s.to)) !== todayStr()); };
   const msWhen = (at) => new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const msUserBusy = () => document.visibilityState !== 'visible' || picking() || $('#modalBg').classList.contains('show') || !!(document.activeElement && (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable));
+  const msUserBusy = () => document.visibilityState !== 'visible' || picking() || !!tbub || $('#modalBg').classList.contains('show') || !!(document.activeElement && (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable));
 
   // The line in the tasks page and on the home page (there only when something waits).
   function msBarHtml(home) {
@@ -16833,6 +16915,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const oldBody = $('#modalBody'), freshBody = oldBody.cloneNode(false);
     oldBody.replaceWith(freshBody);
     freshBody.innerHTML = bodyHtml;
+    $('#modalBg').classList.remove('soft');
     modalSubmit = onSubmit; modalDelete = onDelete; modalOnClose = null; modalBeforeClose = null; modalGen++;
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
@@ -16851,6 +16934,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const fn = modalOnClose; modalOnClose = null;
     if (fn) try { fn(); } catch (e) {}
     $('#modalBg').classList.remove('show'); modalSubmit = modalDelete = null;
+    refreshTaskBubble(); // what was typed in the form
   }
   // The form's fields, as the submit hands them over.
   function modalData() {
@@ -16961,7 +17045,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const id = openRec.id(); if (id) form = { kind: openRec.kind, id, y: $('#modalBg').scrollTop };
     }
     try {
-      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ user: placeUser(), hash: location.hash, y: Math.round(window.scrollY), ui: st, form,
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ user: placeUser(), hash: location.hash, y: Math.round(window.scrollY), ui: st, form, bub: tbub ? tbub.id : '',
         mail: { view: M.view, arg: M.arg, page: M.page, tokens: M.tokens, scroll: M.scroll } }));
     } catch (e) { /* ignore */ }
   }
@@ -16976,6 +17060,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   function placeFinish(pl) {
     if (!pl) return;
+    if (pl.bub) openTaskBubble(pl.bub);
     const f = pl.form;
     const rec = f && byId(f.kind === 'task' ? db.tasks : db.protocols, f.id);
     if (rec) { if (f.kind === 'task') openTaskForm(rec); else openProtocolForm(rec); }
