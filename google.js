@@ -137,6 +137,10 @@
   // True when a token can be had without a popup (for background work such as syncing).
   const silent = () => !!(enabled && userKey && (fresh() || (persistent && !serverDown && rec && rec.device)));
 
+  // The key that shows the sync server this device is connected ('' when it is not): the server gives the
+  // company's data only with it.
+  const deviceKey = () => (enabled && userKey && persistent && rec && rec.device) || '';
+
   // Opens Google's popup and asks the user to approve. Call straight from a click.
   function connect() {
     if (!enabled) return token();
@@ -1076,7 +1080,7 @@
   }
 
   window.FemyGoogle = {
-    enabled, init, status, valid, silent, onChange, token, connect, direct, disconnect, forget,
+    enabled, init, status, valid, silent, deviceKey, onChange, token, connect, direct, disconnect, forget,
     calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },

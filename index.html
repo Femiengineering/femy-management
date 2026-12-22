@@ -2106,10 +2106,21 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   // account already connected on the site (its stored token), so the tasks sheet and the protocols stay up to date even with no Google account connected.
   const SYNC = String((window.FEMY_GOOGLE && (window.FEMY_GOOGLE.syncServer || window.FEMY_GOOGLE.tokenServer)) || '').replace(/\/+$/, '');
   let syncDown = false; // the server has no data for us (not set up yet), so stop asking it this session
-  async function syncFetch(path, opts) {
+  // A request to the sync server, with this device's key: the server gives the company's data only to a device that
+  // is connected to one of the company's Google accounts.
+  async function syncReq(path, opts) {
+    const need = () => Object.assign(new Error('כדי לקבל עדכונים במכשיר הזה, חברו בו פעם אחת את חשבון Google של פמי'), { code: 'need_google' });
+    const key = G.deviceKey ? G.deviceKey() : '';
+    if (!key) throw need();
     let r;
-    try { r = await fetch(SYNC + path, Object.assign({ cache: 'no-store' }, opts)); }
+    try { r = await fetch(SYNC + path, Object.assign({ cache: 'no-store' }, opts, { headers: Object.assign({}, opts && opts.headers, { Authorization: 'Bearer ' + key }) })); }
     catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    if (r.status === 401) throw need();
+    if (r.status === 403) throw Object.assign(new Error('חשבון Google שמחובר במכשיר הזה לא מורשה לקרוא את נתוני פמי'), { code: 'not_allowed' });
+    return r;
+  }
+  async function syncFetch(path, opts) {
+    const r = await syncReq(path, opts);
     if (!r.ok) {
       let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
       const down = r.status === 404 || r.status === 405 || r.status === 503;
@@ -2219,9 +2230,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   let psServerDown = false; // the server does not offer the shared file yet (older server version)
   const psServerOn = () => PSHARE && !db.demo && !!SYNC && !psServerDown && !G.silent();
   async function psServerRead(mod) {
-    let r;
-    try { r = await fetch(SYNC + '/data/protocols' + (mod ? '?mod=' + encodeURIComponent(mod) : ''), { cache: 'no-store' }); }
-    catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    const r = await syncReq('/data/protocols' + (mod ? '?mod=' + encodeURIComponent(mod) : ''));
     if (r.status === 404) {
       let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
       if (j.error === 'no_file') return null; // nobody shared protocols yet
@@ -2353,7 +2362,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   async function psPhotoGet(id) {
     if (PSHARE && !G.silent() && SYNC && !db.demo) {
-      const r = await fetch(SYNC + '/data/photo?id=' + encodeURIComponent(id));
+      const r = await syncReq('/data/photo?id=' + encodeURIComponent(id), { cache: 'default' });
       if (!r.ok) return '';
       const blob = await r.blob();
       return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || '')); fr.onerror = () => res(''); fr.readAsDataURL(blob); });
@@ -2475,9 +2484,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   const ssServerOn = () => PSHARE && !db.demo && !!SYNC && !ss.serverDown && !G.silent();
   async function ssServerRead(mod) {
-    let r;
-    try { r = await fetch(SYNC + '/data/settings' + (mod ? '?mod=' + encodeURIComponent(mod) : ''), { cache: 'no-store' }); }
-    catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    const r = await syncReq('/data/settings' + (mod ? '?mod=' + encodeURIComponent(mod) : ''));
     if (r.status === 404) {
       let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
       if (j.error === 'no_file') return null; // nobody shared settings yet
@@ -2708,9 +2715,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   }
   const tsServerOn = () => PSHARE && !db.demo && !!SYNC && !ts.serverDown && !G.silent();
   async function tsServerRead(mod) {
-    let r;
-    try { r = await fetch(SYNC + '/data/tasks' + (mod ? '?mod=' + encodeURIComponent(mod) : ''), { cache: 'no-store' }); }
-    catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת הסנכרון לא זמין'); }
+    const r = await syncReq('/data/tasks' + (mod ? '?mod=' + encodeURIComponent(mod) : ''));
     if (r.status === 404 || r.status === 405) {
       let j = {}; try { j = await r.json(); } catch (e) { /* ignore */ }
       if (j.error === 'no_file') return null; // nobody shared tasks yet
@@ -3377,7 +3382,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const pend = sheetPending(), n = pend.edits.length + pend.adds.length + pend.dels.length;
     if (n && sheetOut.err) return `⚠️ ${n} שינויים לא נכתבו בגיליון: ${sheetOut.err}`;
     if (n && GOOGLE && !G.silent()) return `${n} שינויים ממתינים לכתיבה בגיליון. חברו את חשבון ה-Google (בלשונית קבצים) כדי לכתוב אותם`;
-    if (!st) return SYNC || (GOOGLE && G.status().connected) ? 'המשימות יסונכרנו מהגיליון "משימות פמי"' : 'כדי לסנכרן מהגיליון "משימות פמי", חברו את חשבון ה-Google (בלשונית קבצים)';
+    if (!st) return GOOGLE && G.status().connected ? 'המשימות יסונכרנו מהגיליון "משימות פמי"' : 'כדי לסנכרן מהגיליון "משימות פמי", חברו את חשבון ה-Google (בלשונית קבצים)';
     const min = Math.round((Date.now() - st.at) / 60000);
     return `מסונכרן מהגיליון "משימות פמי": ${st.tasks} משימות, ${st.contacts} אנשי קשר · ${min < 1 ? 'עכשיו' : min < 60 ? `לפני ${min} דק׳` : new Date(st.at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
   }
@@ -7012,7 +7017,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }
     if (SYNC) {
       try {
-        const r = await fetch(SYNC + '/data/folder?id=' + encodeURIComponent(id), { cache: 'no-store' });
+        const r = await syncReq('/data/folder?id=' + encodeURIComponent(id));
         if (r.ok) { const j = await r.json(); return { files: j.files || [], name: j.name || '', src: 'server' }; }
       } catch (e) { /* fall back to the cache */ }
     }
@@ -10407,7 +10412,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       catch (e) { if (!SYNC) throw e; }
     }
     if (SYNC) {
-      const r = await fetch(SYNC + '/data/doc?id=' + encodeURIComponent(f.id), { cache: 'no-store' });
+      const r = await syncReq('/data/doc?id=' + encodeURIComponent(f.id));
       if (r.ok) return r.arrayBuffer();
       throw new Error('HTTP ' + r.status);
     }

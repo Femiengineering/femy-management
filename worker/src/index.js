@@ -32,7 +32,9 @@
 //                the last good copy stays; the next sign-in on the site picks the account again.
 // Each part is replaced only after a good read, so the site always gets the last good copy.
 // The site reads them with GET /data/drive, GET /data/sheet or GET /api/sync-data (all in one),
-// and POST /data/refresh syncs now.
+// and POST /data/refresh syncs now. All of /data/* and /api/sync-data need a connected device:
+// Authorization: Bearer <device key>, of a Google account on DATA_ALLOWED.
+//   DATA_ALLOWED                who may read the data: emails, or @domain
 //   PROJECTS_FOLDER_ID          the "פרויקטים פמי" folder
 //   TASKS_SHEET_ID              the "משימות פמי" sheet
 //   GOOGLE_SERVICE_ACCOUNT_KEY  optional secret: a service account JSON key, used only when no
@@ -75,7 +77,7 @@ export default {
     const origin = req.headers.get('Origin') || '';
     const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
     const cors = allowed.includes(origin)
-      ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Expose-Headers': 'X-Synced-At', 'Access-Control-Max-Age': '86400', Vary: 'Origin' }
+      ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Expose-Headers': 'X-Synced-At', 'Access-Control-Max-Age': '86400', Vary: 'Origin' }
       : null;
     const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, cors || {}) });
 
@@ -83,6 +85,11 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const path = new URL(req.url).pathname;
     try {
+      // The company's data goes only to a device connected with one of the company's Google accounts.
+      if (path.startsWith('/data/') || path === '/api/sync-data') {
+        const denied = await dataDenied(env, req);
+        if (denied) return reply(...denied);
+      }
       if (req.method === 'GET' && path === '/data/drive') {
         const d = await env.TOKENS.get('sync:drive');
         if (!d) return reply(404, { error: (await syncError(env)) || 'no_data' });
@@ -335,6 +342,22 @@ async function zoomUpcoming(env, body) {
   } catch (e) { return [502, { error: e.zoom || 'zoom_failed' }]; }
 }
 
+// ---------- Who may read the company's data ----------
+// The Origin header is no protection outside a browser, so /data/* and /api/sync-data also need the key of a device
+// that is connected to Google (Authorization: Bearer <device key>, from /exchange), with an account on DATA_ALLOWED.
+// Returns the refusal, or null when the request may go on. With no DATA_ALLOWED nobody gets in.
+async function dataDenied(env, req) {
+  const m = /^Bearer (\S+)$/.exec(req.headers.get('Authorization') || '');
+  const rec = m && await load(env, m[1]);
+  if (!rec) return [401, { error: 'not_connected' }];
+  return onList(env.DATA_ALLOWED, rec.email) ? null : [403, { error: 'not_allowed' }];
+}
+// list: emails, or @domain, comma separated.
+function onList(list, email) {
+  return String(list || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean)
+    .some((a) => (a.startsWith('@') ? email.endsWith(a) : email === a));
+}
+
 // ---------- Claude: the company's key ----------
 const AI_API = 'https://api.anthropic.com/v1/messages';
 const AI_MODELS = ['claude-haiku-5-5'];
@@ -347,15 +370,11 @@ async function siteEmail(env, tok) {
   const r = await fetch(GMAIL_PROFILE, { headers: { Authorization: 'Bearer ' + tok } });
   return r.ok ? String((await r.json()).emailAddress || '').toLowerCase() : '';
 }
-function aiAllowed(env, email) {
-  return String(env.AI_ALLOWED || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean)
-    .some((a) => (a.startsWith('@') ? email.endsWith(a) : email === a));
-}
 async function aiMessages(env, body) {
   if (!env.ANTHROPIC_API_KEY) return [503, { error: 'ai_not_configured' }];
   const email = await siteEmail(env, body && body.token);
   if (!email) return [401, { error: 'not_connected' }];
-  if (!aiAllowed(env, email)) return [403, { error: 'ai_not_allowed', email }];
+  if (!onList(env.AI_ALLOWED, email)) return [403, { error: 'ai_not_allowed', email }];
   const q = body.request || {};
   if (!AI_MODELS.includes(q.model) || !Array.isArray(q.messages)) return [400, { error: 'bad_request' }];
   const send = {};

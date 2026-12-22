@@ -16,6 +16,8 @@ PROJECTS_FOLDER_ID = "1rb3m55bbrVh0rFku9uRB5GaCBsR-VLCV"
 TASKS_SHEET_ID = "1kwUxnrAQ6zAz2AkFjsR5rHEIKzQGbjo2_Qr0Sm8gSwQ"
 # מי רשאי להשתמש במפתח Claude של החברה (docs/CLAUDE-SETUP.md), לפי חשבון ה-Google שמחובר באתר: כתובות, או @דומיין, מופרדים בפסיק
 AI_ALLOWED = "@femy.co.il"
+# מי רשאי לקרוא מהשרת את נתוני החברה (משימות, אנשי קשר, פרוטוקולים, הגדרות), לפי חשבון ה-Google שמחובר במכשיר. אותו מבנה
+DATA_ALLOWED = "@femy.co.il"
 
 # הסנכרון רץ כל 15 דקות.
 [triggers]
