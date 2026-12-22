@@ -62,6 +62,7 @@
     client = null; pending = null;
     read();
     if (enabled) loadGis().catch(() => {});
+    pollWait();
   }
   // Always-on mode: with a token server (worker/), the browser keeps only a device key
   // and gets fresh access tokens from the server, with no popup, for as long as the
@@ -79,6 +80,64 @@
     return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, contacts: rec && rec.scope ? /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
   }
   const onChange = (f) => listeners.push(f);
+
+  // ---------- Approval of a new device (two-step sign-in, worker/) ----------
+  // The first connection of a device waits until the approver says yes from the mail. The trust key stays in this
+  // browser also after a sign-out, so a device is approved once. wait: the request that is waiting now.
+  const trustKey = () => 'femy-google-trust:' + userKey;
+  const waitKey = () => 'femy-google-wait:' + userKey;
+  const getLS = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  const setLS = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } };
+  let waitTimer = null, waitFrom = 0;
+  function waiting() {
+    if (!persistent || !userKey) return null;
+    try { return JSON.parse(getLS(waitKey()) || 'null'); } catch (e) { return null; }
+  }
+  function setWaiting(w) {
+    setLS(waitKey(), w ? JSON.stringify(w) : '');
+    listeners.forEach((f) => { try { f(status()); } catch (e) { /* ignore */ } });
+    pollWait();
+  }
+  // Asks every 5 seconds, and after 10 minutes every minute, only while the page is on the screen.
+  function pollWait() {
+    clearTimeout(waitTimer);
+    if (!waiting()) { waitFrom = 0; return; }
+    if (!waitFrom) waitFrom = Date.now();
+    waitTimer = setTimeout(() => {
+      if (document.visibilityState === 'hidden') { pollWait(); return; }
+      checkApproval().catch(() => {}).then(pollWait);
+    }, Date.now() - waitFrom < 10 * 60000 ? 5000 : 60000);
+  }
+  // 'approved' | 'pending' | 'gone' (never asked, refused or ran out) | 'other_account' (not one of the company's)
+  async function checkApproval() {
+    const w = waiting(), key = userKey;
+    const r = await post('/approval/wait', { device: (w && w.device) || (rec && rec.device) || '', trust: getLS(trustKey()) });
+    if (key !== userKey) return 'gone';
+    if (w && r.state === 'approved') {
+      const j = await post('/token', { device: w.device, trust: getLS(trustKey()) });
+      setLS(waitKey(), '');
+      keep(j, { device: w.device });
+    } else if (w && r.state === 'gone') setWaiting(null);
+    else if (w && w.mailed !== r.mailed) setWaiting(Object.assign(w, { mailed: r.mailed }));
+    return r.state;
+  }
+  async function resendApproval() {
+    const w = waiting();
+    if (!w) return 'gone';
+    const r = await post('/approval/resend', { device: w.device });
+    if (r.state === 'pending') setWaiting(Object.assign(w, { mailed: r.mailed }));
+    return r.state;
+  }
+  // Does the server ask for approval? A server from before this has no such address.
+  async function approvalOn() {
+    if (!persistent) return false;
+    const r = await fetch(server + '/approval/status', { cache: 'no-store' });
+    if (r.status === 404 || r.status === 405) return false;
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return !!(await r.json()).on;
+  }
+  const approvalList = async () => (await post('/approval/list', { device: deviceKey() })).devices || [];
+  const approvalDecide = (id, approve) => post('/approval/decide', { device: deviceKey(), id, approve });
 
   const gisMissing = () => !(window.google && google.accounts && google.accounts.oauth2);
   const notReady = () => { loadGis().catch(() => {}); return Promise.reject(new Error('ספריית Google עדיין נטענת. נסו שוב בעוד רגע')); };
@@ -109,6 +168,7 @@
     return j;
   }
   function keep(j, extra) {
+    if (j.trust) setLS(trustKey(), j.trust);
     rec = Object.assign({}, rec, extra, { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000, scope: j.scope, email: j.email || (rec && rec.email) || '' });
     write();
     return rec.token;
@@ -124,7 +184,7 @@
     if (pending) return pending;
     if (persistent && !serverDown && rec && rec.device) {
       const device = rec.device;
-      pending = post('/token', { device }).then((j) => { pending = null; return keep(j); }, (e) => {
+      pending = post('/token', { device, trust: getLS(trustKey()) }).then((j) => { pending = null; return keep(j); }, (e) => {
         pending = null;
         if (e.status === 401) { rec = null; write(); e.message = 'החיבור ל-Google בוטל. לחצו "חיבור לחשבון Google" כדי להתחבר מחדש'; e.code = 'reconnect'; }
         throw e;
@@ -154,7 +214,15 @@
           client_id: cfg.clientId, scope: SCOPES.join(' '), ux_mode: 'popup', include_granted_scopes: true, login_hint: hintFor(),
           callback: (r) => {
             if (!r || r.error || !r.code) { fail(Object.assign(new Error(r && (r.error_description || r.error) || 'החיבור נכשל'), { code: r && r.error })); return; }
-            post('/exchange', { code: r.code }).then((j) => { pending = null; resolve(keep(j, { device: j.device })); }, (e) => {
+            post('/exchange', { code: r.code, trust: getLS(trustKey()) }).then((j) => {
+              if (j.pending) {
+                setLS(trustKey(), j.trust);
+                setWaiting({ device: j.device, code: j.code, email: j.email, mailed: j.mailed });
+                fail(Object.assign(new Error('המכשיר הזה מחכה לאישור של מנהל המערכת במייל. הקוד שלך: ' + j.code), { code: 'pending_approval' }));
+                return;
+              }
+              pending = null; setLS(waitKey(), ''); resolve(keep(j, { device: j.device }));
+            }, (e) => {
               if (e.code === 'no_refresh_token') { e.message = 'עוד שלב אחד: לחצו שוב על "חיבור לחשבון Google" ואשרו את כל ההרשאות'; e.code = 'retry'; }
               fail(e);
             });
@@ -346,17 +414,17 @@
   }
   // m: { topic, start: 'YYYY-MM-DDTHH:MM' (local), duration (minutes), agenda } -> { id, join_url, password }
   async function zoomCreate(m) {
-    return post('/zoom/meeting', Object.assign({ timezone: tz() }, m, { token: await token() }));
+    return post('/zoom/meeting', Object.assign({ timezone: tz() }, m, { token: await token(), device: deviceKey() }));
   }
   // Moves / renames a meeting in the company's account, or deletes it. Older servers lack these: callers ignore errors.
   async function zoomUpdate(m) {
-    return post('/zoom/update', Object.assign({ timezone: tz() }, m, { token: await token() }));
+    return post('/zoom/update', Object.assign({ timezone: tz() }, m, { token: await token(), device: deviceKey() }));
   }
   async function zoomRemove(id) {
-    return post('/zoom/delete', { id, token: await token() });
+    return post('/zoom/delete', { id, token: await token(), device: deviceKey() });
   }
   async function zoomUpcoming() {
-    return (await post('/zoom/upcoming', { token: await token() })).meetings || [];
+    return (await post('/zoom/upcoming', { token: await token(), device: deviceKey() })).meetings || [];
   }
 
   // ---------- Gmail ----------
@@ -1081,6 +1149,7 @@
 
   window.FemyGoogle = {
     enabled, init, status, valid, silent, deviceKey, onChange, token, connect, direct, disconnect, forget,
+    approval: { on: approvalOn, check: checkApproval, waiting, resend: resendApproval, list: approvalList, decide: approvalDecide },
     calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
