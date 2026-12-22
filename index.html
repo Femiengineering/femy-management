@@ -12703,7 +12703,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!aiSrv.on) return (await aiGetClient(getAiKey())).messages.create(params);
     if (!G.silent()) throw new Error('כדי להשתמש ב-Claude, חברו את חשבון ה-Google (בעמוד ההגדרות)');
     const token = await G.token(); let r;
-    try { r = await fetch(SYNC + '/ai/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, request: params }) }); }
+    try { r = await fetch(SYNC + '/ai/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, device: G.deviceKey ? G.deviceKey() : '', request: params }) }); }
     catch (e) { throw new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת החיבור ל-Claude לא זמין'); }
     const j = await r.json().catch(() => ({}));
     if (r.ok) return j;
@@ -13974,13 +13974,79 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           localStorage.setItem(BASE_KEY + '-before-login', localStorage.getItem(BASE_KEY));
           localStorage.removeItem(BASE_KEY);
         }
-        localStorage.setItem(SESSION_KEY, JSON.stringify({ username: un, name: u.name || un, role: u.role || 'user' }));
-        location.reload();
+        await secondStep(un, () => {
+          localStorage.setItem(SESSION_KEY, JSON.stringify({ username: un, name: u.name || un, role: u.role || 'user' }));
+          location.reload();
+        });
       } catch (x) {
         err(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'טעינת רשימת המשתמשים נכשלה');
         $('#lgSubmit').disabled = false;
       }
     });
+  }
+  // The second step, on a device that was not approved yet: the company's Google account, and then the approver's
+  // yes from the mail (worker/, APPROVER). A device that was approved once goes straight in.
+  async function secondStep(un, enter) {
+    const A = GOOGLE && G.approval, b = $('#authBody');
+    let on = false;
+    try { on = !!A && await A.on(); } catch (e) { stepError(); return; }
+    if (!on) { enter(); return; }
+    G.init(un, /@/.test(un) ? un : '');
+    let timer = null;
+    const back = '<button class="btn" type="button" data-back>חזרה</button>';
+    const bindBack = () => $('[data-back]', b).addEventListener('click', () => { clearTimeout(timer); localGate(); });
+    function stepError() {
+      $('#lgErr').textContent = navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת האימות לא זמין כרגע. נסו שוב בעוד דקה';
+      $('#lgSubmit').disabled = false;
+    }
+    // Where the device stands now, and the screen for it.
+    async function show(state, msg) {
+      if (state === 'approved') { enter(); return; }
+      if (state === 'pending' && A.waiting()) { showWaiting(); return; }
+      if (state === 'other_account') { G.forget(); msg = 'החשבון שנבחר אינו חשבון של פמי. בחרו את חשבון Google של פמי'; }
+      showConnect(msg);
+    }
+    function showConnect(msg) {
+      b.innerHTML = `<p>הסיסמה נכונה. זו הכניסה הראשונה מהמכשיר הזה, ולכן צריך לחבר את חשבון Google של פמי ולקבל אישור של מנהל המערכת.</p>
+        <div class="auth-err" id="s2Err" role="alert">${esc(msg || '')}</div>
+        <button class="btn primary" type="button" id="s2Go">חיבור לחשבון Google</button>${back}`;
+      bindBack();
+      $('#s2Go').addEventListener('click', () => {
+        $('#s2Go').disabled = true; $('#s2Err').textContent = '';
+        G.connect().then(() => A.check()).then((s) => show(s)).catch((e) => {
+          if (e && e.code === 'pending_approval') { showWaiting(); return; }
+          if ($('#s2Go')) { $('#s2Go').disabled = false; $('#s2Err').textContent = gErr(e); }
+        });
+      });
+    }
+    function showWaiting() {
+      const w = A.waiting();
+      b.innerHTML = `<p>${w.mailed ? 'נשלח מייל למנהל המערכת. אחרי האישור האתר ייפתח כאן לבד, בדרך כלל תוך דקה.' : 'המייל למנהל המערכת לא נשלח. אפשר לנסות שוב, או לבקש ממנו לאשר מהאתר: הגדרות, "מכשירים מאושרים".'}</p>
+        <p>קוד הבקשה:<br><b style="font-size:30px;letter-spacing:4px;color:var(--text)">${esc(w.code)}</b></p>
+        <div class="auth-err" id="s2Err" role="status"></div>
+        <button class="btn" type="button" id="s2Again">לשלוח שוב</button>${back}`;
+      bindBack();
+      $('#s2Again').addEventListener('click', async () => {
+        $('#s2Again').disabled = true;
+        try {
+          const s = await A.resend();
+          if (s !== 'pending') { clearTimeout(timer); show(await A.check()); return; }
+          if (A.waiting().mailed) toast('המייל נשלח');
+          clearTimeout(timer); showWaiting();
+        } catch (e) { $('#s2Err').textContent = gErr(e); $('#s2Again').disabled = false; }
+      });
+      // google.js asks the server; here only wait until the request is no longer waiting.
+      const tick = async () => {
+        if (!$('#s2Again')) return;
+        if (A.waiting()) { timer = setTimeout(tick, 500); return; }
+        try { const s = await A.check(); show(s, s === 'gone' ? 'הבקשה נדחתה או שעבר הזמן שלה. אפשר לבקש שוב' : ''); }
+        catch (e) { timer = setTimeout(tick, 5000); }
+      };
+      timer = setTimeout(tick, 500);
+    }
+    let state;
+    try { state = await A.check(); } catch (e) { stepError(); return; }
+    show(state);
   }
   function localSignOut() {
     if (!confirm('לצאת מהמערכת במכשיר הזה?')) return;
@@ -14073,10 +14139,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
         <h2>חשבון Google שלי (יומן, Gmail, Drive)</h2>
         <p>כל משתמש מחבר את חשבון ה-Google שלו, ורואה רק את היומן, המיילים והקבצים שלו. ${s.persistent ? 'החיבור קבוע: מאשרים פעם אחת בכל מכשיר, והוא נשאר פעיל עד שלוחצים "ניתוק". ניתוק מבטל את הגישה בכל המכשירים.' : 'החיבור נשמר בדפדפן הזה בלבד, ומתחדש בלחיצה אחת כל שעה בערך.'}</p>
+        ${G.approval && G.approval.waiting() ? `<p class="hint" style="color:var(--amber)">המכשיר הזה מחכה לאישור של מנהל המערכת במייל. קוד הבקשה: <b>${esc(G.approval.waiting().code)}</b></p>` : ''}
         <p>${s.connected ? `מחובר כ-<b dir="ltr">${esc(s.email)}</b>${s.valid ? '' : ' (צריך לחדש את החיבור)'}` : 'לא מחובר'}</p>
         ${s.serverDown ? '<p class="hint" style="color:var(--amber)">⚠️ שרת החיבור הקבוע לא זמין כרגע. לחצו "חידוש החיבור" כדי להתחבר ישירות ל-Google לשעה. כשהשרת יחזור, החיבור הקבוע יחזור לבד.</p>' : ''}
         <div class="row">${s.connected && s.valid ? '' : `<button class="btn primary" id="gConnectSet">${s.connected ? 'חידוש החיבור' : 'חיבור לחשבון Google'}</button>`}
           ${s.connected ? '<button class="btn" id="gDisconnectSet">ניתוק</button>' : ''}</div>
+      </div>
+      <div class="card card-pad settings" id="devCard" style="max-width:720px;margin-bottom:16px" hidden>
+        <h2>מכשירים מאושרים</h2>
+        <p>כל מכשיר חדש מחכה לאישור שלך. האישור נשלח במייל, ואפשר לאשר גם כאן. מכשיר שנחסם מפסיק לקבל נתונים מהשרת.</p>
+        <ul class="member-list" id="devList"></ul>
       </div>
       <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
         <h2>גיבוי ל-Google Drive</h2>
@@ -14085,8 +14157,27 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <ul class="drive-files" id="driveFiles"></ul>
       </div>`;
   }
+  // The approver's list of devices: the way to approve when the mail does not arrive, and to block a device.
+  // Anyone else gets a refusal from the server, and the card stays hidden.
+  async function showDevices(el) {
+    const card = $('#devCard', el);
+    if (!card || !G.approval || !(G.deviceKey && G.deviceKey())) return;
+    let list;
+    try { list = await G.approval.list(); } catch (e) { return; }
+    if (!document.body.contains(card)) return;
+    card.hidden = false;
+    $('#devList', card).innerHTML = list.map((d) => `<li><span><b dir="ltr">${esc(d.email)}</b><br><small style="color:var(--muted)">${esc([d.ua, d.where, new Date(d.at).toLocaleDateString('he-IL')].filter(Boolean).join(' · '))}${d.ok ? '' : ' · קוד ' + esc(d.code)}</small></span>
+      <span class="row">${d.ok ? '' : `<button class="btn sm primary" data-dev="${esc(d.id)}" data-yes="1">אישור</button>`}${d.me ? '<small style="color:var(--muted)">המכשיר הזה</small>' : `<button class="btn sm danger" data-dev="${esc(d.id)}">${d.ok ? 'חסימה' : 'דחייה'}</button>`}</span></li>`).join('') || '<li>אין עדיין מכשירים</li>';
+    $$('[data-dev]', card).forEach((x) => x.addEventListener('click', async () => {
+      const yes = !!x.dataset.yes;
+      if (!yes && !confirm('לחסום את המכשיר? כדי להיכנס ממנו שוב יידרש אישור חדש.')) return;
+      x.disabled = true;
+      try { await G.approval.decide(x.dataset.dev, yes); toast(yes ? 'המכשיר אושר' : 'המכשיר נחסם'); x.closest('li').remove(); } catch (e) { toast(gErr(e)); x.disabled = false; }
+    }));
+  }
   function bindGoogleSettings(el) {
     if (!GOOGLE) return;
+    showDevices(el);
     const gc = $('#gConnectSet', el);
     if (gc) gc.addEventListener('click', () => G.connect().then(() => toast('החשבון חובר')).catch((e) => toast(gErr(e))));
     const gd = $('#gDisconnectSet', el);

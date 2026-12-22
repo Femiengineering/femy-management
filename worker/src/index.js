@@ -61,10 +61,26 @@
 //   GET  /ai/status             { configured }
 //   POST /ai/messages           { token, request } -> Claude's answer (Messages API)
 
+// New devices (two-step sign-in): with APPROVER set, a device that connects for the first time with one of the
+// company's Google accounts gets nothing until the approver says yes. The approver gets a mail with a link to a page
+// here (GET /approve), and only a press on that page approves, so a mail scanner that opens links approves nothing.
+//   APPROVER                    the approver's email, set in the Cloudflare dashboard (a deploy keeps it).
+//                               Empty: no approval is asked, as before
+//   t:<SHA-256 of the trust key> -> { email, at, ok, ... } one approved or waiting device. The browser keeps the trust
+//                                key also after a sign-out, so the same device is approved only once. The d: record of
+//                                a device names its t: record; removing the t: record blocks the device.
+//   GET  /approval/status        { on }
+//   POST /approval/wait          { device, trust } -> { state: 'approved' | 'pending' | 'gone' | 'other_account', code, mailed }
+//   POST /approval/resend        { device }
+//   POST /approval/list          { device } of the approver -> { devices } (the way in when the mail does not arrive)
+//   POST /approval/decide        { device, id, approve } of the approver
+// Devices that were connected before this existed stay connected, and get their trust key on the next /token.
+
 import DP from '../../drive-protocols.js';
 
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const GOOGLE_REVOKE = 'https://oauth2.googleapis.com/revoke';
+const GMAIL_SEND = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
 const GMAIL_PROFILE = 'https://gmail.googleapis.com/gmail/v1/users/me/profile';
 
 export default {
@@ -81,9 +97,16 @@ export default {
       : null;
     const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, cors || {}) });
 
+    const path = new URL(req.url).pathname;
+    // Opened from the approver's mail, not from the site, so it has no allowed Origin: the link itself is the key.
+    if (path === '/approve') {
+      try { return await approvePage(env, req); } catch (e) {
+        console.error('femy-google /approve: ' + (e && e.stack || e));
+        return page(500, 'משהו השתבש', '<p>נסו לפתוח שוב את הקישור מהמייל.</p>');
+      }
+    }
     if (!cors) return reply(403, { error: 'origin_not_allowed' });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    const path = new URL(req.url).pathname;
     try {
       // The company's data goes only to a device connected with one of the company's Google accounts.
       if (path.startsWith('/data/') || path === '/api/sync-data') {
@@ -115,6 +138,7 @@ export default {
         if (st !== 200) return reply(st, out);
         return new Response(out, { headers: Object.assign({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }, cors) });
       }
+      if (req.method === 'GET' && path === '/approval/status') return reply(200, { on: !!approver(env) });
       if (req.method === 'GET' && path === '/zoom/status') return reply(200, { configured: zoomConfigured(env) });
       if (req.method === 'GET' && path === '/ai/status') return reply(200, { configured: !!env.ANTHROPIC_API_KEY });
       if (req.method === 'GET' && path === '/data/status') return reply(200, JSON.parse((await env.TOKENS.get('sync:status')) || '{}'));
@@ -128,10 +152,14 @@ export default {
     let body;
     try { body = await req.json(); } catch (e) { return reply(400, { error: 'bad_json' }); }
     try {
-      if (path === '/exchange') return reply(...(await exchange(env, body)));
-      if (path === '/token') return reply(...(await token(env, body)));
+      if (path === '/exchange') return reply(...(await exchange(env, body, req)));
+      if (path === '/token') return reply(...(await token(env, body, req)));
       if (path === '/revoke') return reply(...(await revoke(env, body)));
       if (path === '/forget') return reply(...(await forget(env, body)));
+      if (path === '/approval/wait') return reply(...(await approvalWait(env, body)));
+      if (path === '/approval/resend') return reply(...(await approvalResend(env, body, req)));
+      if (path === '/approval/list') return reply(...(await approvalList(env, body)));
+      if (path === '/approval/decide') return reply(...(await approvalDecide(env, body)));
       if (path === '/ai/messages') return reply(...(await aiMessages(env, body)));
       if (path === '/zoom/meeting') return reply(...(await zoomMeeting(env, body)));
       if (path === '/zoom/upcoming') return reply(...(await zoomUpcoming(env, body)));
@@ -146,7 +174,7 @@ export default {
 };
 
 // First sign-in on a device: trade the authorization code for tokens and keep the refresh token.
-async function exchange(env, { code }) {
+async function exchange(env, { code, trust }, req) {
   if (!code || typeof code !== 'string') return [400, { error: 'missing_code' }];
   const r = await fetch(GOOGLE_TOKEN, {
     method: 'POST',
@@ -170,14 +198,32 @@ async function exchange(env, { code }) {
   // No working sync account yet (first sign-in, or its token died): the next cron run tries this one first.
   if (!(await env.TOKENS.get('sync:account'))) await env.TOKENS.put('sync:account', ukey);
   const device = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  await env.TOKENS.put('d:' + await hash(device), await seal(env, JSON.stringify({ email, at: Date.now() })));
-  return [200, { device, access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, email }];
+  const dkey = 'd:' + await hash(device);
+  if (!needsApproval(env, email)) {
+    await env.TOKENS.put(dkey, await seal(env, JSON.stringify({ email, at: Date.now() })));
+    return [200, { device, access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, email }];
+  }
+  // A device that was approved (or is already waiting) for this account shows its trust key.
+  let key = validDevice(trust) ? trust : '';
+  let tkey = key && 't:' + await hash(key);
+  let rec = tkey && await readTrust(env, tkey);
+  const known = !!rec && rec.email === email;
+  if (!known) {
+    key = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    tkey = 't:' + await hash(key);
+    rec = newTrust(email, req, false);
+  }
+  await env.TOKENS.put(dkey, await seal(env, JSON.stringify({ email, at: Date.now(), t: tkey })));
+  if (rec.ok) return [200, { device, trust: key, access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, email }];
+  const mailed = await askApproval(env, tkey, rec, req);
+  return [200, { pending: true, device, trust: key, email, code: rec.code, mailed }];
 }
 
 // Any later moment: a fresh access token for this device, no popup.
-async function token(env, { device }) {
+async function token(env, { device, trust }, req) {
   const rec = await load(env, device);
   if (!rec) return [401, { error: 'not_connected' }];
+  if (rec.pending) return [403, { error: 'pending_approval' }];
   const r = await fetch(GOOGLE_TOKEN, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -189,7 +235,16 @@ async function token(env, { device }) {
     if (t.error === 'invalid_grant') { await env.TOKENS.delete(rec.ukey); await env.TOKENS.delete(rec.dkey); return [401, { error: 'not_connected' }]; }
     return [502, { error: t.error || 'refresh_failed' }];
   }
-  return [200, { access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, email: rec.email }];
+  const out = { access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, email: rec.email };
+  // Connected before approvals existed: it stays approved, and gets a trust key to come back with after a sign-out.
+  // trust is sent (even empty) only by a site version that knows how to keep it.
+  if (typeof trust === 'string' && !rec.tkey && needsApproval(env, rec.email)) {
+    out.trust = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    const tkey = 't:' + await hash(out.trust);
+    await writeTrust(env, tkey, newTrust(rec.email, req, true));
+    await env.TOKENS.put(rec.dkey, await seal(env, JSON.stringify({ email: rec.email, at: Date.now(), t: tkey })));
+  }
+  return [200, out];
 }
 
 // Disconnect: revoke at Google and forget the account, on all of its devices.
@@ -217,12 +272,164 @@ async function load(env, device) {
   const d = await env.TOKENS.get(dkey);
   if (!d) return null;
   try {
-    const { email } = JSON.parse(await open(env, d));
+    const { email, t: tkey } = JSON.parse(await open(env, d));
+    // An approved device names its t: record. No record any more: refused, removed, or the request ran out.
+    let trust = null;
+    if (tkey && approver(env)) { trust = await readTrust(env, tkey); if (!trust) return null; }
     const ukey = 'u:' + await hash(email);
     const u = await env.TOKENS.get(ukey);
     if (!u) { await env.TOKENS.delete(dkey); return null; }
-    return { email, rt: JSON.parse(await open(env, u)).rt, dkey, ukey };
+    return { email, rt: JSON.parse(await open(env, u)).rt, dkey, ukey, tkey: tkey || '', trust, pending: !!(trust && !trust.ok) };
   } catch (e) { return null; }
+}
+
+// ---------- Approval of new devices ----------
+const WAIT_TTL = 24 * 3600; // a request that nobody answered runs out after a day
+const MAIL_GAP = 60000; // at most one approval mail a minute for each device
+const approver = (env) => String(env.APPROVER || '').trim().toLowerCase();
+// Accounts that are not the company's get no company data anyway, so they do not reach the approver's mail.
+const needsApproval = (env, email) => !!approver(env) && (email === approver(env) || onList(env.DATA_ALLOWED, email));
+
+async function readTrust(env, tkey) {
+  const v = await env.TOKENS.get(tkey);
+  if (!v) return null;
+  try { return JSON.parse(await open(env, v)); } catch (e) { return null; }
+}
+async function writeTrust(env, tkey, rec) {
+  await env.TOKENS.put(tkey, await seal(env, JSON.stringify(rec)), rec.ok ? undefined : { expirationTtl: WAIT_TTL });
+}
+function newTrust(email, req, ok) {
+  const cf = req.cf || {};
+  return {
+    email, at: Date.now(), ok,
+    ua: deviceName(req.headers.get('User-Agent') || ''),
+    where: [cf.city, cf.country].filter(Boolean).join(', ').slice(0, 80),
+    // Shown on the waiting screen and in the mail, so the approver can tell it is the same request.
+    code: String(crypto.getRandomValues(new Uint32Array(1))[0] % 9000 + 1000),
+  };
+}
+function deviceName(ua) {
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'מכשיר לא מזוהה';
+  const br = /Edg/.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return os + (br ? ', ' + br : '');
+}
+const when = (t) => new Date(t).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' });
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const facts = (rec) => `<p>חשבון: <b dir="ltr">${escHtml(rec.email)}</b><br>מכשיר: <b>${escHtml(rec.ua)}</b>${rec.where ? `<br>מיקום משוער: <b dir="ltr">${escHtml(rec.where)}</b>` : ''}<br>זמן: <b>${escHtml(when(rec.at))}</b></p><p>קוד במסך הממתין: <b style="font-size:24px;letter-spacing:3px">${escHtml(rec.code)}</b></p>`;
+
+// Saves the request and mails the approver a link for it. Returns true when a mail is on its way (also one from less
+// than a minute ago). It is sent only from the approver's own account: from anyone else's, the link would stay in
+// their "Sent" folder and they could approve themselves.
+async function askApproval(env, tkey, rec, req) {
+  if (rec.mailAt && Date.now() - rec.mailAt < MAIL_GAP) return true;
+  let saved = false;
+  try {
+    const u = await env.TOKENS.get('u:' + await hash(approver(env)));
+    if (!u) throw new Error('the approver has no connected Google account');
+    const r = await fetch(GOOGLE_TOKEN, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ refresh_token: JSON.parse(await open(env, u)).rt, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' }),
+    });
+    const t = await r.json();
+    if (!r.ok || !t.access_token) throw new Error('token: ' + (t.error || r.status));
+    const secret = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    const link = new URL(req.url).origin + '/approve?k=' + tkey.slice(2) + '.' + secret;
+    const utf8 = (x) => b64(new TextEncoder().encode(x));
+    const html = `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:16px;line-height:1.6"><p>מכשיר חדש מבקש להיכנס למערכת פמי.</p>${facts(rec)}<p><a href="${escHtml(link)}" style="display:inline-block;background:#1d4ed8;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none">לבדיקה ולאישור</a></p><p>אם אינכם מכירים את הבקשה, פתחו את הקישור ולחצו "לדחות", או התעלמו. בלי אישור המכשיר לא נכנס. הקישור תקף ל-24 שעות.</p></div>`;
+    const mime = ['To: ' + approver(env), 'Subject: =?UTF-8?B?' + utf8('כניסה חדשה לפמי: ' + rec.code) + '?=', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', utf8(html).replace(/.{76}/g, '$&\r\n')].join('\r\n');
+    // One write before the mail goes out: the link has to work when it arrives, and KV takes one write a second per key.
+    rec.link = await hash(secret);
+    rec.mailAt = Date.now();
+    await writeTrust(env, tkey, rec);
+    saved = true;
+    const s = await fetch(GMAIL_SEND, { method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ raw: b64url(new TextEncoder().encode(mime)) }) });
+    if (!s.ok) throw new Error('gmail: ' + s.status);
+    return true;
+  } catch (e) {
+    console.error('femy-google approval mail: ' + (e && e.message || e));
+    // The request itself stays, so it can be approved from the site, and "send again" tries at once.
+    rec.mailAt = 0;
+    if (saved) await new Promise((res) => setTimeout(res, 1100));
+    await writeTrust(env, tkey, rec);
+    return false;
+  }
+}
+
+async function approvalWait(env, { device, trust }) {
+  const rec = await load(env, device);
+  if (!rec) {
+    // Signed out, but this device was approved before.
+    const t = validDevice(trust) && await readTrust(env, 't:' + await hash(trust));
+    return [200, { state: t && t.ok ? 'approved' : 'gone' }];
+  }
+  if (approver(env) && !needsApproval(env, rec.email)) return [200, { state: 'other_account' }];
+  if (!rec.pending) return [200, { state: 'approved' }];
+  return [200, { state: 'pending', code: rec.trust.code, mailed: !!rec.trust.mailAt }];
+}
+async function approvalResend(env, { device }, req) {
+  const rec = await load(env, device);
+  if (!rec) return [200, { state: 'gone' }];
+  if (!rec.pending) return [200, { state: 'approved' }];
+  return [200, { state: 'pending', code: rec.trust.code, mailed: await askApproval(env, rec.tkey, rec.trust, req) }];
+}
+
+// From the site, on an approved device of the approver.
+async function approverDevice(env, device) {
+  const rec = approver(env) && await load(env, device);
+  return rec && !rec.pending && rec.email === approver(env) ? rec : null;
+}
+async function approvalList(env, { device }) {
+  const mine = await approverDevice(env, device);
+  if (!mine) return [403, { error: 'not_allowed' }];
+  const devices = []; let cursor;
+  do {
+    const l = await env.TOKENS.list({ prefix: 't:', cursor });
+    const recs = await Promise.all(l.keys.map((k) => readTrust(env, k.name)));
+    recs.forEach((r, i) => { if (r) devices.push({ id: l.keys[i].name.slice(2), email: r.email, at: r.at, ok: !!r.ok, ua: r.ua, where: r.where, code: r.ok ? '' : r.code, me: l.keys[i].name === mine.tkey }); });
+    cursor = l.list_complete ? '' : l.cursor;
+  } while (cursor);
+  return [200, { devices: devices.sort((a, b) => a.ok - b.ok || b.at - a.at) }];
+}
+async function approvalDecide(env, { device, id, approve }) {
+  if (!(await approverDevice(env, device))) return [403, { error: 'not_allowed' }];
+  if (!/^[0-9a-f]{64}$/.test(String(id || ''))) return [400, { error: 'bad_id' }];
+  return (await decide(env, 't:' + id, approve === true)) ? [200, { ok: true }] : [404, { error: 'gone' }];
+}
+async function decide(env, tkey, yes) {
+  const rec = await readTrust(env, tkey);
+  if (!rec) return false;
+  if (!yes) await env.TOKENS.delete(tkey);
+  else if (!rec.ok) await writeTrust(env, tkey, { email: rec.email, at: Date.now(), ok: true, ua: rec.ua, where: rec.where });
+  return true;
+}
+
+// The page behind the link in the mail. GET shows the request; only the POST of its buttons decides.
+async function approvePage(env, req) {
+  if (req.method !== 'GET' && req.method !== 'POST') return page(405, 'הבקשה לא נתמכת', '');
+  const form = req.method === 'POST' ? await req.formData() : null;
+  const k = String((form ? form.get('k') : new URL(req.url).searchParams.get('k')) || '');
+  const m = /^([0-9a-f]{64})\.([\w-]{43})$/.exec(k);
+  const rec = m && approver(env) ? await readTrust(env, 't:' + m[1]) : null;
+  if (!rec || rec.ok || !rec.link || rec.link !== await hash(m[2])) {
+    return page(410, 'הקישור לא פעיל', '<p>ייתכן שהבקשה כבר נענתה, שעברו 24 שעות, או שנשלח מייל חדש יותר. אם המייל הגיע ממש עכשיו, נסו שוב בעוד דקה. אם המכשיר עדיין מחכה, לוחצים בו "לשלוח שוב" ופותחים את המייל האחרון.</p>');
+  }
+  if (!form) {
+    return page(200, 'מכשיר חדש מבקש להיכנס', `${facts(rec)}<p>לאשר רק אם אותו קוד מופיע במסך של מי שנכנס עכשיו.</p>
+      <form method="post" action="/approve"><input type="hidden" name="k" value="${escHtml(k)}">
+      <button name="do" value="yes" class="yes">לאשר את המכשיר</button><button name="do" value="no">לדחות</button></form>`);
+  }
+  const yes = form.get('do') === 'yes';
+  await decide(env, 't:' + m[1], yes);
+  return yes ? page(200, 'המכשיר אושר', '<p>המסך שמחכה ייפתח לבד, בדרך כלל תוך דקה.</p>') : page(200, 'הבקשה נדחתה', '<p>המכשיר לא ייכנס.</p>');
+}
+function page(status, title, body) {
+  return new Response(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>
+body{font-family:system-ui,Arial,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:24px 16px;font-size:17px;line-height:1.6}main{max-width:420px;margin:0 auto;background:#fff;border-radius:16px;padding:24px}h1{font-size:22px;margin:0 0 12px}
+button{display:block;width:100%;min-height:48px;margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:inherit;cursor:pointer}.yes{background:#1d4ed8;border-color:#1d4ed8;color:#fff}</style></head><body><main><h1>${title}</h1>${body}</main></body></html>`, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" },
+  });
 }
 
 // ---------- Zoom: the company account (Server-to-Server OAuth) ----------
@@ -273,6 +480,11 @@ const zoomHost = (env) => encodeURIComponent(env.ZOOM_USER || 'me');
 async function zoomGuard(env, body) {
   if (!zoomConfigured(env)) return [503, { error: 'zoom_not_configured' }];
   if (!(await siteUser(env, body && body.token))) return [401, { error: 'not_connected' }];
+  if (approver(env)) {
+    const rec = await load(env, body.device);
+    if (!rec) return [401, { error: 'not_connected' }];
+    if (rec.pending) return [403, { error: 'pending_approval' }];
+  }
   return null;
 }
 
@@ -350,6 +562,7 @@ async function dataDenied(env, req) {
   const m = /^Bearer (\S+)$/.exec(req.headers.get('Authorization') || '');
   const rec = m && await load(env, m[1]);
   if (!rec) return [401, { error: 'not_connected' }];
+  if (rec.pending) return [403, { error: 'pending_approval' }];
   return onList(env.DATA_ALLOWED, rec.email) ? null : [403, { error: 'not_allowed' }];
 }
 // list: emails, or @domain, comma separated.
@@ -375,6 +588,11 @@ async function aiMessages(env, body) {
   const email = await siteEmail(env, body && body.token);
   if (!email) return [401, { error: 'not_connected' }];
   if (!onList(env.AI_ALLOWED, email)) return [403, { error: 'ai_not_allowed', email }];
+  if (approver(env)) {
+    const rec = await load(env, body.device);
+    if (!rec || rec.email !== email) return [401, { error: 'not_connected' }];
+    if (rec.pending) return [403, { error: 'pending_approval' }];
+  }
   const q = body.request || {};
   if (!AI_MODELS.includes(q.model) || !Array.isArray(q.messages)) return [400, { error: 'bad_request' }];
   const send = {};
