@@ -3339,6 +3339,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     // A task from the sheet is written back to the sheet once the form is closed (see flushSheetOut).
     let rec = task;
     tsForm = { gen: modalGen, task: () => rec };
+    openRec = { gen: modalGen, kind: 'task', id: () => rec && rec.id };
     liveForm(() => {
       const data = modalData(); delete data.toCal;
       taskPlace(data, rec && rec.sheet);
@@ -9728,7 +9729,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return fetch('protocols/drive-protocols.json', { cache: 'no-cache' }).then((r) => r.json()).then((d) => {
       dprot.base = d;
       if (!dprot.at) dprot.items = d.items || [];
-      const v = currentView(); if (v === 'protocols' || v === 'project') render();
+      const v = currentView(); if (['protocols', 'project', 'projects', 'client'].includes(v)) render(); // a refresh can start with any of them open
     }).catch(() => {});
   }
   const dpProject = (it) => byId(db.projects, it.projectId) || (it.projectFolder ? db.projects.find((p) => p.driveFolder === it.projectFolder) : null) || null;
@@ -11154,6 +11155,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (id) gdocShow(id);
     };
     const autoStop = () => { clearTimeout(autoT); autoT = null; autoSaved = false; };
+    openRec = { gen: autoGen, kind: 'proto', id: () => rec && rec.id, flush: () => { if (autoT) autoRun(false); } };
     const autoLater = () => { if (autoGone || autoGen !== modalGen) return; clearTimeout(autoT); autoT = setTimeout(() => autoRun(false), 1500); };
     const markDirty = () => { dirty = true; autoLater(); };
     body.addEventListener('input', markDirty);
@@ -16425,6 +16427,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // ---------- Modal ----------
   let modalSubmit = null; let modalDelete = null; let modalOnClose = null; let modalBeforeClose = null; let modalGen = 0;
+  let openRec = null; // the task / report open for editing: { gen, kind, id(), flush() }; a refresh opens it again
   function openModal(title, bodyHtml, onSubmit, onDelete, deleteNote) {
     $('#modalTitle').textContent = title;
     $('#modalForm').classList.remove('wide', 'with-pv');
@@ -16466,6 +16469,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const run = () => { clearTimeout(timer); timer = null; if (gen === modalGen) fn(); };
     const later = () => { if (gen !== modalGen) return; clearTimeout(timer); timer = setTimeout(run, delay || 1500); };
     const body = $('#modalBody');
+    if (openRec && openRec.gen === gen) openRec.flush = () => { if (timer) run(); };
     body.addEventListener('input', later);
     body.addEventListener('change', later);
     body.addEventListener('click', (e) => { if (e.target.closest('button')) later(); });
@@ -16543,6 +16547,59 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   window.addEventListener('appinstalled', () => { $('#installTop').style.display = 'none'; toast('האפליקציה הותקנה'); });
 
+  // ---------- A refresh stays in the same place ----------
+  // The address (#...) keeps only the page. What was chosen in it (tab, filter, search, client, folder, what is open),
+  // the scroll, and a task / report open for editing are kept for this browser tab as the page goes away, and are put
+  // back when it loads again: F5, the ⟳ button, or the site's own reload for a new version.
+  const PLACE_KEY = 'femy-place';
+  // Not kept: loaded mail, what the address already says, and a new project's row that was not saved.
+  const PLACE_SKIP = ['gMailList', 'gMailConv', 'gMailQ', 'gMailScroll', 'projNew', 'projectId', 'projSec', 'clientName', 'clientSec'];
+  const placeUser = () => (CLOUD ? 'cloud' : localSession ? localSession.username : '');
+  function placeSave() {
+    if (!placeUser()) return;
+    const st = {}; Object.keys(ui).forEach((k) => { if (!PLACE_SKIP.includes(k)) st[k] = ui[k]; });
+    let form = null;
+    if (openRec && openRec.gen === modalGen && $('#modalBg').classList.contains('show')) {
+      // What was typed in the last moment is saved too, as the form does by itself a second later.
+      if (openRec.flush) try { openRec.flush(); } catch (e) { console.warn('place', e); }
+      const id = openRec.id(); if (id) form = { kind: openRec.kind, id, y: $('#modalBg').scrollTop };
+    }
+    try {
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ user: placeUser(), hash: location.hash, y: Math.round(window.scrollY), ui: st, form,
+        mail: { view: M.view, arg: M.arg, page: M.page, tokens: M.tokens, scroll: M.scroll } }));
+    } catch (e) { /* ignore */ }
+  }
+  // Called before the first render. Returns what is left to do after it (the scroll and the open form), or null.
+  function placeRestore() {
+    let pl = null; try { pl = JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null'); } catch (e) { /* ignore */ }
+    if (!pl || !placeUser() || pl.user !== placeUser()) return null;
+    Object.keys(pl.ui || {}).forEach((k) => { if (!PLACE_SKIP.includes(k)) ui[k] = pl.ui[k]; });
+    Object.assign(M, pl.mail || {});
+    const nav = performance.getEntriesByType('navigation')[0];
+    return nav && nav.type === 'reload' && pl.hash === location.hash ? pl : null;
+  }
+  function placeFinish(pl) {
+    if (!pl) return;
+    const f = pl.form;
+    const rec = f && byId(f.kind === 'task' ? db.tasks : db.protocols, f.id);
+    if (rec) { if (f.kind === 'task') openTaskForm(rec); else openProtocolForm(rec); }
+    // Parts of a page arrive a moment later (Drive, Google Docs), so the scroll is put back until the page is long
+    // enough and settled, and at once stops when the user moves or goes elsewhere.
+    const targets = [];
+    if (pl.y) targets.push([() => window.scrollY, (y) => window.scrollTo(0, y), pl.y]);
+    if (rec && f.y) targets.push([() => $('#modalBg').scrollTop, (y) => { $('#modalBg').scrollTop = y; }, f.y]);
+    if (!targets.length) return;
+    const evs = ['wheel', 'touchstart', 'mousedown', 'keydown', 'hashchange'];
+    let timer = null;
+    const stop = () => { clearInterval(timer); evs.forEach((n) => window.removeEventListener(n, stop, true)); };
+    const step = () => targets.forEach(([get, set, y]) => { if (Math.abs(get() - y) > 2) set(y); });
+    evs.forEach((n) => window.addEventListener(n, stop, true));
+    step(); timer = setInterval(step, 150); setTimeout(stop, 5000);
+  }
+  window.addEventListener('pagehide', placeSave);
+  // A phone may close a page in the background without telling it.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) placeSave(); });
+
   // ---------- Init ----------
   document.addEventListener('DOMContentLoaded', () => {
     initAi();
@@ -16571,6 +16628,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else openTaskForm(); // on a project's page: a task of that project (see screenProject)
     });
     window.addEventListener('hashchange', render);
+    const place = placeRestore();
     loadDriveProtos();
     G.onChange(() => { if (currentView() === 'google' || currentView() === 'drive' || currentView() === 'mail' || currentView() === 'settings') render(); refreshMailBadge(); });
     // The linked Google Docs (management and client reports) catch up once Google is connected, and the open
@@ -16596,6 +16654,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       psInit(); tsInit();
       mergeContacts();
       render();
+      placeFinish(place);
       importDriveProjects(false).then(() => { psStart(); ssStart(); }).then(() => Promise.all([tsStart(), importLedgers(false)])).then(() => syncTaskSheet(false));
       setInterval(() => syncTaskSheet(false), 10 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
