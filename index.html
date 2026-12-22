@@ -748,6 +748,11 @@ label.ptk-photo { margin: 0; }
 .tgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .tgroups .tgroup { margin-bottom: 0; }
 .tgroups.one { grid-template-columns: minmax(0, 1fr); }
+/* By handling date: late, soon and later side by side, and the tasks with no date under them. */
+@media (min-width: 1100px) {
+  .tgroups.dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tgroups.dates [data-key="dt-none"] { grid-column: 1 / -1; }
+}
 /* Tasks by client / by project: the tiles on top; the chosen one shows only its tasks */
 .tclients { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin-bottom: 14px; }
 .tclient { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 10px 8px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); text-align: center; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
@@ -3112,9 +3117,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const projOf = (t) => byId(db.projects, t.projectId);
       let groups;
       if (mode === 'date') {
-        // By the day the task is to be handled (its handling date, else its due date).
-        const DG = [['od', 'באיחור', (d) => d < 0], ['today', 'היום', (d) => d === 0], ['tom', 'מחר', (d) => d === 1], ['week', 'השבוע הקרוב', (d) => d > 1 && d <= 7], ['later', 'בהמשך', (d) => d > 7]];
-        groups = DG.map(([k, title, fn]) => ({ key: 'dt-' + k, title, head: '', add: {}, items: list.filter((t) => { const h = taskHandle(t); return h && fn(daysUntil(h)); }).sort((a, b) => taskHandle(a).localeCompare(taskHandle(b))) }));
+        // By the day the task is to be handled (its handling date, else its due date): late, the coming week, further away.
+        const DG = [['od', 'באיחור', 'תאריך הטיפול עבר', (d) => d < 0], ['soon', 'ימים קרובים', 'מהיום ועד 7 ימים', (d) => d >= 0 && d <= 7], ['later', 'טווח רחוק', 'בעוד יותר משבוע', (d) => d > 7]];
+        groups = DG.map(([k, title, sub, fn]) => ({ key: 'dt-' + k, title, always: true, head: `<span class="hint">${sub}</span>`, add: {}, items: list.filter((t) => { const h = taskHandle(t); return h && fn(daysUntil(h)); }).sort((a, b) => taskHandle(a).localeCompare(taskHandle(b))) }));
         groups.push({ key: 'dt-none', title: 'ללא תאריך', head: '', add: {}, items: list.filter((t) => !taskHandle(t)) });
       } else if (mode === 'priority') {
         groups = PRIORITY.map((pr) => ({ key: 'pr-' + pr.id, title: pr.label, head: '', add: { priority: pr.id }, items: list.filter((t) => t.priority === pr.id) }));
@@ -3133,7 +3138,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const filtering = ui.taskFilter.q || ui.taskFilter.assignee || ui.taskFilter.priority || ui.taskFilter.project;
       const hasOpen = (g) => g.items.some((t) => t.status !== 'done');
       const openN = (g) => g.items.filter((t) => t.status !== 'done').length;
-      let shown = groups.filter((g) => g.items.length && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
+      let shown = groups.filter((g) => (g.items.length || (g.always && list.length)) && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
       if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => (mode === 'projects' ? openN(b) - openN(a) : hasOpen(b) - hasOpen(a)));
       // By client / by project: a tile for each one on top (the projects from the most open tasks to the least).
       // The chosen one (ui.taskClient / ui.taskProj, a group's key) shows only its tasks; its tile stays also when the
@@ -3156,9 +3161,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         if (sel) shown = shown.filter((g) => g.key === sel);
       }
       const cube = (t) => taskCube(t, { proj: mode !== 'projects' });
-      area.innerHTML = tiles + (!shown.length ? `<div class="card empty">${filtering || sel ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : `<div class="tgroups${sel ? ' one' : ''}">` + shown.map((g) => {
+      area.innerHTML = tiles + (!shown.length ? `<div class="card empty">${filtering || sel ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : `<div class="tgroups${sel ? ' one' : ''}${mode === 'date' ? ' dates' : ''}">` + shown.map((g) => {
         const open = g.items.filter((t) => t.status !== 'done'); const done = g.items.filter((t) => t.status === 'done');
-        const odN = open.filter(isOverdueTask).length;
+        // By handling date the group itself says what is late (a snoozed task is not, even when its due date passed).
+        const odN = mode === 'date' ? 0 : open.filter(isOverdueTask).length;
         const showDone = ui.taskOpenDone[g.key];
         return `<div class="card tgroup" data-key="${esc(g.key)}">
           <div class="tg-head"><div class="grow"><b>${esc(g.title)}</b> ${g.head}</div>
