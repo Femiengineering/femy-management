@@ -736,6 +736,16 @@ label.ptk-photo { margin: 0; }
 /* Tasks as small squares */
 .tgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
 .tgroups .tgroup { margin-bottom: 0; }
+.tgroups.one { grid-template-columns: minmax(0, 1fr); }
+/* Tasks by client: the clients' tiles on top; the chosen one shows only its tasks */
+.tclients { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.tclient { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 10px 8px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); text-align: center; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.tclient:hover { border-color: var(--primary); }
+.tclient:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.tclient.on { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 1px var(--primary); }
+.tclient b { font-size: 13px; line-height: 1.25; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tclient .hint { font-size: 11px; margin-top: auto; }
+@media (max-width: 520px) { .tclients { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .tclient { padding: 8px 4px 6px; } }
 .ptiles.big .ptk .sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tcubes { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; margin-top: 10px; }
 .tcube { border: 1px solid var(--pc-b, #cbd5e1); border-radius: 10px; padding: 7px 10px; background: var(--pc-bg, #f1f5f9); color: var(--pc-t, #1e293b); display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; font-size: 12.5px; transition: box-shadow .15s, transform .15s; }
@@ -2869,7 +2879,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     folder: { title: 'תיקייה ב-Drive', render: renderFolderPage },
     settings: { title: 'הגדרות וגיבוי', render: renderSettings },
   };
-  const ui = { taskView: 'projects', taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
+  const ui = { taskView: 'projects', taskClient: '',taskExp: '', taskOpenDone: {}, taskFilter: { q: '', project: '', assignee: '', priority: '' }, invFilter: { q: '', type: '', status: '', project: '' }, dashStatus: '', projGroup: 'client', projQ: '', projOpen: {}, projClient: '', projEdit: false, projNew: false, projectId: '', projTaskDone: false, protoQ: '', protoGroup: 'client', protoDateN: 80, protoKind: 'meeting', protoMore: {}, protoOpenGroup: '', protoProject: '', protoTpl: '', openProto: null, contactQ: '', gTab: 'calendar', gMailQ: '', gMailF: 'inbox', gMailOpen: '', gMailList: null, gMailConv: null, gDriveQ: '', gDrivePath: [], projDrive: { pid: '', path: [], q: '' }, fold: { root: '', path: [], name: '' } };
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -3100,7 +3110,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         db.projects.forEach((pj) => { const c = (pj.client || '').trim(); if (!clients.includes(c)) clients.push(c); });
         groups = clients.map((c) => {
           const ids = db.projects.filter((pj) => (pj.client || '').trim() === c).map((pj) => pj.id);
-          return { key: 'cl-' + c, title: c || 'ללא לקוח', head: `<span class="hint">${ids.length} פרויקטים</span>`, add: {}, items: list.filter((t) => ids.includes(t.projectId)) };
+          return { key: 'cl-' + c, client: c, title: c || 'ללא לקוח', head: `<span class="hint">${ids.length} פרויקטים</span>`, add: {}, items: list.filter((t) => ids.includes(t.projectId)) };
         });
         groups.push({ key: 'cl-_none', title: 'ללא פרויקט', head: '', add: {}, items: list.filter((t) => !projOf(t)) });
       } else {
@@ -3111,8 +3121,24 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const hasOpen = (g) => g.items.some((t) => t.status !== 'done');
       let shown = groups.filter((g) => g.items.length && (mode !== 'projects' || !ui.taskFilter.project || g.pid === ui.taskFilter.project));
       if (mode !== 'priority' && mode !== 'date') shown = shown.sort((a, b) => hasOpen(b) - hasOpen(a));
+      // By client: a tile for each client on top. The chosen client (ui.taskClient, a group's key) shows only its tasks;
+      // its tile stays also when the other filters leave it without tasks, so the choice is always visible.
+      let tiles = '', sel = '';
+      if (mode === 'client') {
+        if (!groups.some((g) => g.key === ui.taskClient)) ui.taskClient = '';
+        sel = ui.taskClient;
+        const tile = (key, name, logo, items) => {
+          const op = items.filter((t) => t.status !== 'done'), od = op.filter(isOverdueTask).length;
+          return `<button type="button" class="tclient ${sel === key ? 'on' : ''}" data-tcl="${esc(key)}" aria-pressed="${sel === key}" title="${esc(name)}">
+            <span class="cl-logo">${logo}</span><b>${esc(name)}</b>
+            <span class="hint">${op.length} פתוחות${od ? ` · <span class="overdue">${od} באיחור</span>` : ''}</span></button>`;
+        };
+        const withTile = groups.filter((g) => g.items.length || g.key === sel).sort((a, b) => hasOpen(b) - hasOpen(a));
+        if (withTile.length) tiles = `<div class="tclients" role="group" aria-label="בחירת לקוח">${tile('', 'כל הלקוחות', '👥', list)}${withTile.map((g) => tile(g.key, g.title, g.client ? clientLogoHtml(g.client, clientLogo(g.client), '', 'cl-av') : '🗂️', g.items)).join('')}</div>`;
+        if (sel) shown = shown.filter((g) => g.key === sel);
+      }
       const cube = (t) => taskCube(t, { proj: mode !== 'projects' });
-      area.innerHTML = !shown.length ? `<div class="card empty">${filtering ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : '<div class="tgroups">' + shown.map((g) => {
+      area.innerHTML = tiles + (!shown.length ? `<div class="card empty">${filtering || sel ? 'לא נמצאו משימות' : 'אין משימות עדיין'}</div>` : `<div class="tgroups${sel ? ' one' : ''}">` + shown.map((g) => {
         const open = g.items.filter((t) => t.status !== 'done'); const done = g.items.filter((t) => t.status === 'done');
         const odN = open.filter(isOverdueTask).length;
         const showDone = ui.taskOpenDone[g.key];
@@ -3123,8 +3149,17 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${open.length ? `<div class="tcubes">${open.map(cube).join('')}</div>` : '<div class="hint" style="padding:8px 0">אין משימות פתוחות</div>'}
           ${done.length ? `<a href="#" class="hint" data-toggle-done style="display:inline-block;padding-top:8px">${showDone ? 'הסתרת' : 'הצגת'} ${done.length} משימות שהושלמו</a>${showDone ? `<div class="tcubes" style="margin-top:8px">${done.map(cube).join('')}</div>` : ''}` : ''}
         </div>`;
-      }).join('') + '</div>';
+      }).join('') + '</div>');
       bindTaskCubes(area, () => drawTasks(area));
+      if (tiles) fillPhotos(area); // the uploaded logos
+      // A click on a client shows only its tasks; another click on it (or "all the clients") goes back to everyone.
+      $$('[data-tcl]', area).forEach((b) => b.addEventListener('click', () => {
+        const key = b.dataset.tcl;
+        ui.taskClient = ui.taskClient === key ? '' : key;
+        drawTasks(area);
+        const again = $$('[data-tcl]', area).find((x) => x.dataset.tcl === key);
+        if (again) again.focus({ preventScroll: true });
+      }));
       $$('.tgroup', area).forEach((g) => {
         const tg = $('[data-toggle-done]', g);
         if (tg) tg.addEventListener('click', (e) => { e.preventDefault(); ui.taskOpenDone[g.dataset.key] = !ui.taskOpenDone[g.dataset.key]; drawTasks(area); });
