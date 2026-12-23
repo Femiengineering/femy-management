@@ -129,14 +129,6 @@ td .progress { min-width: 80px; }
 .top-logo { height: 120px; width: auto; display: block; }
 .menu-btn { display: none; background: none; border: 0; font-size: 22px; cursor: pointer; padding: 4px 8px; }
 .content { padding: 24px 28px 48px; max-width: 2400px; width: 100%; box-sizing: border-box; margin-inline: auto; }
-/* דף הבית: יומן, משימות ופרוטוקולים - במסך רחב שלושה טורים זה לצד זה */
-.dash-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: start; }
-.dash-cols > * { min-width: 0; }
-.dash-cols .dash-cal { grid-column: 1 / -1; }
-@media (min-width: 1500px) {
-  .dash-cols.has-cal { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); }
-  .dash-cols.has-cal .dash-cal { grid-column: auto; }
-}
 /* מסך מחשב רחב: ריווח וטיפוגרפיה מעט גדולים יותר */
 @media (min-width: 1600px) {
   .content { padding: 28px 40px 56px; }
@@ -148,10 +140,9 @@ td .progress { min-width: 80px; }
   .kpi .sub { font-size: 14px; }
   .card-pad { padding: 22px 26px; }
   .card h2 { font-size: 18px; }
-  .grid-2, .dash-cols { gap: 24px; margin-bottom: 24px; }
+  .grid-2 { gap: 24px; margin-bottom: 24px; }
   .list li { padding: 11px 0; }
   .list .title { font-size: 15.5px; }
-  .dstat { gap: 16px; }
   .proj-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; }
 }
 
@@ -859,16 +850,95 @@ html.vt .ai-fab { view-transition-name: ai-fab; }
 .tleg span { background: var(--pc-bg); border: 1px solid var(--pc-b); color: var(--pc-t); border-radius: 999px; padding: 1px 9px; font-weight: 600; }
 .tsz-q { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
 .tsz-q button { text-align: start; }
-/* Home: projects by status, as tiles */
-.dstat { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
-.dstat-t { text-align: start; border: 1px solid var(--border); border-radius: 12px; background: #fff; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font: inherit; color: inherit; border-top: 4px solid var(--c, #94a3b8); transition: box-shadow .15s, transform .15s; min-width: 0; }
-.dstat-t:hover { box-shadow: 0 4px 14px rgba(15,23,42,.08); transform: translateY(-1px); }
-.dstat-t.on { background: var(--primary-soft); border-color: var(--primary); border-top-color: var(--c, var(--primary)); }
-.dstat-t .lab { font-weight: 700; font-size: 15px; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
-.dstat-t .val { font-size: 28px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.dstat-t .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dstat-open { margin-top: 14px; }
-.dstat-open .proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+/* Home: a welcome panel with the numbers, then one section per subject (my day, the projects, the reports) */
+.home { max-width: 1680px; margin-inline: auto; display: flex; flex-direction: column; gap: 36px; }
+.home > .ms-bar { margin: 0; padding: 12px 18px; background: var(--amber-soft); border: 1px solid #f1d9a8; border-radius: 14px; }
+.home > .ms-bar .hint { font-size: 14px; color: var(--text); }
+.home > .ms-bar[hidden] { display: none; }
+.h-top { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 3.4fr); gap: 28px; align-items: center; padding: 26px 28px; border-radius: 18px; background: #e4edf8; border: 1px solid #d3e0f0; }
+.h-hello h2 { margin: 0; font-size: 27px; line-height: 1.25; font-weight: 700; }
+.h-hello p { margin: 4px 0 0; color: #475972; font-size: 15px; }
+.h-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.h-num { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px; border-radius: 14px; background: var(--surface); color: inherit; text-decoration: none; box-shadow: var(--shadow); transition: box-shadow .15s, transform .15s; }
+.h-num .lab { font-size: 14px; font-weight: 600; color: #475972; }
+.h-num .val { font-size: 32px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.h-num .sub { font-size: 13px; color: var(--muted); }
+.h-num.warn .val { color: var(--red); }
+.h-sec-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.h-sec-head h2 { margin: 0; font-size: 21px; font-weight: 700; flex: 1; min-width: 0; }
+.h-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; background: var(--ic-bg, var(--primary-soft)); color: var(--ic, var(--primary)); }
+.h-ic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.h-all { font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; padding: 6px 12px; margin-inline-end: -12px; border-radius: 8px; }
+.h-all:hover { background: var(--primary-soft); }
+.h-day { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.h-day.has-cal { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+.h-box { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 18px 12px 12px; }
+.h-box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px; margin-bottom: 8px; }
+.h-box-head h3 { margin: 0; font-size: 17px; }
+.h-box .g-day { padding: 0 12px; margin: 16px 0 4px; color: var(--primary); }
+.h-box .g-day:first-child { margin-top: 0; }
+.h-box .g-ev { padding: 11px 12px; border-bottom: 0; border-radius: 10px; }
+.h-box .g-ev .time { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.6; }
+.h-box .g-ev b { font-size: 15.5px; }
+.h-box .g-ev .hint { font-size: 13px; }
+.h-box > div > .hint:only-child { padding: 12px; }
+.h-tasks { list-style: none; margin: 0; padding: 0; }
+.h-tasks li { display: grid; grid-template-columns: minmax(0, 1fr) 78px 104px; align-items: center; gap: 12px; padding: 11px 12px; cursor: pointer; }
+.h-tasks li:hover, .h-tasks li:focus-visible { background: var(--primary-soft); border-radius: 10px; }
+.h-tasks li + li { border-top: 1px solid var(--gray-soft); }
+.h-tasks .pill { justify-self: start; }
+.h-tasks .title { font-weight: 600; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-tasks .meta { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-due { font-size: 13px; text-align: end; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.h-due b { display: block; font-size: 13.5px; }
+.h-due span { color: var(--muted); }
+.dstat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.dstat-t { text-align: start; border: 1px solid transparent; border-radius: 16px; background: var(--c-bg, var(--gray-soft)); padding: 18px 20px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; font: inherit; color: inherit; transition: box-shadow .15s, transform .15s; min-width: 0; }
+.dstat-t:hover, .h-num:hover, .h-rep:hover { box-shadow: 0 6px 18px rgba(15,23,42,.1); transform: translateY(-2px); }
+.dstat-t.on { border-color: var(--c, var(--primary)); }
+.dstat-t .lab { font-weight: 700; font-size: 16px; display: flex; justify-content: space-between; gap: 6px; align-items: center; color: var(--c, inherit); }
+.dstat-t .lab svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.dstat-t.on .lab svg { transform: rotate(180deg); }
+.dstat-t .val { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dstat-t .progress { height: 6px; background: rgba(255,255,255,.85); margin: 2px 0; }
+.dstat-t .progress > span { background: var(--c, var(--primary)); }
+.dstat-t .sub { font-size: 13px; color: #526079; }
+.dstat-t .names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dstat-open { margin-top: 16px; }
+.dstat-open .proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+.h-reps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.h-rep { text-align: start; font: inherit; color: inherit; cursor: pointer; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); transition: box-shadow .15s, transform .15s; }
+.h-rep .title { font-weight: 600; font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.h-rep .meta { font-size: 13px; color: var(--muted); }
+.home a:focus-visible, .home button:focus-visible, .home li:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* The sections come in one after the other, only when entering the page (not when it is redrawn by a sync). */
+.home.enter > * { animation: pg-in .4s cubic-bezier(.22,1,.36,1) backwards; }
+.home.enter > :nth-child(n+3) { animation-delay: .06s; }
+.home.enter > :nth-child(n+4) { animation-delay: .12s; }
+.home.enter > :nth-child(n+5) { animation-delay: .18s; }
+@media (prefers-reduced-motion: reduce) { .home.enter > * { animation: none; } .dstat-t, .h-num, .h-rep { transition: none; } .dstat-t:hover, .h-num:hover, .h-rep:hover { transform: none; } }
+@media (max-width: 1450px) { .h-top { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+@media (max-width: 1250px) { .h-reps { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
+@media (max-width: 1000px) { .h-day.has-cal { grid-template-columns: minmax(0, 1fr); } .dstat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .home { gap: 28px; }
+  .h-top { padding: 18px 14px 14px; }
+  .h-hello { padding: 0 4px; }
+  .h-hello h2 { font-size: 23px; }
+  .h-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .h-num { padding: 11px 13px; }
+  .h-num .val { font-size: 26px; }
+  .h-sec-head h2 { font-size: 19px; }
+  .h-box { padding: 16px 6px 8px; }
+  .h-tasks li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .h-tasks li .grow { grid-row: span 2; }
+  .h-tasks .title { white-space: normal; }
+  .h-tasks .pill { justify-self: end; }
+  .dstat { gap: 10px; }
+  .dstat-t { padding: 14px; }
+  .dstat-t .val { font-size: 28px; }
+  .h-reps { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
 .ptiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
 .ptk { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-decoration: none; color: inherit; min-width: 0; transition: border-color .15s; }
 .ptk:hover { border-color: var(--primary); }
@@ -1229,8 +1299,7 @@ html.vt .ai-fab { view-transition-name: ai-fab; }
 
 /* Responsive */
 @media (max-width: 1000px) {
-  .grid-2, .dash-cols { grid-template-columns: 1fr; }
-  .dash-cols .dash-cal { grid-column: auto; }
+  .grid-2 { grid-template-columns: 1fr; }
 }
 @media (max-width: 800px) {
   .sidebar {
@@ -3016,10 +3085,31 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     closeSidebar();
   }
 
-  // ---------- Home: an overview of all the projects ----------
+  // ---------- Home: my day, the projects and the latest reports ----------
+  const HOME_IC = {
+    day: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 2.8V7M16 2.8V7"/>',
+    proj: '<path d="M4 20.5V6.5l8-3.5v17.5M12 9.5l8 3v8M2.5 20.5h19M7.5 9.5h1M7.5 13h1M7.5 16.5h1M15.5 15h1M15.5 17.8h1"/>',
+    rep: '<path d="M6 3h8l5 5v12a1.5 1.5 0 0 1-1.5 1.5h-11.5A1.5 1.5 0 0 1 4.5 20V4.5A1.5 1.5 0 0 1 6 3zM14 3v5h5M8 13h7.5M8 17h5"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+  };
+  const homeIc = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${HOME_IC[k]}</svg>`;
+  function homeHello() {
+    const h = new Date().getHours(), name = msName();
+    return (h >= 5 && h < 12 ? 'בוקר טוב' : h >= 12 && h < 17 ? 'צהריים טובים' : h >= 17 && h < 21 ? 'ערב טוב' : 'לילה טוב') + (name ? ', ' + name : '');
+  }
+  // When a task is due, in words, with the date under it.
+  function homeDue(t) {
+    if (!t.due) return '<div class="h-due"><span>ללא תאריך</span></div>';
+    const d = daysUntil(t.due);
+    const w = d < -1 ? `באיחור ${-d} ימים` : d === -1 ? 'באיחור יום' : d === 0 ? 'היום' : d === 1 ? 'מחר' : `בעוד ${d} ימים`;
+    return `<div class="h-due"><b class="${isOverdueTask(t) ? 'overdue' : ''}">${w}</b><span>${fmtDate(t.due)}</span></div>`;
+  }
   function renderDashboard(el) {
+    const entering = !$('.home', el);
+    const calWas = $('#dashCal', el) ? $('#dashCal', el).innerHTML : ''; // stays on screen until the calendar is read again
     const open = db.tasks.filter((t) => t.status !== 'done');
     const overdue = open.filter(isOverdueTask);
+    const dueToday = open.filter((t) => t.due === todayStr()).length;
     const count = (s) => db.projects.filter((p) => p.status === s).length;
     const monthAgo = addDays(-30);
     const recentProtoN = db.protocols.filter((p) => (p.date || '') >= monthAgo).length;
@@ -3027,68 +3117,87 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const upcoming = open.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 6);
     const recentProto = db.protocols.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 5);
     // The projects by status, as tiles; a tile opens its projects underneath.
-    const SC = { purple: 'var(--purple)', blue: 'var(--primary)', amber: 'var(--amber)', green: 'var(--green)', red: 'var(--red)' };
-    const dashGroups = STATUS_ORDER.map((sid) => { const s0 = byId(PROJECT_STATUS, sid); return { id: sid, label: s0.label, c: SC[s0.color] || '#94a3b8', list: db.projects.filter((p) => p.status === sid).sort(projSort) }; });
+    const dashGroups = STATUS_ORDER.map((sid) => { const s0 = byId(PROJECT_STATUS, sid); const c = s0.color === 'blue' ? 'primary' : s0.color; return { id: sid, label: s0.label, c: `var(--${c})`, bg: `var(--${c}-soft)`, list: db.projects.filter((p) => p.status === sid).sort(projSort) }; });
     const openG = dashGroups.find((g) => g.id === ui.dashStatus);
+    const hasCal = GOOGLE && G.valid();
+    const num = (href, lab, val, sub, warn, attr) => `<a class="h-num ${warn ? 'warn' : ''}" href="${href}" ${attr || ''}><span class="lab">${lab}</span><span class="val">${val}</span><span class="sub">${sub}</span></a>`;
+    const secHead = (ic, title, color, link) => `<div class="h-sec-head"><span class="h-ic" style="--ic:var(--${color});--ic-bg:var(--${color}-soft)">${homeIc(ic)}</span><h2>${title}</h2>${link || ''}</div>`;
 
-    el.innerHTML = `
-      ${db.demo ? `<div class="card card-pad" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--amber-soft);border-color:#f1d9a8">
+    el.innerHTML = `<div class="home ${entering ? 'enter' : ''}">
+      ${db.demo ? `<div class="card card-pad" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--amber-soft);border-color:#f1d9a8">
         <div style="flex:1;min-width:220px"><strong>אלה נתוני דוגמה.</strong> הם נועדו רק להראות איך המערכת נראית. כשתהיו מוכנים, נקו אותם והתחילו להזין נתונים אמיתיים.</div>
         <button class="btn" data-act="clear-demo">ניקוי נתוני הדוגמה</button></div>` : ''}
       ${msBar(true)}
-      <div class="kpis">
-        <div class="card kpi"><div class="label">פרויקטים בביצוע</div><div class="value">${count('active')}</div><div class="sub">${count('planning')} בתכנון · ${count('paused')} מושהים · ${db.projects.length} בסך הכול</div></div>
-        <div class="card kpi"><div class="label">משימות פתוחות</div><div class="value">${open.length}</div><div class="sub">${db.tasks.filter((t) => t.status === 'doing').length} בתהליך</div></div>
-        <div class="card kpi ${overdue.length ? 'warn' : ''}"><div class="label">משימות באיחור</div><div class="value">${overdue.length}</div><div class="sub">עבר תאריך היעד</div></div>
-        <div class="card kpi"><div class="label">סיכומים ודוחות ב-30 יום</div><div class="value">${recentProtoN}</div><div class="sub">${db.protocols.length} בסך הכול</div></div>
-        ${db.invoices.length ? `<div class="card kpi ${overdueInv.length ? 'warn' : ''}"><div class="label">חשבונות באיחור</div><div class="value">${overdueInv.length}</div><div class="sub"><a href="#accounts">לחשבונות</a></div></div>` : ''}
-      </div>
+      <section class="h-top">
+        <div class="h-hello"><h2>${esc(homeHello())}</h2>
+          <p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <p>${dueToday === 1 ? 'משימה אחת להיום' : dueToday ? dueToday + ' משימות להיום' : 'אין משימות שתאריך היעד שלהן היום'}</p></div>
+        <div class="h-nums">
+          ${num('#projects', 'פרויקטים בביצוע', count('active'), `מתוך ${db.projects.length} פרויקטים`)}
+          ${num('#tasks', 'משימות פתוחות', open.length, `${db.tasks.filter((t) => t.status === 'doing').length} בתהליך`)}
+          ${num('#tasks', 'משימות באיחור', overdue.length, 'עבר תאריך היעד', overdue.length, 'data-late')}
+          ${num('#protocols', 'סיכומים ודוחות', recentProtoN, `ב-30 יום, ${db.protocols.length} בסך הכול`)}
+          ${db.invoices.length ? num('#accounts', 'חשבונות באיחור', overdueInv.length, 'לדף החשבונות', overdueInv.length) : ''}
+        </div>
+      </section>
 
-      <div class="card card-pad" style="margin-bottom:18px">
-        <div class="card-head"><h2>הפרויקטים</h2><a href="#projects">לדף הפרויקטים</a></div>
+      <section>
+        ${secHead('day', 'היום שלי', 'primary')}
+        <div class="h-day ${hasCal ? 'has-cal' : ''}">
+          ${hasCal ? `<div class="h-box">
+            <div class="h-box-head"><h3>פגישות היום ומחר</h3><a class="h-all" href="#google">לכל הפגישות</a></div>
+            <div id="dashCal">${calWas || '<div class="hint">טוען...</div>'}</div></div>` : ''}
+          <div class="h-box">
+            <div class="h-box-head"><h3>משימות קרובות</h3><a class="h-all" href="#tasks">לכל המשימות</a></div>
+            ${upcoming.length ? `<ul class="h-tasks">${upcoming.map((t) => {
+              const p = byId(db.projects, t.projectId);
+              return `<li data-task="${t.id}" tabindex="0">
+                <div class="grow"><div class="title">${esc(t.title)}</div>
+                <div class="meta">${p ? esc(p.name) + ' · ' : ''}${esc(t.assignee || 'לא שויך')}</div></div>
+                ${pill(PRIORITY, t.priority) || '<span></span>'}${homeDue(t)}</li>`;
+            }).join('')}</ul>` : '<div class="empty">אין משימות פתוחות</div>'}
+          </div>
+        </div>
+      </section>
+
+      <section>
+        ${secHead('proj', 'הפרויקטים', 'purple', '<a class="h-all" href="#projects">לדף הפרויקטים</a>')}
         <div class="dstat">${dashGroups.map((g) => {
-          const ps = g.list;
+          const ps = g.list, on = ui.dashStatus === g.id;
           const od = ps.reduce((n, p) => n + projStats(p).overdue, 0);
           const avg = ps.length ? Math.round(ps.reduce((n, p) => n + (Number(p.progress) || 0), 0) / ps.length) : 0;
-          return `<button type="button" class="dstat-t ${ui.dashStatus === g.id ? 'on' : ''}" data-ds="${g.id}" style="--c:${g.c}">
-            <span class="lab"><span>${esc(g.label)}</span><span class="hint">${ui.dashStatus === g.id ? '▲' : '▼'}</span></span>
+          return `<button type="button" class="dstat-t ${on ? 'on' : ''}" data-ds="${g.id}" aria-expanded="${on}" style="--c:${g.c};--c-bg:${g.bg}">
+            <span class="lab"><span>${esc(g.label)}</span>${homeIc('down')}</span>
             <span class="val">${ps.length}</span>
+            ${ps.length && g.id !== 'done' ? `<span class="progress"><span style="width:${avg}%"></span></span>` : ''}
             <span class="sub">${ps.length ? (g.id !== 'done' ? 'התקדמות ממוצעת ' + avg + '%' : 'פרויקטים שהושלמו') + (od ? ' · ' : '') : 'אין פרויקטים'}${od ? `<span class="overdue">${od} משימות באיחור</span>` : ''}</span>
-            <span class="sub">${esc(ps.slice(0, 3).map((p) => p.name).join(' · '))}${ps.length > 3 ? ' ...' : ''}</span>
+            <span class="sub names">${esc(ps.slice(0, 3).map((p) => p.name).join(' · '))}${ps.length > 3 ? ` ועוד ${ps.length - 3}` : ''}</span>
           </button>`;
         }).join('')}</div>
         ${openG ? `<div class="dstat-open">${openG.list.length ? `<div class="proj-grid">${openG.list.map(projCard).join('')}</div>` : '<div class="empty">אין פרויקטים בקבוצה הזו</div>'}</div>` : ''}
-      </div>
+      </section>
 
-      <div class="dash-cols ${GOOGLE && G.valid() ? 'has-cal' : ''}">
-      ${GOOGLE && G.valid() ? `<div class="card card-pad dash-cal">
-        <div class="card-head"><h2>הפגישות שלי היום ומחר</h2><a href="#google">לכל הפגישות</a></div>
-        <div id="dashCal"><div class="hint">טוען...</div></div></div>` : ''}
-        <div class="card card-pad">
-          <div class="card-head"><h2>משימות קרובות</h2><a href="#tasks">לכל המשימות</a></div>
-          ${upcoming.length ? `<ul class="list">${upcoming.map((t) => {
-            const p = byId(db.projects, t.projectId);
-            const od = isOverdueTask(t);
-            return `<li data-task="${t.id}" style="cursor:pointer">
-              <div class="grow"><div class="title">${esc(t.title)}</div>
-              <div class="meta">${p ? esc(p.name) + ' · ' : ''}${esc(t.assignee || 'לא שויך')}</div></div>
-              ${pill(PRIORITY, t.priority)}
-              <span class="meta ${od ? 'overdue' : ''}">${t.due ? fmtDate(t.due) : ''}</span></li>`;
-          }).join('')}</ul>` : '<div class="empty">אין משימות פתוחות</div>'}
-        </div>
-        <div class="card card-pad">
-          <div class="card-head"><h2>סיכומים ודוחות אחרונים</h2><a href="#protocols">לכל הסיכומים והדוחות</a></div>
-          ${recentProto.length ? `<ul class="list">${recentProto.map((pr) => {
-            const p = byId(db.projects, pr.projectId);
-            return `<li data-proto="${pr.id}" style="cursor:pointer"><div class="grow"><div class="title">${esc(pr.title)}</div>
-            <div class="meta">${fmtDate(pr.date)}${p ? ' · ' + esc(p.name) : ''}</div></div></li>`;
-          }).join('')}</ul>` : '<div class="empty">עדיין אין פרוטוקולים</div>'}
-        </div>
-      </div>`;
+      <section>
+        ${secHead('rep', 'סיכומים ודוחות אחרונים', 'green', '<a class="h-all" href="#protocols">לכל הסיכומים והדוחות</a>')}
+        ${recentProto.length ? `<div class="h-reps">${recentProto.map((pr) => {
+          const p = byId(db.projects, pr.projectId);
+          const kind = protoKind(pr) === 'report' ? 'דוח ביצוע ופיקוח' : 'סיכום פגישה';
+          return `<button type="button" class="h-rep" data-proto="${pr.id}"><span class="meta">${fmtDate(pr.date)}</span>
+            <span class="title">${esc(pr.title || (p && p.name) || kind)}</span>
+            <span class="meta">${pr.title && p ? esc(p.name) : kind}</span></button>`;
+        }).join('')}</div>` : '<div class="h-box"><div class="empty">עדיין אין סיכומים ודוחות</div></div>'}
+      </section>
+    </div>`;
 
     $$('[data-ds]', el).forEach((b) => b.addEventListener('click', () => { ui.dashStatus = ui.dashStatus === b.dataset.ds ? '' : b.dataset.ds; renderDashboard(el); }));
     bindProjCards(el);
-    $$('[data-task]', el).forEach((li) => li.addEventListener('click', () => openTaskForm(byId(db.tasks, li.dataset.task))));
+    $$('[data-task]', el).forEach((li) => {
+      const go = () => openTaskForm(byId(db.tasks, li.dataset.task));
+      li.addEventListener('click', go);
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    });
+    // The late tasks: the tasks page by handling date, where the late group is first.
+    $('[data-late]', el).addEventListener('click', () => { ui.taskView = 'date'; ui.taskFilter = { q: '', project: '', assignee: '', priority: '' }; });
     $$('[data-proto]', el).forEach((li) => li.addEventListener('click', () => { ui.openProto = li.dataset.proto; const dpr = byId(db.protocols, li.dataset.proto) || {}; ui.protoOpenGroup = dpr.projectId || '_none'; ui.protoKind = protoKind(dpr); ui.protoProject = ''; ui.protoTpl = ''; ui.protoQ = ''; location.hash = 'protocols'; }));
     const dc = $('#dashCal', el);
     if (dc) G.calendar.events(2).then((evs) => { if (document.body.contains(dc)) dc.innerHTML = eventsHtml(evs) || '<div class="empty">אין אירועים היום ומחר</div>'; })
