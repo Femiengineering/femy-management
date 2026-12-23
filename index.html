@@ -7222,6 +7222,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   function bubbleInert() {
     $('.layout').inert = !!(tbub || cbub);
     if (cbub) cbub.el.inert = !!tbub;
+    layerSync();
   }
   function bubbleOut(el, now) {
     if (now) { el.remove(); return; }
@@ -7314,6 +7315,68 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     bubbleInert();
     if (el.contains(document.activeElement)) { const c = $(`[data-tcl="${CSS.escape(key)}"], .ccard[data-client="${CSS.escape(key)}"] .ccard-main`); if (c) c.focus({ preventScroll: true }); }
     bubbleOut(el, now === true);
+  }
+
+  // ---------- "Back" closes what is open over the page ----------
+  // The phone's back button / gesture and the browser's back do what ✕ does: they close the top window, and only with
+  // nothing open they leave the page. Every open window has its own history entry on top of the page's, with the same
+  // address and state { femyLayer: how many are open }. A window closed in another way (✕, Esc, saving) takes its
+  // entry back; one left behind by moving to another page is skipped when coming back to it.
+  const onPhone = () => matchMedia('(max-width: 800px)').matches;
+  const press = (sel) => (el) => { const b = $(sel, el); if (b) b.click(); };
+  function openLayers() { // from the bottom to the top
+    const all = [];
+    const add = (els, close) => els.forEach((el) => all.push({ el, close: () => close(el) }));
+    add($$('#sidebar.open'), closeSidebar);
+    if (onPhone()) add($$('#aiPanel.show'), press('#aiClose')); // on a computer it stays beside the page
+    if (cbub) add([cbub.el], () => closeGroupBubble());
+    if (tbub) add([tbub.el], () => closeTaskBubble());
+    add($$('#modalBg.show'), () => closeModal());
+    add($$('#filePreview.show'), () => closeFilePreview());
+    add($$('.pd-bg'), press('[data-pdclose]'));
+    if (onPhone()) add($$('.mb-cw:not(.inline):not(.min)'), press('[data-cclose]')); // keeps the draft
+    add($$('.mb-dlgbg'), press('[data-dx]'));
+    add($$('.lb'), press('.lb-x'));
+    add($$('.pm'), press('[data-cancel]'));
+    return all;
+  }
+  const layerDepth = () => (history.state && history.state.femyLayer) || 0;
+  let layerUrl = location.href, layerT = null, layerGo = 0, layerTries = 0;
+  const layerLater = (wait) => { clearTimeout(layerT); layerT = setTimeout(() => { if (morphEnd) { layerLater(); return; } layerUrl = location.href; layerFit(); }, wait || 80); };
+  // Called when a window opens or closes. In the middle of moving to another page it waits for the page.
+  function layerSync() { if (morphEnd || location.href !== layerUrl) layerLater(); else layerFit(true); }
+  function layerFit(soon) {
+    const open = openLayers(), n = open.length; let d = layerDepth();
+    if (n === d) { layerTries = 0; return; }
+    if (n > d) {
+      // The page keeps the place it is scrolled to when a window over it closes (the menu always leads to another page).
+      const keep = open[n - 1].el.id !== 'sidebar';
+      if (keep) history.scrollRestoration = 'manual';
+      while (d < n) history.pushState({ femyLayer: ++d }, '');
+      if (keep) history.scrollRestoration = 'manual';
+    } else if (soon) layerLater(); // one window is often replaced by another
+    else if (layerTries++ < 5) { layerGo = Date.now(); history.go(n - d); layerLater(300); }
+  }
+  window.addEventListener('popstate', () => {
+    const own = Date.now() - layerGo < 300; layerGo = 0;
+    if (location.href === layerUrl && !own) {
+      for (let open = openLayers(); open.length > layerDepth();) {
+        open[open.length - 1].close();
+        const left = openLayers(); if (left.length >= open.length) break; // it asked, and stays open
+        open = left;
+      }
+    }
+    if (!layerDepth()) history.scrollRestoration = 'auto';
+    layerLater();
+  });
+  function layerWatch() {
+    const seen = new Set();
+    const mo = new MutationObserver(() => { look(); layerSync(); });
+    const look = () => ['modalBg', 'aiPanel', 'sidebar', 'filePreview', 'mbDock'].forEach((id) => {
+      const el = document.getElementById(id); if (!el || seen.has(el)) return;
+      seen.add(el); mo.observe(el, { attributes: true, attributeFilter: ['class'], childList: id === 'mbDock', subtree: id === 'mbDock' });
+    });
+    mo.observe(document.body, { childList: true }); look(); layerLater(600); // after a refresh, what was open is open again
   }
 
   // ---------- Smooth openings ----------
@@ -17510,6 +17573,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else openTaskForm(); // on a project's page: a task of that project (see screenProject)
     });
     window.addEventListener('hashchange', route);
+    layerWatch();
     // The side menu opens the page itself, not the place that was left in it.
     $('.nav').addEventListener('click', () => { navBack = null; });
     const place = placeRestore();
