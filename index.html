@@ -831,10 +831,22 @@ html.vt .ai-fab { view-transition-name: ai-fab; }
 .content.pg-in { animation: pg-in .3s cubic-bezier(.22,1,.36,1); }
 @keyframes pg-in { from { opacity: 0; transform: translateY(14px); } }
 @media (prefers-reduced-motion: reduce) { .content.pg-in { animation: none; } }
-/* The task's form comes in the same way. */
-.modal-bg.soft.show { animation: tb-fade .24s ease-out; }
-.modal-bg.soft.show .modal { animation: tb-in .32s cubic-bezier(.22,1,.36,1); }
-@media (prefers-reduced-motion: reduce) { .tbub, .tbub-bg, .modal-bg.soft.show, .modal-bg.soft.show .modal { animation: none; } .tbub-bg.out, .tbub-bg.out .tbub { transition: none; } }
+/* Every window comes in the same way, and goes out softly (see closeModal). */
+.modal-bg.show, .mb-dlgbg, .lb, .overlay.show { animation: tb-fade .24s ease-out; }
+.modal-bg.show .modal, .mb-dlg { animation: tb-in .32s cubic-bezier(.22,1,.36,1); }
+.modal-bg.out { display: flex; pointer-events: none; opacity: 0; transition: opacity .18s ease-in; }
+.modal-bg.out .modal { transform: translateY(8px) scale(.96); transition: transform .18s ease-in; }
+.ai-panel.show, .mb-cw:not(.inline) { animation: pg-in .26s cubic-bezier(.22,1,.36,1); }
+/* Only a fade: a menu is placed by its measured size, and a folder's list arrives a moment after the click. */
+.fmenu, .mb-menu { animation: tb-fade .14s ease-out; }
+.dtiles { animation: tb-fade .24s ease-out; }
+details { interpolate-size: allow-keywords; }
+details::details-content { height: 0; opacity: 0; overflow: clip; transition: height .26s cubic-bezier(.22,1,.36,1), opacity .26s, content-visibility .26s allow-discrete; }
+details[open]::details-content { height: auto; opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .tbub, .tbub-bg, .modal-bg.show, .modal-bg.show .modal, .mb-dlgbg, .mb-dlg, .lb, .overlay.show, .ai-panel.show, .mb-cw:not(.inline), .fmenu, .mb-menu, .dtiles { animation: none; }
+  .tbub-bg.out, .tbub-bg.out .tbub, .modal-bg.out, .modal-bg.out .modal, details::details-content { transition: none; }
+}
 .tc-exp { display: flex; flex-direction: column; gap: 8px; color: #1e293b; }
 .tc-exp .tc-proj { font-size: 12px; }
 .tc-note { white-space: pre-wrap; font-size: 12.5px; max-height: 6.5em; overflow: auto; }
@@ -1998,7 +2010,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
    and nothing wider than the screen (a wide row used to push the form sideways). */
 @media (max-width: 700px) {
   .modal-bg { padding: 0; overflow-x: hidden; }
-  .modal-bg.show { display: block; }
+  .modal-bg.show, .modal-bg.out { display: block; }
   .modal, .modal.wide, .modal.wide.with-pv { max-width: none; width: 100%; min-height: 100%; border-radius: 0; box-shadow: none; display: flex; flex-direction: column; }
   .modal-head { position: sticky; top: 0; z-index: 5; background: var(--surface); padding: 10px 14px; }
   .modal-head .icon-btn { width: 44px; height: 44px; font-size: 20px; }
@@ -3189,7 +3201,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       </section>
     </div>`;
 
-    $$('[data-ds]', el).forEach((b) => b.addEventListener('click', () => { ui.dashStatus = ui.dashStatus === b.dataset.ds ? '' : b.dataset.ds; renderDashboard(el); }));
+    $$('[data-ds]', el).forEach((b) => b.addEventListener('click', () => {
+      const opens = ui.dashStatus !== b.dataset.ds; ui.dashStatus = opens ? b.dataset.ds : '';
+      const again = () => { renderDashboard(el); const n = $(`[data-ds="${b.dataset.ds}"]`, el); if (n) n.focus({ preventScroll: true }); };
+      if (opens) { again(); smoothOpen($('.dstat-open', el)); } else smoothClose($('.dstat-open', el), again);
+    }));
     bindProjCards(el);
     $$('[data-task]', el).forEach((li) => {
       const go = () => openTaskForm(byId(db.tasks, li.dataset.task));
@@ -3284,7 +3300,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     $('#tp', el).addEventListener('change', (e) => { f.project = e.target.value; rerender(); });
     $('#ta', el).addEventListener('change', (e) => { f.assignee = e.target.value; rerender(); });
     $('#tpr', el).addEventListener('change', (e) => { f.priority = e.target.value; rerender(); });
-    $$('.seg button', el).forEach((b) => b.addEventListener('click', () => { ui.taskView = b.dataset.v; renderTasks(el); }));
+    $$('.seg button', el).forEach((b) => b.addEventListener('click', () => { ui.taskView = b.dataset.v; renderTasks(el); smoothIn($('#taskArea', el)); }));
     // Swipe right or left on the tasks to move between the views, in the order of the buttons.
     // The page is right to left, so the next view sits to the left: a swipe to the right brings it in.
     const area = $('#taskArea', el);
@@ -3300,7 +3316,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       const keys = TASK_VIEWS.map(([k]) => k);
       const i = keys.indexOf(ui.taskView) + (dx > 0 ? 1 : -1);
       if (i < 0 || i >= keys.length) return;
-      ui.taskView = keys[i]; renderTasks(el);
+      ui.taskView = keys[i]; renderTasks(el); smoothIn($('#taskArea', el));
       const on = $('#taskViews .on', el); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }, { passive: true });
     rerender();
@@ -3417,13 +3433,19 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         const key = b.dataset.tcl;
         if (!byProj) { if (key) { openGroupBubble('tasks', key, b); drawTasks(area); } return; }
         ui.taskProj = ui.taskProj === key ? '' : key;
-        drawTasks(area);
+        drawTasks(area); smoothIn($('.tgroups', area));
         const again = $$('[data-tcl]', area).find((x) => x.dataset.tcl === key);
         if (again) again.focus({ preventScroll: true });
       }));
       const bindGroup = (g, key) => {
         const tg = $('[data-toggle-done]', g);
-        if (tg) tg.addEventListener('click', (e) => { e.preventDefault(); ui.taskOpenDone[key] = !ui.taskOpenDone[key]; drawTasks(area); });
+        if (tg) tg.addEventListener('click', (e) => { 
+          e.preventDefault();
+          const opens = !ui.taskOpenDone[key]; ui.taskOpenDone[key] = opens;
+          // The page's group is drawn anew; the bubble's box stays.
+          const cubes = () => { const box = g.isConnected ? g : $(`.tgroup[data-key="${CSS.escape(key)}"]`, area); return box && $('[data-toggle-done] + .tcubes', box); };
+          if (opens) { drawTasks(area); smoothOpen(cubes()); } else smoothClose(cubes(), () => drawTasks(area));
+        });
         $$('[data-addg]', g).forEach((b) => b.addEventListener('click', (e) => openTaskForm(null, JSON.parse(e.currentTarget.dataset.addg))));
       };
       $$('.tgroup', area).forEach((g) => bindGroup(g, g.dataset.key));
@@ -3579,7 +3601,6 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     t.sheet ? 'המשימה תימחק גם מהגיליון "משימות פמי".' : '');
     // Saved while typing, so the other users see it at once (a new task once it has a title).
     // A task from the sheet is written back to the sheet once the form is closed (see flushSheetOut).
-    $('#modalBg').classList.add('soft'); // comes in smoothly, like the task's bubble
     // The status that completes a recurring task (or returns its done copy to work) waits until the form is closed.
     let rec = task, held = '';
     tsForm = { gen: modalGen, task: () => rec };
@@ -4938,14 +4959,14 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${ui.projEdit ? renderProjEdit(el, all) : all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : byTasksView ? `<div class="ptile-grid by-tasks">${taskTiles}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
       <input type="file" accept="image/*" id="logoFile" hidden>`;
     $('#prq', el).addEventListener('input', (e) => { ui.projQ = e.target.value; renderProjects(el); const i = $('#prq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
-    $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); }));
+    $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); smoothIn($$('.toolbar ~ *', el)); }));
     // Open / close a row in place (no re-render) so it animates.
     const setOpen = (g, open) => { g.classList.toggle('open', open); $('.pgroup-head', g).setAttribute('aria-expanded', open); if (!q) ui.projOpen[g.dataset.pg] = open; };
     const allA = $('[data-pg-all]', el);
     const syncAll = () => { if (allA) allA.textContent = $$('.pgroup', el).every((g) => g.classList.contains('open')) ? 'סגירת הכל' : 'פתיחת הכל'; };
     $$('.pgroup', el).forEach((g) => $('.pgroup-head', g).addEventListener('click', () => { setOpen(g, !g.classList.contains('open')); syncAll(); }));
     if (allA) { syncAll(); allA.addEventListener('click', (e) => { e.preventDefault(); const open = !$$('.pgroup', el).every((g) => g.classList.contains('open')); $$('.pgroup', el).forEach((g) => setOpen(g, open)); syncAll(); }); }
-    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); });
+    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); smoothIn($$('.toolbar ~ *', el)); });
     const pa = $('#projAddBtn', el);
     if (pa) pa.addEventListener('click', () => { ui.projNew = true; renderProjects(el); });
     if (ui.projEdit) wireProjEdit(el);
@@ -6666,7 +6687,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const tg = $('[data-gtoggle]', el);
     if (tg) tg.addEventListener('click', () => {
       const card = tg.closest('.phase-card'); const open = !card.classList.contains('open');
-      card.classList.toggle('open', open); setGanttOpen(p.id, open);
+      smoothFold(card, $('.gt-full', card), open); setGanttOpen(p.id, open);
       tg.setAttribute('aria-expanded', open); tg.textContent = open ? '▴ סגירת הגאנט' : '▾ הגאנט המלא';
     });
     $$('[data-gadd]', el).forEach((b) => b.addEventListener('click', () => openGanttForm(p)));
@@ -7295,6 +7316,34 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     bubbleOut(el, now === true);
   }
 
+  // ---------- Smooth openings ----------
+  // They run only for what the user opens. A page that a sync draws again does not move.
+  const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SMOOTH = 'cubic-bezier(.22,1,.36,1)';
+  // Content that takes the place of other content (a tab, a list, table rows): fades in, rising a little.
+  function smoothIn(x, fadeOnly) {
+    if (!x || calmMotion()) return;
+    (x instanceof Element ? [x] : Array.from(x)).forEach((n) => n.animate([{ opacity: 0, transform: fadeOnly ? 'none' : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: SMOOTH }));
+  }
+  const FOLDED = { height: '0px', minHeight: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', overflow: 'hidden' };
+  // Something that opens in place: grows to its height, so what is under it slides down.
+  function smoothOpen(x) {
+    if (!x || calmMotion()) return;
+    x.getAnimations().forEach((a) => a.cancel());
+    x.animate([FOLDED, { height: x.offsetHeight + 'px', opacity: 1, overflow: 'hidden' }], { duration: 300, easing: SMOOTH });
+  }
+  // The way back: folds, and only then done() removes it. Skipped when it was drawn again or opened again meanwhile.
+  function smoothClose(x, done) {
+    if (!x || calmMotion()) { done(); return; }
+    x.getAnimations().forEach((a) => a.cancel());
+    const an = x.animate([{ height: x.offsetHeight + 'px', opacity: 1, overflow: 'hidden' }, FOLDED], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => { if (!x.isConnected || an.playState === 'idle') return; done(); an.cancel(); }, 210);
+  }
+  // A box that shows its body by the class "open".
+  function smoothFold(box, body, open) {
+    if (open) { box.classList.add('open'); smoothOpen(body); } else smoothClose(body, () => box.classList.remove('open'));
+  }
+
   // ---------- Moving between the pages ----------
   // Entering a project (or a client, a folder) from a bubble or a tile: it grows into the page. Going back to the page
   // it was opened from: that page is at the same scroll with the same bubble open, and the project shrinks into it.
@@ -7315,7 +7364,12 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     }
     if (!INNER_VIEWS.includes(to)) navBack = null;
     closeTaskBubble(); closeGroupBubble();
-    if (!goesBack) { render(); return; }
+    if (!goesBack) {
+      render();
+      if (to === 'mail') smoothIn(was === 'mail' ? $('#mbPanel') : content(), true); // it measures its place on the screen
+      else if (to !== 'dashboard') pageIn(); // the home page brings in its own sections
+      return;
+    }
     morphPage(content(), () => {
       if (goesBack.bub) { openGroupBubble(goesBack.bub.kind, goesBack.bub.key); cbub.el.classList.add('still'); }
       render(); window.scrollTo(0, goesBack.y);
@@ -7324,16 +7378,21 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       return goesBack.pid ? $(`.ptile[data-id="${id}"], .proj[data-id="${id}"], tr[data-pid="${id}"]`, content()) : null;
     });
   }
+  let pageInT = null;
+  function pageIn() {
+    const el = content(); clearTimeout(pageInT);
+    el.classList.remove('pg-in'); void el.offsetWidth; el.classList.add('pg-in');
+    pageInT = setTimeout(() => el.classList.remove('pg-in'), 350);
+  }
   // update() draws the new page and returns the element that `from` turns into.
   let morphEnd = null;
   function morphPage(from, update) {
     if (morphEnd) morphEnd();
     const el = content();
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return; }
+    const draw = () => { const t = update(), h = $('.home.enter', el); if (h) h.classList.remove('enter'); return t; }; // one move is enough
+    if (calmMotion()) { draw(); return; }
     if (!from || !from.isConnected || !document.startViewTransition) {
-      update();
-      el.classList.remove('pg-in'); void el.offsetWidth; el.classList.add('pg-in');
-      setTimeout(() => el.classList.remove('pg-in'), 350);
+      draw(); pageIn();
       return;
     }
     let named = from;
@@ -7343,7 +7402,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     from.style.viewTransitionName = 'page-morph';
     const vt = document.startViewTransition(() => {
       from.style.viewTransitionName = '';
-      const t = update();
+      const t = draw();
       if (t && morphEnd === end) { named = t; t.style.viewTransitionName = 'page-morph'; }
     });
     vt.ready.catch(() => {}); // skipped: the page is in the background, or another move started
@@ -7529,7 +7588,11 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $('[data-addtask]', el).addEventListener('click', () => openTaskForm(null, { projectId: p.id }));
       bindTaskCubes($('#projTasks', el));
       const td = $('[data-toggle-done]', el);
-      if (td) td.addEventListener('click', (e) => { e.preventDefault(); ui.projTaskDone = !ui.projTaskDone; render(); });
+      if (td) td.addEventListener('click', (e) => { 
+        e.preventDefault(); ui.projTaskDone = !ui.projTaskDone;
+        const cubes = () => $('[data-toggle-done] + .tcubes', el);
+        if (ui.projTaskDone) { render(); smoothOpen(cubes()); } else smoothClose(cubes(), render);
+      });
     } else if (sec === 'reports') {
       $('[data-addproto]', el).addEventListener('click', () => openProtocolForm(null, { projectId: p.id }));
       $('[data-addphoto]', el).addEventListener('click', (e) => protoPhotoMenu(e.currentTarget, p));
@@ -9359,7 +9422,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function renderAccounts(el) {
     const tab = ui.accTab === 'invoices' ? 'invoices' : 'ledgers';
     el.innerHTML = `<div class="toolbar"><div class="seg" id="accTabs">${[['ledgers', 'חשבונות יועצים לפי פרויקט'], ['invoices', 'חשבוניות']].map(([k, l]) => `<button data-acc="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="accBody"></div>`;
-    $$('#accTabs button', el).forEach((b) => b.addEventListener('click', () => { ui.accTab = b.dataset.acc; renderAccounts(el); }));
+    $$('#accTabs button', el).forEach((b) => b.addEventListener('click', () => { ui.accTab = b.dataset.acc; renderAccounts(el); smoothIn($('#accBody', el)); }));
     if (tab === 'ledgers') renderLedgers($('#accBody', el)); else renderInvoiceList($('#accBody', el));
   }
   function renderInvoiceList(el) {
@@ -9532,7 +9595,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       return `<div class="group-head"><h2>${esc(c)}</h2><span class="count">${ps.length} פרויקטים · שולם ${fmtMoney(cs.paid)} מתוך ${fmtMoney(cs.total)}</span></div>
         ${ps.map((p) => ledgerCardHtml(p, q)).join('')}`;
     }).join(''));
-    $$('#ledClients button', el).forEach((b) => b.addEventListener('click', () => { ui.ledClient = b.dataset.c; renderLedgers(el); }));
+    $$('#ledClients button', el).forEach((b) => b.addEventListener('click', () => { ui.ledClient = b.dataset.c; renderLedgers(el); smoothIn($('#ledList', el)); }));
     $('#ledQ', el).addEventListener('input', (e) => {
       ui.ledQ = e.target.value; const pos = e.target.selectionStart;
       renderLedgers(el); const i = $('#ledQ', el); i.focus(); i.setSelectionRange(pos, pos);
@@ -9629,11 +9692,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     </div>`;
   }
 
+  const ledNow = (pid) => $(`.ledger[data-pid="${CSS.escape(pid)}"]`, content()) || document.createElement('div'); // the card after a redraw
   function bindLedgerCards(box) {
     $$('.ledger', box).forEach((card) => {
       const p = byId(db.projects, card.dataset.pid);
       if (!p) return;
-      $('[data-ltoggle]', card).addEventListener('click', () => { ui.ledOpen = ui.ledOpen || {}; ui.ledOpen[p.id] = !ui.ledOpen[p.id]; render(); });
+      $('[data-ltoggle]', card).addEventListener('click', () => { 
+        ui.ledOpen = ui.ledOpen || {}; ui.ledOpen[p.id] = !ui.ledOpen[p.id];
+        if (ui.ledOpen[p.id]) { render(); smoothOpen($('.table-wrap', ledNow(p.id))); } else smoothClose($('.table-wrap', card), render);
+      });
       if (card.classList.contains('led-line')) {
         card.addEventListener('click', (e) => { if (!e.target.closest('a, button')) $('[data-ltoggle]', card).click(); });
         return;
@@ -9642,10 +9709,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('[data-ladd]', card).addEventListener('click', () => openLedgerRowForm(p, -1));
       $$('tr.lgroup', card).forEach((tr) => tr.addEventListener('click', () => {
         ui.ledGrpOpen = ui.ledGrpOpen || {}; ui.ledGrpOpen[tr.dataset.gk] = !ui.ledGrpOpen[tr.dataset.gk]; render();
+        const rows = []; let r = $(`tr.lgroup[data-gk="${CSS.escape(tr.dataset.gk)}"]`, ledNow(p.id));
+        while (r && (r = r.nextElementSibling) && !r.matches('.lgroup')) rows.push(r);
+        smoothIn(rows);
       }));
       $$('tr.lmain', card).forEach((tr) => tr.addEventListener('click', (e) => {
         if (e.target.closest('a, button')) return;
         const key = p.id + '/' + tr.dataset.row; ui.ledRowOpen = ui.ledRowOpen || {}; ui.ledRowOpen[key] = !ui.ledRowOpen[key]; render();
+        smoothIn($(`tr.ldetail[data-row="${tr.dataset.row}"]`, ledNow(p.id)));
       }));
       $$('tr.ldetail [data-ledit]', card).forEach((b) => b.addEventListener('click', () => openLedgerRowForm(p, Number(b.closest('tr').dataset.row))));
     });
@@ -10357,7 +10428,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // A click on the card opens it again in the edit panel (also after "סיום עריכה"); the arrow shows it in place.
       $('.proto-head', c).addEventListener('click', (e) => {
         if (e.target.closest('a')) return; // the PDF button on the side of the row
-        if (e.target.closest('.chev')) { ui.openProto = ui.openProto === pr.id ? null : pr.id; c.classList.toggle('open'); return; }
+        if (e.target.closest('.chev')) { const opens = ui.openProto !== pr.id; ui.openProto = opens ? pr.id : null; smoothFold(c, $('.proto-body', c), opens); return; }
         openProtocolForm(pr);
       });
       $('[data-edit]', c).addEventListener('click', () => openProtocolForm(pr));
@@ -10825,18 +10896,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <input class="input search" id="pq" placeholder="חיפוש בכל הסיכומים והדוחות..." value="${esc(ui.protoQ)}"></div>
       <div class="dp-status hint">${driveProtoStatusHtml()}</div>
       <div id="protoList">${body}</div>`;
-    $$('[data-pg]', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.pg; ui.protoOpenGroup = ''; ui.protoDateN = 80; renderProtocols(el); }));
+    const listIn = () => smoothIn($('#protoList', el));
+    $$('[data-pg]', el).forEach((b) => b.addEventListener('click', () => { ui.protoGroup = b.dataset.pg; ui.protoOpenGroup = ''; ui.protoDateN = 80; renderProtocols(el); listIn(); }));
     const dm = $('[data-datemore]', el); if (dm) dm.addEventListener('click', () => { ui.protoDateN = (ui.protoDateN || 80) + 80; renderProtocols(el); });
-    $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); window.scrollTo(0, 0); }));
-    const cb = $('[data-clback]', el); if (cb) cb.addEventListener('click', () => { ui.protoClient = ''; renderProtocols(el); });
+    $$('[data-cl]', el).forEach((t) => t.addEventListener('click', () => { ui.protoClient = t.dataset.cl; ui.protoOpenGroup = ''; renderProtocols(el); listIn(); window.scrollTo(0, 0); }));
+    const cb = $('[data-clback]', el); if (cb) cb.addEventListener('click', () => { ui.protoClient = ''; renderProtocols(el); listIn(); });
     const back = $('[data-tilesback]', el);
-    if (back) back.addEventListener('click', () => { ui.protoClient = openS ? slotClient(openS) : clientKey(openP) || '_none'; ui.protoOpenGroup = ''; renderProtocols(el); });
+    if (back) back.addEventListener('click', () => { ui.protoClient = openS ? slotClient(openS) : clientKey(openP) || '_none'; ui.protoOpenGroup = ''; renderProtocols(el); listIn(); });
     $$('[data-tile]', el).forEach((t) => t.addEventListener('click', (e) => {
       if (e.target.closest('a[target], a[data-nogo], button, a[href^="#client"]')) return;
       e.preventDefault();
       const a = e.target.closest('[data-tileproto]');
       ui.protoOpenGroup = t.dataset.tile; if (a) ui.openProto = a.dataset.tileproto;
-      renderProtocols(el); window.scrollTo(0, 0);
+      renderProtocols(el); listIn(); window.scrollTo(0, 0);
     }));
     $$('[data-pcedit]', el).forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation(); e.preventDefault();
@@ -10859,7 +10931,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         p.gdocId ? { label: '📝 פתיחת קובץ ה-Docs', fn: () => window.open(gdocUrl(p), '_blank', 'noopener') } : null,
         { sep: true },
         { label: '🔁 סוג המסמכים: ' + KIND_LABEL[other], fn: () => { p.docKind = other; save(); renderProtocols(el); toast('המסמכים של ' + p.name + ': ' + KIND_LABEL[other]); } },
-        { label: '📋 כל המסמכים של הפרויקט', fn: () => { ui.protoOpenGroup = p.id; renderProtocols(el); } },
+        { label: '📋 כל המסמכים של הפרויקט', fn: () => { ui.protoOpenGroup = p.id; renderProtocols(el); listIn(); } },
         { label: '🏗️ לדף הפרויקט', fn: () => { location.hash = projectHref(p); } },
       ].filter(Boolean), { align: 'end' });
     }));
@@ -15401,7 +15473,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const body = $('.mr-body', box);
         const show = () => { if (body.dataset.done) return; body.dataset.done = '1'; mailInline(m).then((cids) => mailFrame(body, m, cids)); };
         if (box.classList.contains('open')) show();
-        $('[data-toggle]', box).addEventListener('click', () => { box.classList.toggle('open'); if (box.classList.contains('open')) show(); });
+        $('[data-toggle]', box).addEventListener('click', () => { box.classList.toggle('open'); if (box.classList.contains('open')) { show(); smoothIn(body, true); } });
         $$('[data-file]', box).forEach((b) => b.addEventListener('click', () => {
           openMailFilePreview(m, m.files[Number(b.dataset.file)], b);
         }));
@@ -16665,7 +16737,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.dataset.rall) { mbReply(last, a.dataset.rall); return; }
       const box = a.closest('.mb-msg'); if (!box || !msgs) return;
       const m = msgs[Number(box.dataset.i)];
-      if (a.matches('[data-details]')) { e.stopPropagation(); const d = $('.mb-detail', box); d.hidden = !d.hidden; return; }
+      if (a.matches('[data-details]')) { e.stopPropagation(); const d = $('.mb-detail', box); d.hidden = !d.hidden; if (!d.hidden) smoothOpen(d); return; }
       if (a.matches('[data-mstar]')) { e.stopPropagation(); const on = m.labels.includes('STARRED'); m.labels = on ? m.labels.filter((l) => l !== 'STARRED') : m.labels.concat(['STARRED']); G.gmail.modifyMessage(m.id, on ? [] : ['STARRED'], on ? ['STARRED'] : []).then(() => { Object.values(M.cache).forEach((LL) => LL.threads.forEach((t) => { if (t.id === id) { t.starred = msgs.some((x) => x.labels.includes('STARRED')); t.labels = t.starred ? Array.from(new Set(t.labels.concat(['STARRED']))) : t.labels.filter((l) => l !== 'STARRED'); } })); }).catch((x) => toast(gErr(x))); mbDrawReader(panel); return; }
       if (a.matches('[data-mreply]')) { e.stopPropagation(); mbReply(m, 'reply'); return; }
       if (a.matches('[data-mmore]')) {
@@ -16690,7 +16762,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (e.target.closest('.mb-fdl') || !mailCanPreview(f)) { a.disabled = true; G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { a.disabled = false; }); return; }
         openMailFilePreview(m, f, a); return;
       }
-      if (a.matches('[data-toggle]') && !e.target.closest('button')) { box.classList.toggle('open'); if (box.classList.contains('open')) mbShowBody(box, m); mbRefreshHead(box, m); }
+      if (a.matches('[data-toggle]') && !e.target.closest('button')) { box.classList.toggle('open'); if (box.classList.contains('open')) { mbShowBody(box, m); smoothIn($$('.mb-mbody, .mb-files', box), true); } mbRefreshHead(box, m); }
     };
     if (!msgs) return;
     $$('.mb-msg.open', panel).forEach((box) => mbShowBody(box, msgs[Number(box.dataset.i)]));
@@ -17224,7 +17296,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
 
   // ---------- Modal ----------
-  let modalSubmit = null; let modalDelete = null; let modalOnClose = null; let modalBeforeClose = null; let modalGen = 0;
+  let modalSubmit = null; let modalDelete = null; let modalOnClose = null; let modalBeforeClose = null; let modalGen = 0; let modalOutT = null;
   let openRec = null; // the task / report open for editing: { gen, kind, id(), flush() }; a refresh opens it again
   function openModal(title, bodyHtml, onSubmit, onDelete, deleteNote) {
     $('#modalTitle').textContent = title;
@@ -17235,7 +17307,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const oldBody = $('#modalBody'), freshBody = oldBody.cloneNode(false);
     oldBody.replaceWith(freshBody);
     freshBody.innerHTML = bodyHtml;
-    $('#modalBg').classList.remove('soft');
+    clearTimeout(modalOutT); $('#modalBg').classList.remove('out');
     modalSubmit = onSubmit; modalDelete = onDelete; modalOnClose = null; modalBeforeClose = null; modalGen++;
     $('#modalForm button[type=submit]').textContent = 'שמירה'; $('#modalForm button[type=submit]').style.display = '';
     const del = $('#modalDelete');
@@ -17253,7 +17325,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     modalBeforeClose = null;
     const fn = modalOnClose; modalOnClose = null;
     if (fn) try { fn(); } catch (e) {}
-    $('#modalBg').classList.remove('show'); modalSubmit = modalDelete = null;
+    const bg = $('#modalBg');
+    if (bg.classList.contains('show') && !calmMotion()) { // stays a moment only to be seen going out (see modalGone)
+      bg.classList.add('out'); clearTimeout(modalOutT); modalOutT = setTimeout(() => bg.classList.remove('out'), 190);
+    }
+    bg.classList.remove('show'); modalSubmit = modalDelete = null;
+    if (bg.contains(document.activeElement)) document.activeElement.blur();
     refreshTaskBubble(); // what was typed in the form
   }
   // The form's fields, as the submit hands them over.
@@ -17417,6 +17494,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     });
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal()));
     $('#modalBg').addEventListener('mousedown', (e) => { if (e.target.id === 'modalBg') closeModal(); });
+    // While a closed form fades out nothing in it counts any more: no late change is saved, no second submit.
+    const modalGone = (e) => { if (!$('#modalBg').classList.contains('show')) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    ['input', 'change', 'submit', 'click', 'blur', 'focusout'].forEach((n) => $('#modalBg').addEventListener(n, modalGone, true));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
     $('#menuBtn').addEventListener('click', () => { $('#sidebar').classList.add('open'); $('#overlay').classList.add('show'); });
     $('#overlay').addEventListener('click', closeSidebar);
