@@ -1003,6 +1003,8 @@
   }
   async function readBuffer(id) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).arrayBuffer(); }
   // To the trash (can be restored from Drive's trash).
+  // Moves a file from one folder to another.
+  const move = (id, to, from) => patchFile(id, { addParents: to, removeParents: from });
   async function trash(id) { await api(await token(), `${DAPI}/${encodeURIComponent(id)}?supportsAllDrives=true`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
   async function remove(id) { await api(await token(), `${DAPI}/${encodeURIComponent(id)}?supportsAllDrives=true`, { method: 'DELETE' }); }
   async function readFile(id) { return (await api(await token(), `${DAPI}/${id}?alt=media`)).text(); }
@@ -1089,7 +1091,7 @@
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
-    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
+    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name) => childFolder(parentId, name, true),
       shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
       mine: { find: mineFind, read: sharedRead, write: mineWrite } },
   };
