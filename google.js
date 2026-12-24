@@ -499,7 +499,7 @@
     return {
       id, subject: hdr(target, 'Subject') || hdr(msgs[0], 'Subject'), messageId: mid, references: [hdr(target, 'References'), mid].filter(Boolean).join(' '),
       from: hdr(target, 'From'), to: hdr(target, 'To'), cc: hdr(target, 'Cc'), mine: !!mine, count: msgs.length, date: Number(target.internalDate) || 0,
-      last: { from: hdr(target, 'From'), date: Number(target.internalDate) || 0, html: b.html, text: b.text }, // quoted in the reply
+      last: { from: hdr(target, 'From'), date: Number(target.internalDate) || 0, html: b.html, text: b.text, files: b.files.map((f) => f.name) }, // the reply's text and quote
     };
   }
   const searchLink = (query) => 'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent((rec && rec.email) || '') + '#search/' + encodeURIComponent(query);
