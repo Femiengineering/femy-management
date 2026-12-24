@@ -1423,6 +1423,18 @@ details[open]::details-content { height: auto; opacity: 1; }
 .ai-suggest { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; background: var(--surface-2); }
 .ai-suggest button { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
 @media (max-width: 800px) { .ai-fab { left: 16px; bottom: 16px; } .ai-panel { left: 16px; right: 16px; width: auto; bottom: 80px; height: calc(100vh - 110px); } }
+/* On a wide screen: a side panel beside the page (the page gets narrower), that stays open from page to page. */
+#aiDock { display: none; }
+@media screen and (min-width: 1200px) {
+  #aiDock { display: inline-block; }
+  body.ai-side { --ai-w: 380px; }
+  body.ai-side .layout { padding-left: var(--ai-w); }
+  body.ai-side .ai-panel { left: 0; top: 0; bottom: 0; width: var(--ai-w); height: auto; max-height: none; border-width: 0 1px 0 0; border-radius: 0; box-shadow: none; animation: none; }
+  body.ai-side .ai-fab { display: none; }
+  body.ai-side .mb-dock { inset-inline-end: calc(var(--ai-w) + 16px); }
+  body.ai-side .fpv { left: var(--ai-w); }
+  body.ai-side .fpv:not(.show) { visibility: hidden; } /* closed, it would slide over the panel */
+}
 @media print { .ai-fab, .ai-panel { display: none !important; } }
 
 /* Sign-in and cloud */
@@ -2257,7 +2269,7 @@ html.fm-lock { overflow: hidden; }
   <button class="reload-fab" id="reloadFab" type="button" title="רענון האתר" aria-label="רענון האתר" onclick="location.reload()">⟳</button>
   <button class="ai-fab" id="aiFab" title="עוזר Claude" aria-label="עוזר Claude">✨</button>
   <div class="ai-panel" id="aiPanel" role="dialog" aria-label="עוזר Claude">
-    <div class="ai-head"><span>✨</span><strong>עוזר Claude</strong><button id="aiClear" title="שיחה חדשה">↺</button><button id="aiClose" title="סגירה">✕</button></div>
+    <div class="ai-head"><span>✨</span><strong>עוזר Claude</strong><button id="aiDock" title="מעבר בין חלונית צד לחלון צף">◧</button><button id="aiClear" title="שיחה חדשה">↺</button><button id="aiClose" title="סגירה">✕</button></div>
     <div class="ai-msgs" id="aiMsgs"></div>
     <div class="ai-suggest" id="aiSuggest"></div>
     <div class="ai-ctx" id="aiMailCtx" hidden></div>
@@ -13611,7 +13623,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   function aiCardHtml() {
     return `<h2>עוזר Claude</h2>
-        <p>העוזר (הכפתור ✨ בפינה) מקבל הנחיות מכל מסך: קורא את המייל הפתוח, ומציע משימות, מעקב, טיוטת תשובה, פגישה ביומן ותיוק של הקבצים שצורפו. כל פעולה מתבצעת רק אחרי אישור. הוא גם עונה על שאלות על הנתונים במערכת. אותו חיבור משמש גם לסריקת המיילים היומית. בכל שאלה נשלחים ל-Claude רשימת הפרויקטים והמשימות הפתוחות, ולפי הצורך גם פרטים נוספים והמייל הפתוח.</p>
+        <p>העוזר (הכפתור ✨ בפינה, שפותח במחשב חלונית צד קבועה) מקבל הנחיות מכל מסך: קורא את המייל הפתוח, ומציע משימות, מעקב, טיוטת תשובה, פגישה ביומן ותיוק של הקבצים שצורפו. כל פעולה מתבצעת רק אחרי אישור. הוא גם עונה על שאלות על הנתונים במערכת. אותו חיבור משמש גם לסריקת המיילים היומית. בכל שאלה נשלחים ל-Claude רשימת הפרויקטים והמשימות הפתוחות, ולפי הצורך גם פרטים נוספים והמייל הפתוח.</p>
         ${aiSrv.on ? `<p style="margin:0">✓ <b>פעיל לכל המשתמשים.</b> המפתח של החברה שמור בשרת, ואין צורך להזין כאן כלום.${G.silent() ? '' : ' כדי להשתמש בו במכשיר הזה, חברו את חשבון ה-Google.'}</p>`
     : `<p>מפתח Claude של החברה עוד לא הוגדר בשרת. מגדירים אותו פעם אחת לכל המשתמשים, לפי <a href="https://github.com/femiengineering/femy-management/blob/main/docs/CLAUDE-SETUP.md" target="_blank" rel="noopener">ההוראות</a>.</p>
         <details${getAiKey() ? ' open' : ''}><summary class="hint" style="cursor:pointer">בינתיים: מפתח אישי, ${CLOUD ? 'בפרופיל הפרטי שלכם' : 'רק בדפדפן הזה'}</summary>
@@ -14147,7 +14159,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   function initAi() {
     aiReset();
-    const panel = $('#aiPanel');
+    const panel = $('#aiPanel'), KEY = 'femy-ai-panel';
+    // side: beside the page (on a wide screen), or floating over it. Both are remembered on this device; only a side
+    // panel opens again by itself, since a floating one would cover the page.
+    let st = { side: true, open: false }; try { st = Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* ignore */ }
+    const wide = window.matchMedia('(min-width: 1200px)');
+    const draw = () => document.body.classList.toggle('ai-side', st.side && panel.classList.contains('show'));
+    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } };
+    if (st.side && st.open && wide.matches) panel.classList.add('show');
+    // Any closing or opening of the panel, from here or from elsewhere on the site.
+    new MutationObserver(() => { draw(); const open = panel.classList.contains('show'); if (wide.matches && st.open !== open) { st.open = open; keep(); } }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+    draw();
+    $('#aiDock').addEventListener('click', () => { st.side = !st.side; keep(); draw(); });
     $('#aiFab').addEventListener('click', () => { panel.classList.toggle('show'); if (panel.classList.contains('show')) { aiScreen(); $('#aiInput').focus(); } });
     $('#aiClose').addEventListener('click', () => panel.classList.remove('show'));
     $('#aiClear').addEventListener('click', aiReset);
