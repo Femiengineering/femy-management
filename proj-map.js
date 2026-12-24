@@ -116,6 +116,7 @@
     return { base, size: [s.x, s.y, s.z] };
   }
   function dropModel(m) {
+    if (m && m.stage) m.stage.dispose();
     if (m && m.obj) m.obj.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
       [].concat(o.material || []).forEach((x) => { Object.values(x).forEach((v) => { if (v && v.isTexture) v.dispose(); }); x.dispose(); });
@@ -204,13 +205,14 @@
             bld: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
           },
           terrain: { source: 'dem', exaggeration: 1 },
+          light: { anchor: 'map', position: [1.5, SUN.az, 90 - SUN.el], intensity: 0.35, color: '#fff6e8' },
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6ea' } },
             { id: 'osm', type: 'raster', source: 'osm' },
             { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.35 } },
             { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } },
             { id: 'veil', type: 'fill', source: 'veil', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0, 'fill-antialias': false } },
-            { id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'building', minzoom: 14.5, filter: BLD, paint: { 'fill-extrusion-color': '#f3f1ec', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.88 } },
+            { id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'building', minzoom: 14.5, filter: BLD, paint: { 'fill-extrusion-color': '#ebe4d6', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.96 } },
           ],
         },
       });
@@ -334,7 +336,8 @@
   }
   function pale() {
     const p = active && !placing && proj(active), out = p && at(p) ? siteOutline(p) : null;
-    const strength = placing ? 0.15 : edit ? 0.3 : 0.56; // less while the ground has to be seen well
+    const near = p && p.map.model && !p.map.model.hide && map.getZoom() > 16.5; // beside a model, the surroundings are pale but real
+    const strength = walk ? 0 : placing ? 0.15 : edit ? 0.3 : near ? 0.24 : 0.56; // less while the ground has to be seen well
     const sig = JSON.stringify([out, strength]); if (sig === veilSig) return; veilSig = sig;
     const box = [[25, 24], [45, 24], [45, 39], [25, 39], [25, 24]];
     const hole = (k) => {
@@ -570,9 +573,97 @@
     const h = (hits.length > 4 ? hits[hits.length >> 1] : alt) + 0.05;
     (v.slabs = v.slabs || {})[f.id] = { sig, h, up: h - alt }; return h;
   }
+  // ---------- Daylight ----------
+  // The sun of the satellite photos: measured by the shadows in them, a little before noon. (x east, y up, z south)
+  const SUN = { az: 162, el: 45 };
+  const sunDir = () => { const a = rad(SUN.az), e = rad(SUN.el); return new T3.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
+  // The light of the whole sky, brighter near the horizon, and of the ground under it. Glass and metal reflect it.
+  function skyLight(ren) {
+    const t = T3, sc = new t.Scene(), gen = new t.PMREMGenerator(ren);
+    const ball = new t.Mesh(new t.SphereGeometry(50, 32, 24), new t.ShaderMaterial({
+      side: t.BackSide, depthWrite: false, toneMapped: false,
+      vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 d; void main() { float h = normalize(d).y;
+        vec3 sky = mix(vec3(0.95, 0.98, 1.0), vec3(0.50, 0.62, 0.80), pow(clamp(h, 0.0, 1.0), 0.55)), land = vec3(0.42, 0.37, 0.30);
+        gl_FragColor = vec4(mix(land, sky, smoothstep(-0.04, 0.04, h)), 1.0); }`,
+    }));
+    sc.add(ball); const tex = gen.fromScene(sc, 0, 0.1, 100).texture;
+    ball.geometry.dispose(); ball.material.dispose(); gen.dispose(); return tex;
+  }
+  // The world of one model: the model, the sun with the shadows, and the shadows it casts on the photo of the ground.
+  function stage(ren, v, sky) {
+    const t = T3, [w, h, d] = v.size, scene = new t.Scene(), far = Math.hypot(w, h, d), sun = new t.DirectionalLight(0xfff1dc, 2.6);
+    scene.environment = sky; scene.environmentIntensity = 0.8; scene.add(v.base, sun, sun.target);
+    const max = Math.min(ren.capabilities.maxTextureSize, matchMedia('(pointer: coarse)').matches ? 2048 : 4096), c = sun.shadow.camera;
+    sun.target.position.set(0, h / 2, 0); sun.castShadow = true; sun.shadow.mapSize.set(max, max);
+    c.left = c.bottom = -far * 0.56; c.right = c.top = far * 0.56; c.near = far * 0.1; c.far = far * 2.4; c.updateProjectionMatrix();
+    sun.shadow.normalBias = far / max * 1.6; sun.shadow.bias = -0.0004; sun.shadow.radius = 2;
+    // A thin slab as large as the whole model, and larger than all the rest of it, is the ground around the building.
+    let slab = null, top = 0; const rest = new t.Box3(), box = new t.Box3(), s = new t.Vector3(); v.base.updateMatrixWorld(true);
+    v.base.traverse((o) => {
+      if (!o.isMesh) return;
+      box.setFromObject(o).getSize(s);
+      if (!slab && s.x > w * 0.95 && s.z > d * 0.95 && s.y < h * 0.05 && box.min.y < h * 0.1) { slab = o; top = box.max.y; } else rest.union(box);
+      const mats = [].concat(o.material || []); o.receiveShadow = true; o.castShadow = o !== slab && !mats.every((x) => x.transparent);
+      mats.forEach((x) => {
+        // What stands there today is often left as a grey block. It gets the light stone colour of the roofs in the photos.
+        if (/^existing|^context|קיים/i.test(x.name) && !x.map && x.color) { const q = x.color.getHSL({}); if (q.s < 0.12) x.color.setHSL(0.115, 0.17, clamp(q.l * 1.15, 0.2, 0.64)); }
+        ['map', 'normalMap', 'roughnessMap'].forEach((k) => { if (x[k]) { x[k].anisotropy = 8; x[k].needsUpdate = true; } });
+        if (x.transparent && x.roughness < 0.2) { x.envMapIntensity = 1.6; x.opacity = Math.max(x.opacity, 0.45); x.depthWrite = false; }
+      });
+    });
+    rest.getSize(s); if (slab && s.x * s.z > w * d * 0.85) { slab.castShadow = true; slab = null; } // it is the floor of the building
+    const hard = slab && slab.material, soft = slab && (Array.isArray(hard) ? hard.map((x) => fade(x, w, d)) : fade(hard, w, d));
+    const flat = (mat, y, order) => { const o = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat); o.position.y = y; o.renderOrder = order; scene.add(o); return o; };
+    const near = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 };
+    const cast = flat(new t.ShadowMaterial(Object.assign({ color: 0x10151f, opacity: 0.5 }, near)), 0, -2); cast.receiveShadow = true; cast.scale.set(far * 3, 1, far * 3);
+    const touch = contact(ren, v, slab), under = flat(new t.MeshBasicMaterial(Object.assign({ color: 0x10151f, alphaMap: touch.tex, opacity: 0.55, toneMapped: false }, near)), 0, slab ? 2 : -1);
+    under.scale.set(touch.w, 1, touch.d);
+    const small = new t.WebGLRenderTarget(4, 4), eye = new t.Camera(); let sig = '';
+    return {
+      scene,
+      light(m, cut) {
+        const k = m.s || 1, q = [m.rot, m.alt, k, cut].join(); if (q === sig) return; sig = q;
+        sun.position.copy(sunDir()).applyAxisAngle(new t.Vector3(0, 1, 0), rad(m.rot || 0)).multiplyScalar(far * 1.2); sun.position.y += h / 2;
+        const floor = (0.03 - (m.alt || 0)) / k; // the land itself, seen from inside the model
+        cast.position.y = floor; under.position.y = slab ? Math.max(top + 0.02 / k, floor) : floor;
+        if (slab) slab.material = cut ? hard : soft; // on an open floor it must stay under the plan
+        sun.castShadow = !cut; cast.visible = under.visible = !cut;
+        ren.shadowMap.needsUpdate = true; ren.setRenderTarget(small); ren.render(scene, eye); ren.setRenderTarget(null); // draws the shadows
+      },
+      dispose() { if (slab) { slab.material = hard; [].concat(soft).forEach((x) => x.dispose()); } sun.dispose(); small.dispose(); [cast, under].forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); touch.tex.dispose(); },
+    };
+  }
+  // The edge of the ground slab melts into the photo around it.
+  function fade(mat, w, d) {
+    const m = mat.clone(); m.transparent = true; m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -40; const soft = Math.min(w, d) * 0.14;
+    m.onBeforeCompile = (q) => {
+      q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSlab;').replace('#include <project_vertex>', '#include <project_vertex>\nvSlab = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSlab;').replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 edge = vec2(${(w / 2).toFixed(3)}, ${(d / 2).toFixed(3)}) - abs(vSlab.xz);
+        diffuseColor.a *= smoothstep(0.0, ${soft.toFixed(3)}, edge.x) * smoothstep(0.0, ${soft.toFixed(3)}, edge.y);`);
+    };
+    return m;
+  }
+  // The soft darkness where the walls meet the ground: the outline of the building from above, blurred.
+  function contact(ren, v, slab) {
+    const t = T3, N = 256, pad = 1.3, w = v.size[0] * pad, d = v.size[2] * pad, rt = new t.WebGLRenderTarget(N, N), sc = new t.Scene(), black = new t.MeshBasicMaterial({ color: 0xffffff, side: t.DoubleSide, toneMapped: false });
+    const c = new t.OrthographicCamera(-w / 2, w / 2, d / 2, -d / 2, 0, v.size[1] * 1.2); c.position.y = v.size[1] * 1.1; c.rotation.x = -Math.PI / 2; c.updateMatrixWorld();
+    const home = v.base.parent, seen = slab && slab.visible, px = new Uint8Array(N * N * 4), clips = ren.clippingPlanes;
+    sc.add(v.base); sc.overrideMaterial = black; if (slab) slab.visible = false; ren.clippingPlanes = [];
+    ren.setRenderTarget(rt); ren.clear(); ren.render(sc, c); ren.readRenderTargetPixels(rt, 0, 0, N, N, px); ren.setRenderTarget(null);
+    if (slab) slab.visible = seen; if (home) home.add(v.base); ren.clippingPlanes = clips; rt.dispose(); black.dispose();
+    let a = Float32Array.from({ length: N * N }, (_, i) => px[i * 4]);
+    const blur = (dx, dy, r) => { const o = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let n = 0; for (let k = -r; k <= r; k++) { const X = x + k * dx, Y = y + k * dy; if (X >= 0 && Y >= 0 && X < N && Y < N) n += a[Y * N + X]; } o[y * N + x] = n / (2 * r + 1); } a = o; };
+    const rx = clamp(Math.round(1.6 / guessScale(v.size) / w * N), 1, 24), ry = clamp(Math.round(1.6 / guessScale(v.size) / d * N), 1, 24);
+    for (let i = 0; i < 2; i++) { blur(1, 0, rx); blur(0, 1, ry); }
+    const out = new Uint8Array(N * N * 4); a.forEach((x, i) => { out.fill(Math.min(255, x), i * 4, i * 4 + 4); });
+    const tex = new t.DataTexture(out, N, N); tex.minFilter = tex.magFilter = t.LinearFilter; tex.needsUpdate = true;
+    return { tex, w, d };
+  }
   const CUT = 1.2; // meters above an open floor, where the model is cut so that its rooms are seen from above
   function modelLayer() {
-    let ren = null, scene = null, cam = null, sheet = null, knife = null;
+    let ren = null, scene = null, cam = null, sheet = null, knife = null, sky = null;
     return {
       id: 'models', type: 'custom', renderingMode: '3d',
       render(gl, args) {
@@ -582,34 +673,44 @@
         const t = T3;
         if (!ren) {
           ren = new t.WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true }); ren.autoClear = false;
-          scene = new t.Scene(); cam = new t.Camera();
-          scene.add(new t.HemisphereLight(0xffffff, 0x9a9488, 1.7));
-          const sun = new t.DirectionalLight(0xffffff, 1.6); sun.position.set(-60, 100, 70); scene.add(sun); // the sun is in the south
-          // The open floor covers what was drawn before it; the model is drawn after it, so its walls stand on the plan.
-          sheet = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, depthFunc: t.AlwaysDepth, side: t.DoubleSide }));
+          scene = new t.Scene(); cam = new t.Camera(); cam.matrixAutoUpdate = false;
+          ren.shadowMap.enabled = true; ren.shadowMap.type = t.PCFShadowMap; ren.shadowMap.autoUpdate = false;
+          ren.toneMapping = t.NeutralToneMapping;
+          sky = skyLight(ren);
+                    // The open floor covers what was drawn before it; the model is drawn after it, so its walls stand on the plan.
+          sheet = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, depthFunc: t.AlwaysDepth, side: t.DoubleSide, toneMapped: false })); scene.add(sheet);
           knife = new t.Plane(new t.Vector3(0, -1, 0), 0);
         }
         const view = new t.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
         ren.resetState();
-        const put = (c, h, k, rot, obj) => {
+        ren.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        const put = (c, h, k, rot, world) => {
           const o = L.MercatorCoordinate.fromLngLat(c, h), s = o.meterInMercatorCoordinateUnits() * k;
           cam.projectionMatrix = view.clone().multiply(new t.Matrix4().makeTranslation(o.x, o.y, o.z)).multiply(new t.Matrix4().makeScale(s, -s, s))
             .multiply(new t.Matrix4().makeRotationX(Math.PI / 2)).multiply(new t.Matrix4().makeRotationY(-rad(rot || 0)));
-          cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-          scene.add(obj); ren.render(scene, cam); scene.remove(obj);
+          // MapLibre gives one matrix for everything. The place of the eye is taken out of it, for the reflections and the glass.
+          const e = new t.Vector4(0, 0, 1, 0).applyMatrix4(cam.projectionMatrix.clone().invert());
+          cam.matrixWorld.makeTranslation(e.x / e.w, e.y / e.w, e.z / e.w); cam.projectionMatrix.multiply(cam.matrixWorld);
+          cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+          ren.render(world, cam);
         };
         list.forEach(({ m, f, v, s }) => {
           // While a floor is set in its place it is drawn on the ground itself, where its handles are.
           const g = land((m || f).c) - (f && edit ? f.alt || 0 : 0);
           if (s) {
             sheet.material.map = s.tex; sheet.material.opacity = align ? 0.6 : 1; sheet.material.needsUpdate = true;
-            sheet.scale.set(f.w, 1, f.w * f.ih / f.iw); put(f.c, g + onSlab(f, m, v), 1, f.rot, sheet);
+            sheet.scale.set(f.w, 1, f.w * f.ih / f.iw); put(f.c, g + onSlab(f, m, v), 1, f.rot, scene);
           }
           if (!v) return;
           const cut = f && !walk;
           if (cut) knife.constant = (onSlab(f, m, v) + CUT - (m.alt || 0)) / (m.s || 1);
           ren.clippingPlanes = cut ? [knife] : [];
-          put(m.c, g + (m.alt || 0), m.s || 1, m.rot, v.base);
+          // MapLibre draws into a part of the depth range. The shadows need all of it.
+          const depth = gl.getParameter(gl.DEPTH_RANGE); gl.depthRange(0, 1);
+          if (!v.stage) v.stage = stage(ren, v, sky);
+          v.stage.light(m, cut);
+          gl.depthRange(depth[0], depth[1]);
+          put(m.c, g + (m.alt || 0), m.s || 1, m.rot, v.stage.scene);
           ren.clippingPlanes = [];
         });
         ren.resetState();
