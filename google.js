@@ -495,7 +495,8 @@
   // (else the last mail the user sent, else the last mail). to / cc / from: its recipients, for "reply to all".
   async function thread(id) {
     const t = await json(GM + '/threads/' + encodeURIComponent(id) + '?format=full');
-    const msgs = t.messages || [];
+    // A draft left in the thread is not a mail to reply to.
+    const real = (t.messages || []).filter((m) => !(m.labelIds || []).includes('DRAFT')), msgs = real.length ? real : t.messages || [];
     const last = msgs[msgs.length - 1];
     const sent = msgs.filter((m) => (m.labelIds || []).includes('SENT'));
     const target = sent.filter((m) => hasFile(m.payload)).pop() || sent.pop() || last;
