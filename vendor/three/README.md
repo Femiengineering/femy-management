@@ -2,7 +2,7 @@
 (`npx esbuild entry.js --bundle --minify --format=esm --legal-comments=inline`) from:
 
 ```js
-export { Scene, Camera, Matrix4, Vector3, Box3, Group, Mesh, WebGLRenderer, AmbientLight, HemisphereLight, DirectionalLight, MeshStandardMaterial, DoubleSide, PlaneGeometry, MeshBasicMaterial, Texture, Plane, SRGBColorSpace, AlwaysDepth, Raycaster } from 'three';
+export { Scene, Camera, Matrix4, Vector3, Box3, Group, Mesh, WebGLRenderer, AmbientLight, HemisphereLight, DirectionalLight, MeshStandardMaterial, DoubleSide, PlaneGeometry, MeshBasicMaterial, Texture, Plane, SRGBColorSpace, AlwaysDepth, Raycaster, ShadowMaterial, PCFShadowMap, NeutralToneMapping, PMREMGenerator, WebGLRenderTarget, OrthographicCamera, DataTexture, SphereGeometry, ShaderMaterial, BackSide, Vector4, LinearFilter } from 'three';
 export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 export { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
