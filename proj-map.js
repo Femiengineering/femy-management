@@ -1,4 +1,4 @@
-/* The projects map (window.FemyMap): a map of Israel beside the list of projects.
+/* The projects map (window.FemyMap): a map of Israel over the whole screen, opened by a button.
  *
  * Every project can be marked on the map (p.map.lng / lat), and can have its siting plan laid on the ground
  * (p.map.plan) and a 3D model standing on it (p.map.model). Both show when the map comes close to the project.
@@ -10,8 +10,8 @@
  *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide } }
  *
  * The page gives it `host` (see init in index.html): the data, saving, choosing files. The libraries in vendor/
- * (MapLibre GL for the map, three.js for the models) load only when the map is shown. The element is made once and
- * is put back into the page on every redraw, so a sync does not move the map.
+ * (MapLibre GL for the map, three.js for the models) load only when the map is opened. The element is made once, and
+ * sits on the body, outside the page's content, so a redraw of the page does not move the map.
  */
 (function () {
   'use strict';
@@ -128,6 +128,7 @@
   let markers = [];           // the pins on the screen
   let active = '';            // the project the map is at
   let base = 'auto';          // 'auto' (a map from afar, a satellite photo from near), 'map', 'sat'
+  let d3 = true;              // the shape of the land and the buildings stand up
   let placing = '';           // the project that is being marked
   let edit = null;            // { pid, tab, marks: [] }
   let align = null;           // the two-point alignment: { pid, step, a, A, b }
@@ -139,13 +140,13 @@
   const proj = (id) => host.project(id);
   const at = (p) => (p && p.map && isFinite(p.map.lng) && isFinite(p.map.lat) && p.map.lng != null ? [p.map.lng, p.map.lat] : null);
   const modelKey = (m) => m.id + (m.z ? '|z' : '');
-  const isFull = () => !!root && root.isConnected && root.classList.contains('full');
+  const isFull = () => !!root && root.isConnected;
 
   function build() {
     root = document.createElement('section');
     root.className = 'fmap'; root.setAttribute('aria-label', 'מפת הפרויקטים');
     root.innerHTML = `<div class="fm-map" dir="ltr"></div>
-      <div class="fm-top"><button type="button" class="fm-b pri" data-f="place">📍 סימון פרויקט</button><span class="fm-seg"><button type="button" data-base="map">מפה</button><button type="button" data-base="sat">לוויין</button></span><span class="fm-sp"></span><button type="button" class="fm-b" data-f="israel" title="חזרה למפת כל הארץ">🇮🇱 כל הארץ</button><button type="button" class="fm-b" data-f="full"></button></div>
+      <div class="fm-top"><button type="button" class="fm-b pri" data-f="place">📍 סימון פרויקט</button><span class="fm-seg"><button type="button" data-base="map">מפה</button><button type="button" data-base="sat">לוויין</button></span><button type="button" class="fm-b tg on" data-f="d3" aria-pressed="true" title="תבליט השטח והבניינים בתלת מימד">3D</button><span class="fm-sp"></span><button type="button" class="fm-b" data-f="israel" title="חזרה למפת כל הארץ">🇮🇱 כל הארץ</button><button type="button" class="fm-b" data-f="close">✕ סגירה</button></div>
       <div class="fm-list" hidden></div>
       <div class="fm-msg" hidden></div>
       <div class="fm-edit" hidden></div>
@@ -156,33 +157,24 @@
         <button type="button" class="fm-b pri" data-f="unwalk">✕ סיום הליכה</button></div>
       <div class="fm-load">טוען את המפה...</div>`;
     root.addEventListener('click', onClick);
-    fullLabel();
   }
-  function fullLabel() { const b = $('[data-f="full"]'); b.textContent = root.classList.contains('full') ? '✕ סגירה' : '⛶ הגדלה'; b.title = root.classList.contains('full') ? 'חזרה לרשימת הפרויקטים' : 'המפה על כל המסך'; }
-  function setFull(on) {
-    if (root.classList.contains('full') === on) return;
-    if (!on) { endWalk(); stopPlacing(); stopEdit(); }
-    root.classList.toggle('full', on); document.documentElement.classList.toggle('fm-lock', on);
-    fullLabel(); touchMode();
-    if (map) map.resize();
+  // Takes the map off the screen. It keeps its place for the next time.
+  function close() {
+    if (!isFull()) return;
+    goLater = null; endWalk(); stopPlacing(); stopEdit(); toggleList(false);
+    root.remove(); document.documentElement.classList.remove('fm-lock');
     host.layers();
-  }
-  // On a phone, one finger on the small map scrolls the page; on the full screen it moves the map.
-  function touchMode() {
-    if (!map) return;
-    if (matchMedia('(pointer: coarse)').matches && !root.classList.contains('full')) map.cooperativeGestures.enable(); else map.cooperativeGestures.disable();
   }
 
   async function start() {
     try {
       await loadLib();
       map = new L.Map({
-        container: $('.fm-map'), bounds: ISRAEL, fitBoundsOptions: { padding: 12 },
+        container: $('.fm-map'), bounds: ISRAEL, fitBoundsOptions: { padding: 12 }, pitch: 30,
         minZoom: 5.5, maxZoom: 23, maxPitch: 80, maxBounds: [[28, 26.5], [42, 36.5]], renderWorldCopies: false, attributionControl: false,
         canvasContextAttributes: { antialias: true },
         locale: {
           'NavigationControl.ZoomIn': 'התקרבות', 'NavigationControl.ZoomOut': 'התרחקות', 'NavigationControl.ResetBearing': 'גרירה: סיבוב והטיה. לחיצה: חזרה לצפון', 'AttributionControl.ToggleAttribution': 'מקורות המפה', 'Map.Title': 'מפת הפרויקטים',
-          'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl וגלגלת להתקרבות', 'CooperativeGesturesHandler.MacHelpText': '⌘ וגלגלת להתקרבות', 'CooperativeGesturesHandler.MobileHelpText': 'שתי אצבעות להזזת המפה',
         },
         style: {
           version: 8,
@@ -191,11 +183,17 @@
             osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' },
             // blankTile=false: where there is no closer photo, the last one there is stays (and not a grey "no data" tile).
             sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false'], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+            dem: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a>' },
+            shade: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+            bld: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
           },
+          terrain: { source: 'dem', exaggeration: 1 },
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6ea' } },
             { id: 'osm', type: 'raster', source: 'osm' },
+            { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.35 } },
             { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } },
+            { id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'building', minzoom: 14.5, filter: BLD, paint: { 'fill-extrusion-color': '#e9e4da', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.88 } },
           ],
         },
       });
@@ -207,15 +205,45 @@
     map.addControl(new L.AttributionControl({ compact: true }), 'bottom-right');
     map.addControl(new L.ScaleControl({ maxWidth: 90 }), 'bottom-right');
     map.on('error', (e) => { console.warn('map', e && e.error && e.error.message); });
-    map.on('moveend', () => { if (!walk) near(); drawPins(); });
+    // MapLibre 5.24 stops following the height of the land when a flight starts, and does not start again when it
+    // ends: the camera would stay at sea level, under the ground of Jerusalem.
+    map.on('moveend', () => { map._elevationFreeze = false; map.triggerRepaint(); if (!walk) near(); drawPins(); });
     map.on('zoom', setBase);
     map.on('click', (e) => mapClick([e.lngLat.lng, e.lngLat.lat]));
     map.once('style.load', () => {
-      ready = true; $('.fm-load').hidden = true; setBase(); touchMode();
+      ready = true; $('.fm-load').hidden = true; setBase();
       map.addLayer(modelLayer());
       drawPins(); near();
       if (goLater) { const g = goLater; goLater = null; g(); }
     });
+  }
+  const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  const BLD = ['!=', ['get', 'hide_3d'], true];
+  // Walking is on flat ground: the floors of a model are flat, and the heights of the land are too coarse for eye height.
+  function setLand() {
+    const on = d3 && !walk;
+    if (!!map.getTerrain() !== on) map.setTerrain(on ? { source: 'dem', exaggeration: 1 } : null);
+    map.setLayoutProperty('bld', 'visibility', d3 ? 'visible' : 'none');
+    map.setLayoutProperty('shade', 'visibility', d3 && $('[data-base="map"]').classList.contains('on') ? 'visible' : 'none');
+  }
+  function toggle3d() {
+    d3 = !d3; const b = $('[data-f="d3"]'); b.classList.toggle('on', d3); b.setAttribute('aria-pressed', d3);
+    setLand(); if (!walk) map.easeTo({ pitch: d3 ? 55 : 0, bearing: d3 ? map.getBearing() : 0, animate: !calm() });
+  }
+  // The height of the land under a point, as the map shows it.
+  const land = (c) => (map.getTerrain() && map.queryTerrainElevation(c)) || 0;
+  // Where a plan or a model lies, the buildings that stand there today are not drawn.
+  let bldSig = '', bldT = null;
+  function clearSite(list) {
+    const boxes = [];
+    list.forEach((p) => {
+      const m = p.map, v = m.model && !m.model.hide && models.get(modelKey(m.model));
+      if (m.plan && !m.plan.hide) boxes.push(corners(m.plan));
+      if (v && v.size) { const s = m.model.s || 1, w = v.size[0] * s / 2, h = v.size[2] * s / 2; boxes.push([[-w, h], [w, h], [w, -h], [-w, -h]].map(([x, y]) => local(m.model.c, m.model.rot || 0, x, y))); }
+    });
+    const sig = JSON.stringify(boxes); if (sig === bldSig) return; bldSig = sig;
+    clearTimeout(bldT);
+    bldT = setTimeout(() => map.setFilter('bld', ['all', BLD].concat(boxes.map((b) => ['>', ['distance', { type: 'Polygon', coordinates: [b.concat([b[0]])] }], 0]))), 250);
   }
   let goLater = null;
   const whenReady = (fn) => { if (ready) fn(); else goLater = fn; };
@@ -227,6 +255,7 @@
     const v = (id, on) => { const w = on ? 'visible' : 'none'; if ((map.getLayoutProperty(id, 'visibility') || 'visible') !== w) map.setLayoutProperty(id, 'visibility', w); };
     v('osm', !sat); v('sat', sat);
     root.querySelectorAll('[data-base]').forEach((b) => b.classList.toggle('on', (b.dataset.base === 'sat') === sat));
+    setLand();
   }
 
   // ---------- The pins ----------
@@ -260,7 +289,7 @@
         el.innerHTML = `<i></i><span dir="rtl">${esc(p.name)}</span>`; el.title = [p.name, p.client, st.label].filter(Boolean).join(' · ');
         el.addEventListener('click', (e) => { e.stopPropagation(); if (!placing && !align) go(p.id); });
       }
-      markers.push(new L.Marker({ element: el, anchor: 'bottom' }).setLngLat(c).addTo(map));
+      markers.push(new L.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat(c).addTo(map));
     });
   }
 
@@ -282,7 +311,7 @@
     const flat = opts && opts.flat;
     const pad = { top: 80, bottom: 110, left: 40, right: edit && root.clientWidth > 700 ? 340 : 40 };
     const cam = any && map.cameraForBounds(reach(p), { padding: pad, maxZoom: 19.5 });
-    map.flyTo(Object.assign({ center: c, zoom: 17 }, cam ? { center: cam.center, zoom: cam.zoom } : {}, { pitch: flat ? 0 : has3 ? 60 : any ? 35 : 0, bearing: flat ? 0 : has3 ? -20 : 0, animate: !calm(), speed: 1.6, maxDuration: 3500 }));
+    map.flyTo(Object.assign({ center: c, zoom: 17 }, cam ? { center: cam.center, zoom: cam.zoom } : {}, { pitch: flat || !d3 && !has3 ? 0 : has3 ? 60 : 50, bearing: flat ? 0 : has3 ? -20 : 0, animate: !calm(), speed: 1.6, maxDuration: 3500 }));
     drawPins(); bar(); overlays();
   }
   // The project the map came close to becomes the active one.
@@ -356,6 +385,7 @@
       const pl = p.map.plan; if (pl && !pl.hide) drawPlan(p.id, pl);
       const m = p.map.model; if (m && !m.hide) needModel(m);
     });
+    clearSite(want);
     standing = Array.from(want).filter((p) => p.map.model && !p.map.model.hide).map((p) => p.map.model);
     // A model that is not in view stays a while; beyond four, the memory is freed.
     if (models.size > 4) models.forEach((v, k) => { if (!v.busy && !standing.some((m) => modelKey(m) === k)) { dropModel(v); models.delete(k); } });
@@ -379,7 +409,7 @@
       if (plans.get(id) !== v || !p || !p.map || !p.map.plan) { if (url.startsWith('blob:')) URL.revokeObjectURL(url); return; }
       v.url = url;
       map.addSource(k, { type: 'image', url, coordinates: corners(p.map.plan) });
-      map.addLayer({ id: k, type: 'raster', source: k, paint: { 'raster-opacity': p.map.plan.op || 0.85, 'raster-fade-duration': 0 } }, 'models');
+      map.addLayer({ id: k, type: 'raster', source: k, paint: { 'raster-opacity': p.map.plan.op || 0.85, 'raster-fade-duration': 0 } }, 'bld');
     }).catch((e) => { console.warn('plan', e); if (plans.get(id) === v) setTimeout(() => { if (plans.get(id) === v) plans.delete(id); }, 20000); });
   }
 
@@ -393,7 +423,7 @@
       const buf = await host.modelFile(m);
       v.obj = await readModel(buf, m.ext); Object.assign(v, standModel(v.obj, m.z));
     })().then(() => { v.busy = false; }, (e) => { console.warn('model', e); v.busy = false; v.err = (e && e.message) || 'שגיאה'; })
-      .then(() => { if (map) map.triggerRepaint(); bar(); if (edit) editPanel(); });
+      .then(() => { overlays(); bar(); if (edit) editPanel(); });
     return v.promise;
   }
   function modelLayer() {
@@ -413,7 +443,7 @@
         const view = new t.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
         ren.resetState();
         list.forEach(([m, v]) => {
-          const o = L.MercatorCoordinate.fromLngLat(m.c, m.alt || 0), s = o.meterInMercatorCoordinateUnits() * (m.s || 1);
+          const o = L.MercatorCoordinate.fromLngLat(m.c, land(m.c) + (m.alt || 0)), s = o.meterInMercatorCoordinateUnits() * (m.s || 1);
           cam.projectionMatrix = view.clone().multiply(new t.Matrix4().makeTranslation(o.x, o.y, o.z)).multiply(new t.Matrix4().makeScale(s, -s, s))
             .multiply(new t.Matrix4().makeRotationX(Math.PI / 2)).multiply(new t.Matrix4().makeRotationY(-rad(m.rot || 0)));
           cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
@@ -427,7 +457,7 @@
   // ---------- Walking inside the project ----------
   function startWalk() {
     const p = proj(active); if (!p || !at(p)) return;
-    stopEdit(); setFull(true);
+    stopEdit();
     // It starts a little south of the project, looking at it.
     const m = p.map, mo = m.model && !m.model.hide && models.get(modelKey(m.model)), c = mo && mo.size ? m.model.c : m.plan && !m.plan.hide ? m.plan.c : at(p);
     const back = mo && mo.size ? Math.hypot(mo.size[0], mo.size[2]) / 2 * (m.model.s || 1) + clamp(mo.size[1] * (m.model.s || 1) * 1.2, 8, 60) : 25;
@@ -436,7 +466,7 @@
     walk = { lng: s[0], lat: s[1], alt: 1.7, ground: (mo && mo.size && m.model.alt) || 0, bearing: 0, pitch: 88, keys: new Set(), last: 0 };
     ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard', 'boxZoom'].forEach((h) => map[h].disable());
     map.setMaxPitch(130); map.setMaxZoom(26); map.setCenterClampedToGround(false);
-    root.classList.add('walking'); $('.fm-walk').hidden = false;
+    setLand(); root.classList.add('walking'); $('.fm-walk').hidden = false;
     drawPins(); bar(); look();
     msg(matchMedia('(pointer: coarse)').matches ? 'החצים להליכה, גרירה על המסך להסתכלות, ⬆ ⬇ לשינוי גובה' : 'חצים או WASD להליכה, גרירה בעכבר להסתכלות, גלגלת לקדימה ואחורה, Q / E לשינוי גובה', 6000);
   }
@@ -469,7 +499,7 @@
     root.classList.remove('walking'); $('.fm-walk').hidden = true; msg('');
     map.transform.clearNearFarZOverride();
     map.jumpTo({ center: [w.lng, w.lat], zoom: 18.5, pitch: 55, bearing: w.bearing, elevation: 0 });
-    map.setCenterClampedToGround(true); map.setMaxPitch(80); map.setMaxZoom(23);
+    map.setCenterClampedToGround(true); map.setMaxPitch(80); map.setMaxZoom(23); setLand();
     drawPins(); bar();
   }
   const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyA: 'stepL', KeyD: 'stepR', KeyE: 'rise', PageUp: 'rise', KeyQ: 'sink', PageDown: 'sink', ShiftLeft: 'fast', ShiftRight: 'fast' };
@@ -551,7 +581,7 @@
   // ---------- Setting the plan and the model ----------
   function startEdit(id, tab) {
     const p = proj(id); if (!p || !at(p)) return;
-    endWalk(); stopPlacing(); setFull(true); active = id;
+    endWalk(); stopPlacing(); active = id;
     edit = { pid: id, tab: tab || (edit && edit.pid === id && edit.tab) || (p.map.plan || !p.map.model ? 'plan' : 'model'), marks: [] };
     bar(); editPanel(); overlays(); go(id, { flat: edit.tab === 'plan' });
   }
@@ -705,13 +735,14 @@
     switch (d.f) {
       case 'place': if (ready) { stopPlacing(); toggleList(); } break;
       case 'unplace': stopPlacing(); near(); break;
-      case 'israel': endWalk(); stopEdit(); stopPlacing(); if (ready) { active = ''; bar(); map.fitBounds(ISRAEL, { padding: 12, pitch: 0, bearing: 0, animate: !calm() }); } break;
-      case 'full': setFull(!root.classList.contains('full')); break;
+      case 'israel': endWalk(); stopEdit(); stopPlacing(); if (ready) { active = ''; bar(); map.fitBounds(ISRAEL, { padding: 12, pitch: d3 ? 30 : 0, bearing: 0, animate: !calm() }); } break;
+      case 'close': close(); break;
+      case 'd3': if (ready) toggle3d(); break;
       case 'walk': startWalk(); break;
       case 'unwalk': endWalk(); near(); break;
       case 'edit': startEdit(active); break;
       case 'done': stopEdit(); near(); break;
-      case 'open': if (p) { setFull(false); host.open(p.id); } break;
+      case 'open': if (p) { close(); host.open(p.id); } break;
       case 'align': startAlign(); break;
       case 'unalign': stopAlign(); break;
       case 'pickplan': stopAlign(); pickPlan(); break;
@@ -724,22 +755,22 @@
 
   window.FemyMap = {
     init(h) { host = h; },
-    // Puts the map into slot (a new element on every redraw of the page), with the projects of the list.
-    show(slot, list) {
+    // Puts the map on the screen, or draws it again after the data changed. id: comes to this project, or starts
+    // marking it when it is not on the map yet.
+    show(id) {
       if (!root) { build(); walkEvents(); }
-      slot.replaceWith(root); shown = list;
-      document.documentElement.classList.toggle('fm-lock', root.classList.contains('full'));
+      shown = host.projects();
+      if (!root.isConnected) { document.body.appendChild(root); document.documentElement.classList.add('fm-lock'); if (map) map.resize(); host.layers(); }
       if (!map && !libP) start();
-      if (!ready) return;
-      if (active && !proj(active)) { endWalk(); stopEdit(); active = ''; }
-      if (edit && !(proj(edit.pid) && at(proj(edit.pid)))) stopEdit();
-      if (placing && !proj(placing)) stopPlacing();
-      drawPins(); bar(); overlays(); if (edit) editPanel();
+      if (ready) {
+        if (active && !proj(active)) { endWalk(); stopEdit(); active = ''; }
+        if (edit && !(proj(edit.pid) && at(proj(edit.pid)))) stopEdit();
+        if (placing && !proj(placing)) stopPlacing();
+        drawPins(); bar(); overlays(); if (edit) editPanel();
+      }
+      if (id) whenReady(() => { if (at(proj(id))) go(id); else startPlacing(id); });
     },
-    // Opens the map at a project: comes to it, or starts marking it when it is not on the map yet.
-    open(id) { whenReady(() => { if (at(proj(id))) go(id); else startPlacing(id); }); },
-    // The page is about to show something else.
-    leave() { goLater = null; if (root) setFull(false); if (map) { endWalk(); stopPlacing(); stopEdit(); } },
-    isFull, exitFull() { if (walk) { endWalk(); near(); return; } setFull(false); }, el: () => root, parsePlace, fromItm,
+    // all: also from the middle of a walk, which otherwise only ends.
+    isFull, exitFull(all) { if (walk && !all) { endWalk(); near(); return; } close(); }, el: () => root, parsePlace, fromItm,
   };
 })();

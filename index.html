@@ -2099,11 +2099,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .content { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .toolbar > select.input { flex: 1 1 140px; }
 }
-/* The projects map: beside the list on a computer, above it on a phone */
-.proj-map-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 38%, 640px); gap: 16px; align-items: start; }
-.proj-map-grid > .pmg-list { min-width: 0; }
-.fmap { position: sticky; top: 14px; height: clamp(400px, calc(100vh - 245px), 760px); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #dfe6ea; box-shadow: var(--shadow); isolation: isolate; }
-.fmap.full { position: fixed; inset: 0; z-index: 47; height: auto; border: 0; border-radius: 0; }
+/* The projects map: over the whole screen, opened by its button */
+.fmap { position: fixed; inset: 0; z-index: 47; overflow: hidden; background: #dfe6ea; isolation: isolate; }
 html.fm-lock { overflow: hidden; }
 .fm-map { position: absolute; inset: 0; font-family: inherit; }
 .fmap.placing .maplibregl-canvas { cursor: crosshair; }
@@ -2150,6 +2147,7 @@ html.fm-lock { overflow: hidden; }
 .fm-op { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .fm-op input { width: 80px; }
 .fm-note { font-size: 12.5px; color: var(--muted); } .fm-note.bad, .fm-edit .bad { color: var(--red); }
 .fm-edit { position: absolute; top: 54px; inset-inline-start: 10px; z-index: 4; width: 290px; max-width: calc(100% - 20px); max-height: calc(100% - 96px); overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 6px 24px rgba(16,24,40,.28); font-size: 13.5px; }
+.fm-edit > * { flex-shrink: 0; }
 .fm-edit p { margin: 0; color: var(--muted); font-size: 13px; }
 .fm-eh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .fm-file { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2168,12 +2166,8 @@ html.fm-lock { overflow: hidden; }
 .mp-crop { position: relative; display: block; touch-action: none; cursor: crosshair; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; line-height: 0; user-select: none; -webkit-user-select: none; }
 .mp-crop canvas { width: 100%; height: auto; }
 .mp-crop i { position: absolute; border: 2px solid var(--primary); box-shadow: 0 0 0 4000px rgba(15,23,42,.45); }
-@media (max-width: 1100px) {
-  .proj-map-grid { grid-template-columns: minmax(0, 1fr); }
-  .fmap:not(.full) { position: relative; top: 0; order: -1; height: min(440px, 62vh); }
-}
 @media (max-width: 800px) {
-  .fmap.full .fm-top { top: calc(10px + env(safe-area-inset-top)); }
+  .fm-top { top: calc(10px + env(safe-area-inset-top)); }
   .fm-edit { top: auto; bottom: 10px; max-height: 46%; width: calc(100% - 20px); }
   .fm-bar { max-width: calc(100% - 20px); }
   .fm-top .fm-sp { display: none; } .fm-top .fm-b, .fm-top .fm-seg button { padding-inline: 7px; font-size: 12.5px; }
@@ -3218,8 +3212,8 @@ html.fm-lock { overflow: hidden; }
     else addBtn.style.display = 'none';
     document.body.classList.toggle('mail-mode', v === 'mail');
     viewNow = v;
-    if (v !== 'projects' && window.FemyMap) window.FemyMap.leave();
     VIEWS[v].render(content());
+    if (window.FemyMap && window.FemyMap.isFull()) window.FemyMap.show(); // what a sync changed
     closeSidebar();
   }
 
@@ -5018,9 +5012,6 @@ html.fm-lock { overflow: hidden; }
   }
 
   // ---------- The projects map (proj-map.js): what it needs from the page ----------
-  const pmapKey = 'femy-proj-map';
-  const pmapOn = () => { try { return localStorage.getItem(pmapKey) !== '0'; } catch (e) { return true; } };
-  const setPmapOn = (v) => { try { localStorage.setItem(pmapKey, v ? '1' : '0'); } catch (e) { /* ignore */ } };
   const pmapDrive = (p) => !!(p && p.driveFolder && GOOGLE && G.valid() && G.drive);
   if (window.FemyMap) window.FemyMap.init({
     projects: () => db.projects, project: (id) => byId(db.projects, id), save, toast, esc,
@@ -5028,6 +5019,8 @@ html.fm-lock { overflow: hidden; }
     open: (id) => goProject(id), layers: () => layerSync(), photo: (id) => photoGet(id),
     pickPlan: pmapPickPlan, pickModel: pmapPickModel, modelFile: pmapModelFile,
   });
+  // Opens the map over the page; id: at this project.
+  function pmapOpen(id) { window.FemyMap.show(id); smoothIn(window.FemyMap.el(), true); }
   // Choosing a file: from the device, or from the project's Drive folder -> { file } or { drive: f }, or null.
   function pmapPick(p, o) {
     return new Promise((res) => {
@@ -5211,8 +5204,6 @@ html.fm-lock { overflow: hidden; }
       db.tasks.forEach((t) => { const c = t.status !== 'done' && cnt.get(t.projectId); if (c) { c.open++; if (isOverdueTask(t)) c.late++; } });
       taskTiles = all.slice().sort((a, b) => cnt.get(b.id).open - cnt.get(a.id).open).map((p) => projTile(p, cnt.get(p.id))).join('');
     }
-    const mapOn = !ui.projEdit && !!window.FemyMap && pmapOn();
-    if (!mapOn && window.FemyMap) window.FemyMap.leave();
     el.innerHTML = `
       <div class="toolbar">
         <div class="seg" id="projViews"${ui.projEdit ? ' style="display:none"' : ''}><button data-v="client" class="${byClientView ? 'on' : ''}">לפי לקוח</button><button data-v="status" class="${byClientView || byTasksView ? '' : 'on'}">לפי סטטוס</button><button data-v="tasks" class="${byTasksView ? 'on' : ''}">לפי משימות</button></div>
@@ -5222,27 +5213,21 @@ html.fm-lock { overflow: hidden; }
         ${q || !all.length || byClientView || byTasksView || ui.projEdit ? '' : '<a href="#" class="hint" data-pg-all>פתיחת הכל</a>'}
         ${ui.projEdit ? '<button class="btn primary" id="projAddBtn">+ הוספת פרויקט</button>' : ''}
         <button class="btn${ui.projEdit ? ' primary' : ''}" id="projEditBtn" title="עריכת פרטי הפרויקטים, הוספת פרויקט וקישור לתיקייה ב-Drive">${ui.projEdit ? '✓ סיום עריכה' : '✏️ עריכה'}</button>
-        ${ui.projEdit || !window.FemyMap ? '' : `<button class="btn" id="projMapBtn" aria-pressed="${pmapOn()}" title="מפת הפרויקטים לצד הרשימה">🗺️ ${pmapOn() ? 'הסתרת המפה' : 'מפה'}</button>`}
+        ${window.FemyMap ? '<button class="btn sm" id="projMapBtn" title="מפת הפרויקטים, על כל המסך">🗺️ מפה</button>' : ''}
       </div>
-      <div class="${mapOn ? 'proj-map-grid' : ''}"><div class="pmg-list">
       ${ui.projEdit ? renderProjEdit(el, all) : all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : byTasksView ? `<div class="ptile-grid by-tasks">${taskTiles}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
-      </div>${mapOn ? '<div data-pmap-slot></div>' : ''}</div>
       <input type="file" accept="image/*" id="logoFile" hidden>`;
-    if (mapOn) {
-      window.FemyMap.show($('[data-pmap-slot]', el), all);
-      if (ui.mapGo) { window.FemyMap.open(ui.mapGo); ui.mapGo = ''; }
-    }
     const mb = $('#projMapBtn', el);
-    if (mb) mb.addEventListener('click', () => { if (pmapOn()) window.FemyMap.leave(); setPmapOn(!pmapOn()); renderProjects(el); });
+    if (mb) mb.addEventListener('click', () => pmapOpen());
     $('#prq', el).addEventListener('input', (e) => { ui.projQ = e.target.value; renderProjects(el); const i = $('#prq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
-    $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); smoothIn($('.pmg-list', el)); }));
+    $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); smoothIn($$('.toolbar ~ *', el)); }));
     // Open / close a row in place (no re-render) so it animates.
     const setOpen = (g, open) => { g.classList.toggle('open', open); $('.pgroup-head', g).setAttribute('aria-expanded', open); if (!q) ui.projOpen[g.dataset.pg] = open; };
     const allA = $('[data-pg-all]', el);
     const syncAll = () => { if (allA) allA.textContent = $$('.pgroup', el).every((g) => g.classList.contains('open')) ? 'סגירת הכל' : 'פתיחת הכל'; };
     $$('.pgroup', el).forEach((g) => $('.pgroup-head', g).addEventListener('click', () => { setOpen(g, !g.classList.contains('open')); syncAll(); }));
     if (allA) { syncAll(); allA.addEventListener('click', (e) => { e.preventDefault(); const open = !$$('.pgroup', el).every((g) => g.classList.contains('open')); $$('.pgroup', el).forEach((g) => setOpen(g, open)); syncAll(); }); }
-    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); smoothIn($('.pmg-list', el)); });
+    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); smoothIn($$('.toolbar ~ *', el)); });
     const pa = $('#projAddBtn', el);
     if (pa) pa.addEventListener('click', () => { ui.projNew = true; renderProjects(el); });
     if (ui.projEdit) wireProjEdit(el);
@@ -7710,6 +7695,7 @@ html.fm-lock { overflow: hidden; }
   function goProject(id, tile) { navFrom = tile; location.hash = 'project/' + encodeURIComponent(id); }
   function route() {
     const was = viewNow, to = currentView(), tile = navFrom; navFrom = null;
+    if (window.FemyMap) window.FemyMap.exitFull(true);
     const goesIn = INNER_VIEWS.includes(to) && !INNER_VIEWS.includes(was);
     const goesBack = INNER_VIEWS.includes(was) && navBack && navBack.view === to ? navBack : null;
     if (goesIn) {
@@ -7839,7 +7825,7 @@ html.fm-lock { overflow: hidden; }
       bindProjNewDoc(p, el);
       bindProjTpl(p, el);
       const pmp = $('[data-pmap]', el);
-      if (pmp) pmp.addEventListener('click', () => { setPmapOn(true); ui.projEdit = false; ui.projQ = ''; ui.mapGo = p.id; location.hash = 'projects'; });
+      if (pmp) pmp.addEventListener('click', () => { pmapOpen(p.id); });
       const pm = $('[data-pmail]', el);
       if (pm) pm.addEventListener('click', () => { ui.gMailQ = mailQ; });
       const pr = $('[data-pprog]', el);
