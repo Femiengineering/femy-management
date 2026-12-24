@@ -14940,11 +14940,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // The text of the previous report's mail as it was written (its formatting too), with only its date changed to
   // day (YYYY-MM-DD): without the mails quoted in it and without the signature, which the compose window adds.
-  // '' when there is no text. last: { html, text, date, files: names }, as in G.gmail.thread.
+  // '' when there is no text. last: { html, text, date, files: names, sent: the user's mails in the thread }, as in G.gmail.thread.
   function prevReportHtml(last, day, sig) {
     const doc = new DOMParser().parseFromString(last.html || esc(last.text || '').replace(/\r?\n/g, '<br>'), 'text/html'), b = doc.body;
+    const flat = (x) => String(x || '').replace(/[\s\u200e\u200f\u202a-\u202e]+/g, ''), parse = (x) => new DOMParser().parseFromString(x || '', 'text/html').body;
+    // The signatures of the earlier mails: the user's signature may have changed since, and only the current one is added.
+    const SIGS = '.gmail_signature,.gmail_signature_prefix,[data-femy-sig]', nowSig = parse(sig);
+    const ends = [doc.body].concat((last.sent || []).map(parse)).flatMap((x) => $$('.gmail_signature,[data-femy-sig]', x).map((y) => flat(y.textContent)))
+      .concat([nowSig.textContent, 'בברכה,' + ((me && me.name) || '') + 'פמי הנדסה בע"מ', 'בברכה,פמי הנדסה בע"מ'].map(flat)).filter(Boolean);
     $$('script,style,meta,link,title,iframe,object,form,.gmail_quote,.gmail_quote_container,.gmail_attr,blockquote,img[src^="cid:"]', b).forEach((x) => x.remove());
-    if (sig) $$('.gmail_signature,.gmail_signature_prefix,[data-femy-sig]', b).forEach((x) => x.remove());
+    $$(SIGS, b).forEach((x) => x.remove());
     $$('*', b).forEach((x) => Array.from(x.attributes).forEach((a) => { if (/^on|^id$/i.test(a.name) || /^\s*javascript:/i.test(a.value)) x.removeAttribute(a.name); }));
     b.normalize();
     const nodes = () => { const w = doc.createTreeWalker(b, NodeFilter.SHOW_TEXT), out = []; while (w.nextNode()) out.push(w.currentNode); return out; };
@@ -14952,14 +14957,30 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // An earlier mail that is in the text itself, not marked as a quote.
     const q = nodes().find((n) => /^[\s\u200e\u200f\u202a-\u202e>]*(?:בתאריך [\s\S]{0,80}מאת|On [\s\S]{0,80}wrote:|-{2,}\s*(?:Original|Forwarded|הודעה)|From:|מאת:)/.test(n.nodeValue));
     if (q) cutFrom(q);
-    // A signature typed as text at the end: the Gmail one, or the sign-off the site used to write.
-    const flat = (x) => String(x || '').replace(/[\s\u200e\u200f\u202a-\u202e]+/g, '');
-    const sd = new DOMParser().parseFromString(sig || '', 'text/html');
-    const ends = [flat(sd.body.textContent), flat('בברכה,' + ((me && me.name) || '') + 'פמי הנדסה בע"מ'), flat('בברכה,פמי הנדסה בע"מ')].filter(Boolean);
+    // A signature kept as plain text at the end: one of those above, or the sign-off the site used to write.
     for (let again = true; again;) {
       again = false; const all = nodes(); let t = '';
       for (let i = all.length - 1; i >= 0 && t.length < 2000; i--) { t = flat(all[i].nodeValue) + t; if (ends.includes(t)) { cutFrom(all[i]); again = true; break; } }
     }
+    // One that is not known (an older signature, as text): what follows a closing line ("בברכה,"), or from the first
+    // line that is also in the current signature (the name, the company).
+    const linesOf = (root) => {
+      const out = []; let cur = null;
+      const walk = (n) => {
+        if (n.nodeType === 3) { if (flat(n.nodeValue)) { if (!cur) out.push(cur = { first: n, text: '' }); cur.last = n; cur.text += n.nodeValue; } return; }
+        const block = /^(BR|DIV|P|TABLE|TR|TD|UL|OL|LI|H[1-6]|HR)$/.test(n.nodeName);
+        if (block) cur = null; n.childNodes.forEach(walk); if (block) cur = null;
+      };
+      root.childNodes.forEach(walk); return out;
+    };
+    const CLOSE = /^[\s\u200e\u200f\u202a-\u202e]*(?:בברכה|בכבוד רב|(?:best |kind )?regards|--)(?![\u05d0-\u05eaa-z])/i;
+    const sigLines = linesOf(nowSig).map((x) => flat(x.text)).filter((x) => x.length > 2 && !CLOSE.test(x));
+    const ls = linesOf(b), from = Math.max(1, ls.length - 12), tail = (k) => ls.slice(k).every((x) => x.text.trim().length < 80);
+    const c = ls.findIndex((x, k) => k >= from && CLOSE.test(x.text) && x.text.trim().length < 40 && tail(k));
+    if (c > 0) {
+      if (CLOSE.test(nowSig.textContent.trim()) || /^\s*--/.test(ls[c].text)) cutFrom(ls[c].first); // the current signature has a closing of its own
+      else { const r = doc.createRange(); r.setStartAfter(ls[c].last); r.setEnd(b, b.childNodes.length); r.deleteContents(); }
+    } else { const k = ls.findIndex((x, n) => n >= from && sigLines.includes(flat(x.text)) && tail(n)); if (k > 0) cutFrom(ls[k].first); }
     while (b.lastChild && !flat(b.lastChild.textContent) && !(b.lastChild.querySelector && b.lastChild.querySelector('img'))) b.lastChild.remove();
     if (!flat(b.textContent)) return '';
     // The previous report's date: the one in its file's name when the text has it, else the date nearest to the mail's.
