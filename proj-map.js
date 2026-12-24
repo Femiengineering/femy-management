@@ -181,6 +181,7 @@
   async function start() {
     try {
       await loadLib();
+      L.addProtocol('flat', async (q, ab) => { const [z, x, y] = q.url.split('/').slice(-3).map(Number); return { data: await flatTile(z, x, y, ab && ab.signal) }; });
       map = new L.Map({
         container: $('.fm-map'), bounds: ISRAEL, fitBoundsOptions: { padding: 12 }, pitch: 30,
         minZoom: 5.5, maxZoom: 23, maxPitch: 80, maxBounds: [[28, 26.5], [42, 36.5]], renderWorldCopies: false, attributionControl: false,
@@ -197,8 +198,8 @@
             osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' },
             // blankTile=false: where there is no closer photo, the last one there is stays (and not a grey "no data" tile).
             sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false'], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
-            dem: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a>' },
-            shade: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+            dem: { type: 'raster-dem', tiles: [demUrl()], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a>' },
+            shade: { type: 'raster-dem', tiles: [demUrl()], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
             veil: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 18, tolerance: 0.1 },
             bld: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
           },
@@ -234,6 +235,54 @@
     });
   }
   const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  // The heights of the land come from a coarse survey (a point every 8 meters, often with a building that stood there), so
+  // a model could sink into a slope that is not there. Under a model, and 10 meters around it, the land is flat at the
+  // height of its middle, and joins the land around it over the next 40.
+  let sites = [];  // { c, rot, w, d (half sizes, meters) }
+  let siteSig = '';
+  const demUrl = () => 'flat://' + encodeURIComponent(siteSig) + '/{z}/{x}/{y}';
+  const tileOf = (c, z) => { const n = 2 ** z; return [(c[0] + 180) / 360 * n, (1 - Math.asinh(Math.tan(rad(c[1]))) / Math.PI) / 2 * n]; };
+  const demTile = (z, x, y, signal) => fetch(DEM.replace('{z}', z).replace('{x}', x).replace('{y}', y), { signal }).then((q) => { if (!q.ok) throw new Error('HTTP ' + q.status); return q.arrayBuffer(); });
+  async function demPixels(buf) {
+    const im = await createImageBitmap(new Blob([buf]), { colorSpaceConversion: 'none' }), c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); return { c, g, d: g.getImageData(0, 0, c.width, c.height) };
+  }
+  const heights = new Map(); // place -> its height, as a promise
+  function heightAt(p) {
+    const k = p.join(); if (heights.has(k)) return heights.get(k);
+    const h = (async () => {
+      const [x, y] = tileOf(p, 14), t = await demPixels(await demTile(14, Math.floor(x), Math.floor(y))), w = t.c.width;
+      const i = (Math.min(w - 1, Math.floor((y % 1) * w)) * w + Math.min(w - 1, Math.floor((x % 1) * w))) * 4, a = t.d.data;
+      return a[i] * 256 + a[i + 1] + a[i + 2] / 256;
+    })();
+    heights.set(k, h); h.catch(() => heights.delete(k)); return h;
+  }
+  async function flatTile(z, x, y, signal) {
+    const buf = await demTile(z, x, y, signal), n = 2 ** z, px = 40075016.686 / n / 256 * Math.cos(rad(31.5));
+    const here = sites.filter((s) => { const [sx, sy] = tileOf(s.c, z), far = (Math.hypot(s.w, s.d) + 50) / px / 256; return sx > x - far && sx < x + 1 + far && sy > y - far && sy < y + 1 + far; });
+    if (!here.length) return buf;
+    const hs = await Promise.all(here.map((s) => heightAt(s.c))), t = await demPixels(buf), a = t.d.data, W = t.c.width;
+    here.forEach((s, k) => {
+      const [sx, sy] = tileOf(s.c, z), cos = Math.cos(rad(s.rot)), sin = Math.sin(rad(s.rot)), m = px * 256 / W;
+      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
+        const e = (i + 0.5 - (sx - x) * W) * m, u = (j + 0.5 - (sy - y) * W) * m; // meters east and south of the middle
+        const off = Math.max(Math.abs(e * cos + u * sin) - s.w, Math.abs(-e * sin + u * cos) - s.d); if (off > 50) continue;
+        const o = (j * W + i) * 4, f = clamp((50 - off) / 40, 0, 1), v = (a[o] * 256 + a[o + 1] + a[o + 2] / 256) * (1 - f) + hs[k] * f;
+        a[o] = Math.floor(v / 256); a[o + 1] = Math.floor(v % 256); a[o + 2] = Math.floor((v % 1) * 256);
+      }
+    });
+    t.g.putImageData(t.d, 0, 0);
+    return (await new Promise((res) => t.c.toBlob(res))).arrayBuffer();
+  }
+  function flatLand(list) {
+    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2 } : null; }).filter(Boolean);
+    // A model out of view keeps its flat land, so going around the map does not load the heights again and again.
+    sites.forEach((s) => { if (now.length < 6 && !now.some((q) => Math.hypot(...metersBetween(q.c, s.c)) < 200) && !edit) now.push(s); });
+    const sig = now.map((s) => [s.c[0].toFixed(5), s.c[1].toFixed(5), Math.round(s.rot), Math.round(s.w), Math.round(s.d)].join()).sort().join(';');
+    if (sig === siteSig || (edit && edit.drag)) return;
+    sites = now; siteSig = sig;
+    ['dem', 'shade'].forEach((k) => map.getSource(k).setTiles([demUrl()]));
+  }
   const BLD = ['!=', ['get', 'hide_3d'], true];
   // Walking is on flat ground: the floors of a model are flat, and the heights of the land are too coarse for eye height.
   function setLand() {
@@ -445,7 +494,7 @@
       const pl = p.map.plan; if (pl && !pl.hide) drawPlan(p.id, pl);
       const m = p.map.model; if (m && !m.hide) needModel(m);
     });
-    clearSite(want); pale();
+    clearSite(want); flatLand(Array.from(want)); pale();
     standing = Array.from(want).map((p) => ({ m: p.map.model && !p.map.model.hide ? p.map.model : null, f: floorOf(p) }));
     const fk = new Set(standing.filter((x) => x.f).map((x) => { needFloor(x.f); return floorKey(x.f); }));
     if (sheets.size > 3) sheets.forEach((v, k) => { if (!v.busy && !fk.has(k)) { if (v.tex) v.tex.dispose(); sheets.delete(k); } });
@@ -901,10 +950,11 @@
     if (!r || !p || !at(p)) return;
     const old = p.map.model, m = { id: r.id, name: r.name, ext: r.ext, c: old ? old.c : p.map.plan ? p.map.plan.c : at(p), rot: old ? old.rot : 0, s: 1, alt: 0 };
     if (r.ext === 'stl') m.z = true; // drawn with Z as the height
-    p.map.model = m;
+    p.map.model = m; host.save(); // saved before it is read: a sync that comes meanwhile puts back what was saved
     if (edit && edit.pid === id) { edit.tab = 'model'; edit.on = ''; editPanel(); }
     await needModel(m);
-    const v = models.get(modelKey(m)); if (v && v.size) m.s = guessScale(v.size);
+    const v = models.get(modelKey(m)), q = proj(id), now = q && q.map && q.map.model;
+    if (v && v.size && now && now.id === m.id) now.s = guessScale(v.size);
     host.save(); if (edit && edit.pid === id) { editPanel(); go(id); }
     if (v && !v.err) host.toast('המודל הוצב על השטח');
   }

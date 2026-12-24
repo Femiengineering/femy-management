@@ -2864,6 +2864,7 @@ html.fm-lock { overflow: hidden; }
       ss.fileId = file ? file.id : ''; ss.mod = file ? file.modifiedTime || '' : '';
       ss.ahead = viaServer ? push : false;
       ss.synced = true; ss.last = Date.now(); ss.err = '';
+      if (!viaServer) setTimeout(placeMapModels, 0); // only over what the shared file has now
     } catch (e) {
       if (viaServer) {
         ss.err = e && e.message === 'server_old' ? '' : (e && e.message) || 'שרת הסנכרון לא זמין';
@@ -9399,6 +9400,25 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     (db.invoices || []).forEach((x) => { if (ids.has(x.projectId)) x.projectId = ''; });
     lk.forEach((k) => delete logos[k]);
     save(); render();
+  }
+  // 3D models placed by the coordinates of the project's own drawings (mapModels in drive-projects.json). Each is put
+  // on the map once for everyone: the project keeps the mark (map.set), so what is changed or removed later stays so.
+  // It runs after a sync, over the shared projects, so an old copy in one browser does not bring it back.
+  let mapModelsDone = false;
+  async function placeMapModels() {
+    if (mapModelsDone || !isAdmin() || db.demo) return;
+    mapModelsDone = true;
+    let list;
+    try { list = (await (await fetch('projects/drive-projects.json', { cache: 'no-cache' })).json()).mapModels; } catch (e) { mapModelsDone = false; return; }
+    let n = 0;
+    (list || []).forEach((x) => {
+      const p = byId(db.projects, x.id); if (!p || (p.map && p.map.set === x.set)) return;
+      const old = p.map && p.map.model, m = Object.assign({}, x.model);
+      if (old && old.name !== m.name) return; // another model was chosen for it
+      if (old) m.id = old.id.startsWith('local-') ? m.id : old.id;
+      p.map = Object.assign({ lng: x.model.c[0], lat: x.model.c[1] }, p.map, { model: m, set: x.set }); n++;
+    });
+    if (n) { save(); render(); }
   }
   async function importDriveProjects(manual) {
     if (!isAdmin()) return;
