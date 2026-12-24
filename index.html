@@ -14984,6 +14984,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const files = await o.files(), f = o.fields(th, opens);
         mbCompose({ to: f.to, cc: f.cc, subject: f.subject, text: f.text, fwdFiles: files.map((x) => ({ name: x.name, blob: x.blob, size: x.blob.size })),
           threadId: th ? th.id : undefined, inReplyTo: th ? th.messageId : undefined, references: th ? th.references : undefined, draftNow: true,
+          kind: th ? 'replyall' : undefined, quote: th && th.last ? mbQuote(th.last) : '', foldQuote: true,
           // Only when Gmail took the mail: a mail window closed without sending stays a draft and changes nothing.
           onSent: (r, m) => {
             const tid = (r && (r.threadId || (r.message && r.message.threadId))) || (th && th.id), now = mailThGet(o.slot);
@@ -15000,22 +15001,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('[data-rmthread]', body).addEventListener('click', () => go(true));
     $('[data-rmedit]', body).addEventListener('click', pick);
   }
-  // The text of the mail. In the project's thread: the usual text, as in the last mail the user sent there, with
-  // this report's date and number (else a standard "an update" text). In a new thread: a standard text that
-  // opens the project's thread.
-  function protoMailBody(pr, prevText, inThread, opens) {
-    const [y, mo, d] = (pr.date || todayStr()).split('-');
+  // The text of the mail: a short standard text with this report's name and date. In a thread the mail is a reply
+  // to all, so the previous mail is quoted under it (reportMail) and its text is not copied into this one.
+  function protoMailBody(pr, inThread, opens) {
     const no = protoNo(pr);
-    let t = String(prevText || '').replace(/\r/g, '');
-    // Only what the user wrote: not the quoted earlier mails.
-    const cut = t.search(/\n[^\n]*(?:wrote:|כתב\/ה:|כתב:|נכתב:)\s*\n|\n-{2,}\s*Original Message|\n-{5,}\s*Forwarded|\nFrom: |\nמאת: /);
-    if (cut > 0) t = t.slice(0, cut);
-    t = t.split('\n').filter((l) => !/^\s*>/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-    if (t) {
-      t = t.replace(/\b(\d{1,2})([./])(\d{1,2})\2(\d{4}|\d{2})\b/g, (m, a, sep, b, yy) => [+d, +mo].map((x, i) => (String(i ? b : a).length === 2 ? String(x).padStart(2, '0') : String(x))).join(sep) + sep + (yy.length === 4 ? y : y.slice(2)));
-      if (no) t = t.replace(/((?:דוח|דו"ח|ד"ח|סיכום|פרוטוקול)[^\d\n]{0,25}?(?:מס['׳"]?\.?|מספר|#)?\s*)(\d{1,3})(?![\d./])/g, (m, pre, n) => pre + (n.length > 1 ? no.padStart(n.length, '0') : String(parseInt(no, 10))));
-      return t;
-    }
     const pj = byId(db.projects, pr.projectId);
     const what = pr.template === 'supervision' ? 'דוח פיקוח' + (no ? ' מס\' ' + no : '') : pr.template === 'meeting' ? 'סיכום פגישה' + (no ? ' מס\' ' + no : '') + (pr.title ? ' - ' + pr.title : '') : 'פרוטוקול ' + (pr.title || '');
     const sign = `\n\nבברכה,\n${(me && me.name) || ''}\nפמי הנדסה בע"מ`;
@@ -15059,7 +15048,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const to = rc.to ? list(rc.to) : list(pr.emailTo).length ? list(pr.emailTo) : list(st.emailTo), has = to.map((x) => x.toLowerCase());
         return { to: to.join(', '), cc: list([rc.cc, st.emailCc].filter(Boolean).join(',')).filter((x) => !has.includes(x.toLowerCase())).join(', '),
           subject: t && t.subject ? reSubject(t.subject) : [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - '),
-          text: protoMailBody(pr, t && t.text, !!t, opens) };
+          text: protoMailBody(pr, !!t, opens) };
       },
       files: async () => [await protoMailAttachment(pr)],
       sent: (to) => { const now = byId(db.protocols, pr.id) || pr; if (to) now.emailTo = to; if (!protoSent(now)) protoMarkSent(now); },
@@ -18040,7 +18029,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       mbDock().appendChild(el); mbWins.push(api);
       setTimeout(() => (o.to ? (subjInp && !subjInp.value ? subjInp : ed) : null) ? (subjInp && !subjInp.value ? subjInp.focus() : ed.focus()) : to.focus(), 50);
     }
-    if (o.quote && !inline) { ed.innerHTML += o.quote; o.quote = ''; const q = $('[data-showquote]', el); if (q) q.remove(); }
+    if (o.quote && !inline && !o.foldQuote) { ed.innerHTML += o.quote; o.quote = ''; const q = $('[data-showquote]', el); if (q) q.remove(); }
     // A mail the site prepared (a summary / report with its PDF): saved at once as a Gmail draft, in its thread,
     // so it is in "טיוטות" in Gmail too, before anything is typed in it.
     if (o.draftNow && !S.draftId) { S.dirty = true; save(); }

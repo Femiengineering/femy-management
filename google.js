@@ -482,14 +482,7 @@
   // The newest thread with a mail the user sent that matches a Gmail search, or null.
   const findSent = (query) => findThread('in:sent ' + query);
   const hdr = (m, name) => ((m && m.payload && m.payload.headers) || []).reduce((v, x) => (!v && x.name.toLowerCase() === name.toLowerCase() ? x.value : v), '');
-  function partText(p, type) {
-    if (!p) return '';
-    if (p.mimeType === type && p.body && p.body.data) return partDecode(p);
-    for (const c of p.parts || []) { const t = partText(c, type); if (t) return t; }
-    return '';
-  }
-  const htmlText = (html) => new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|tr)>/gi, '\n'), 'text/html').body.textContent || '';
-  // A mail thread: its subject, what a reply needs (Message-ID, References), and the last mail the user sent in it.
+  // A mail thread: its subject, what a reply needs (Message-ID, References), and the mail it answers.
   const hasFile = (p) => !!p && (!!(p.filename && p.body && p.body.attachmentId) || (p.parts || []).some(hasFile));
   // The reply goes to the previous report: the last mail the user sent in the thread with a file attached
   // (else the last mail the user sent, else the last mail). to / cc / from: its recipients, for "reply to all".
@@ -501,12 +494,12 @@
     const sent = msgs.filter((m) => (m.labelIds || []).includes('SENT'));
     const target = sent.filter((m) => hasFile(m.payload)).pop() || sent.pop() || last;
     const mine = (target.labelIds || []).includes('SENT') ? target : null;
-    let text = mine ? partText(mine.payload, 'text/plain') : '';
-    if (!text && mine) text = htmlText(partText(mine.payload, 'text/html'));
+    const b = walk(target.payload, { html: '', text: '', files: [], inline: [] });
     const mid = hdr(target, 'Message-ID') || hdr(target, 'Message-Id');
     return {
       id, subject: hdr(target, 'Subject') || hdr(msgs[0], 'Subject'), messageId: mid, references: [hdr(target, 'References'), mid].filter(Boolean).join(' '),
-      from: hdr(target, 'From'), to: hdr(target, 'To'), cc: hdr(target, 'Cc'), mine: !!mine, text, count: msgs.length, date: Number(target.internalDate) || 0,
+      from: hdr(target, 'From'), to: hdr(target, 'To'), cc: hdr(target, 'Cc'), mine: !!mine, count: msgs.length, date: Number(target.internalDate) || 0,
+      last: { from: hdr(target, 'From'), date: Number(target.internalDate) || 0, html: b.html, text: b.text }, // quoted in the reply
     };
   }
   const searchLink = (query) => 'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent((rec && rec.email) || '') + '#search/' + encodeURIComponent(query);
