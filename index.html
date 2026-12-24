@@ -1817,16 +1817,19 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-msnip { color: #5f6368; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .mb-mright { display: flex; align-items: center; gap: 0; color: #5f6368; font-size: 12px; white-space: nowrap; }
 .mb-mdate { padding-inline-end: 6px; }
+.mb-mdate.s { display: none; }
 .mb-detail { margin: 4px 0 8px; padding: 8px 12px; border: 1px solid #dadce0; border-radius: 8px; box-shadow: 0 1px 3px rgba(60,64,67,.15); font-size: 12px; color: #5f6368; display: inline-block; max-width: 100%; }
 .mb-detail[hidden] { display: none; }
 .mb-detail td:first-child { padding-inline-end: 12px; text-align: end; vertical-align: top; }
 .mb-detail td:last-child { color: #1f1f1f; overflow-wrap: anywhere; }
 .mb-mbody { display: none; padding-top: 8px; }
 .mb-msg.open .mb-mbody { display: block; }
-.mb-msg:not(.open) .mb-files { display: none; }
+.mb-msg:not(.open) .mb-files, .mb-msg:not(.open) .mb-mright .mb-oo { display: none; }
 .mb-mbody .mr-frame { width: 100%; border: 0; display: block; min-height: 40px; }
-.mb-fold { position: relative; height: 26px; margin: 4px 0; cursor: pointer; border-top: 1px solid #dadce0; border-bottom: 1px solid #dadce0; background: repeating-linear-gradient(#fff 0 3px, #dadce0 3px 4px); }
-.mb-foldn { position: absolute; top: 50%; inset-inline-start: 24px; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #dadce0; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #444746; font-weight: 500; }
+.mb-fold { position: relative; height: 40px; cursor: pointer; }
+.mb-fold::before { content: ''; position: absolute; inset-inline: 0; top: 17px; height: 6px; box-sizing: border-box; border-top: 1px solid #e0e3e7; border-bottom: 1px solid #e0e3e7; }
+.mb-fold + .mb-msg { border-top: 0; }
+.mb-foldn { position: absolute; top: 50%; inset-inline-start: 16px; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #dadce0; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #444746; font-weight: 500; }
 .mb-fold:hover .mb-foldn { background: #f1f3f4; }
 .mb-files { border-top: 1px solid #f1f3f4; margin-top: 16px; padding-top: 12px; }
 .mb-fh { font-size: 14px; color: #1f1f1f; font-weight: 500; margin-bottom: 12px; }
@@ -1847,7 +1850,7 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-fileall { border: 1px solid #dadce0; background: #fff; color: #0b57d0; border-radius: 16px; height: 28px; padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .mb-fileall .ms { font-size: 18px; }
 .mb-fileall:hover { background: #f1f4f9; }
-.mb-replyhost { padding: 8px 0 16px; padding-inline-start: 72px; border-bottom: 1px solid #f1f3f4; margin-bottom: 4px; }
+.mb-replyhost { padding: 16px 0 24px; padding-inline-start: 88px; }
 .mb-rbtns { display: flex; gap: 12px; flex-wrap: wrap; }
 .mb-pill { height: 36px; padding: 0 16px; padding-inline: 12px 16px; border: 1px solid #747775; border-radius: 18px; background: #fff; color: #444746; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .mb-pill:hover { background: #f1f3f4; color: #1f1f1f; }
@@ -2010,7 +2013,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .mb-msgs { padding: 0; }
   .mb-msg { padding-inline: 12px; gap: 10px; }
   .mb-msg .mb-av { width: 32px !important; height: 32px !important; }
-  .mb-mdate { display: none; }
+  .mb-foldn { width: 32px; height: 32px; inset-inline-start: 12px; }
+  .mb-mright .mb-mdate { display: none; }
+  .mb-mright .mb-mdate.s { display: inline; }
   .mb-replyhost { padding-inline: 12px; }
   .mb-cwinl { margin: 0; } .mb-cwinl > .mb-av { display: none; }
   .mb-cw:not(.inline) { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; border-radius: 0; z-index: 950; }
@@ -16222,6 +16227,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (ui.gMailQ) { p.view = 'search'; p.arg = ui.gMailQ; p.open = ''; ui.gMailQ = ''; history.replaceState(null, '', mbHash('search', p.arg)); }
     if (p.view !== M.view || p.arg !== M.arg) { M.page = 0; M.tokens = ['']; M.sel.clear(); M.scroll = 0; M.focus = -1; }
     M.view = p.view; M.arg = p.arg; M.open = p.open;
+    M.readKeep = mbReadState();
+    if (!M.open) M.unfold = '';
     const s = G.status();
     const me = s.email || '';
     el.innerHTML = `<div class="mb ${M.imp ? 'imp' : ''} ${M.side ? 'side-open' : ''} ${M.drawer ? 'drawer' : ''}" id="mb">
@@ -17064,13 +17071,33 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
 
   // ---------- Reading a conversation ----------
+  // Where the user is in the open conversation, kept when it is drawn again: the scroll, which mails are open and
+  // how tall each is (their text loads a moment after the drawing).
+  function mbReadState() {
+    const r = $('#mbRead'); if (!r || !r.dataset.tid) return null;
+    const open = new Map(), h = new Map();
+    $$('.mb-msg', r).forEach((b) => { const i = Number(b.dataset.i), on = b.classList.contains('open'); open.set(i, on); if (on) h.set(i, $('.mb-mbody', b).offsetHeight); });
+    return { id: r.dataset.tid, n: Number(r.dataset.n), top: r.scrollTop, open, h };
+  }
+  // The reply is under the last mail: brought into view, and kept there while the mails above it are still loading,
+  // until the user scrolls or types.
+  function mbShowReply() {
+    const r = $('#mbRead'), host = $('#mbReplyHost'); if (!r || !host) return;
+    const go = () => { const a = r.getBoundingClientRect(), b = host.getBoundingClientRect(); r.scrollTop += b.height > a.height ? b.top - a.top : Math.max(0, b.bottom - a.bottom); };
+    const ro = new ResizeObserver(go), ev = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    const stop = () => { ro.disconnect(); ev.forEach((k) => r.removeEventListener(k, stop)); };
+    go(); ro.observe($('.mb-msgs', r)); ro.observe(host);
+    ev.forEach((k) => r.addEventListener(k, stop, { passive: true })); setTimeout(stop, 3000);
+  }
   function mbDrawReader(panel) {
     const id = M.open;
+    const was = mbReadState() || M.readKeep; M.readKeep = null;
     const L = M.cache[mbKey()];
     const list = L ? L.threads : [];
     const idx = list.findIndex((t) => t.id === id);
     const c = M.convs[id];
     const msgs = c ? c.msgs : null;
+    const keep = msgs && was && was.id === id && was.n === msgs.length ? was : null;
     const labelsOf = msgs ? Array.from(new Set([].concat(...msgs.map((m) => m.labels)))) : (list[idx] ? list[idx].labels : []);
     const has = (l) => labelsOf.includes(l);
     const b = (act, icon, title, flip) => `<button class="mb-ic" data-ract="${act}" title="${title}">${ms(icon, flip ? 'flip' : '')}</button>`;
@@ -17086,8 +17113,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <button class="mb-ic" data-rnav="-1" ${idx > 0 ? '' : 'disabled'} title="חדשה יותר">${ms('chevron_right')}</button>
         <button class="mb-ic" data-rnav="1" ${idx >= 0 && idx < list.length - 1 ? '' : 'disabled'} title="ישנה יותר">${ms('chevron_left')}</button>
       </div>
-      <div class="mb-read" id="mbRead">${msgs ? mbConvHtml(msgs, labelsOf) : '<div class="mb-loading"><span>טוען...</span></div>'}</div>`;
-    mbBindReader(panel, msgs, list, idx);
+      <div class="mb-read" id="mbRead" ${msgs ? `data-tid="${esc(id)}" data-n="${msgs.length}"` : ''}>${msgs ? mbConvHtml(msgs, labelsOf, keep) : '<div class="mb-loading"><span>טוען...</span></div>'}</div>`;
+    mbBindReader(panel, msgs, list, idx, keep);
     szSeen(id, labelsOf);
     if (msgs) return;
     G.gmail.conversation(id).then((ms0) => {
@@ -17103,7 +17130,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
     }).catch((e) => { const r = $('#mbRead', panel); if (r) r.innerHTML = `<div class="mb-empty">פתיחת השיחה נכשלה: ${esc(gErr(e))}</div>`; });
   }
-  function mbConvHtml(msgs, labelsOf) {
+  function mbConvHtml(msgs, labelsOf, keep) {
     const chips = [];
     if (labelsOf.includes('INBOX')) chips.push(mbChip({ id: 'INBOX', name: 'דואר נכנס' }, true));
     if (labelsOf.includes('SPAM')) chips.push(mbChip({ id: 'SPAM', name: 'ספאם' }));
@@ -17114,19 +17141,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const me = mbMe();
     // Long conversations fold their middle, as in Gmail.
     const n = msgs.length;
-    const fold = n > 4 && !M.unfold;
-    const lastOpen = (i) => i === n - 1; // only the newest mail opens; earlier ones show a one-line preview
+    const fold = n > 4 && M.unfold !== msgs[0].threadId;
+    // Only the newest mail opens; earlier ones show a one-line preview. When the same conversation is drawn again
+    // (a star, a label, a sync), what the user opened or closed stays so.
+    const isOpen = (i) => (keep && keep.open.has(i) ? keep.open.get(i) : i === n - 1);
     return `<div class="mb-rh"><button class="mb-ic sm mb-imp ${imp ? 'on' : ''}" data-rimp title="${imp ? 'חשוב' : 'לא חשוב'}">${ms('label_important', (imp ? 'fill ' : '') + 'flip')}</button>
         <h2 class="mb-rsubj" dir="auto">${esc(msgs[0].subject || '(ללא נושא)')}</h2>${chips.join('')}<span class="mb-sp"></span>
         <button class="mb-ic" data-print title="הדפסת הכל">${ms('print')}</button><a class="mb-ic" href="${esc(G.gmail.link({ threadId: msgs[0].threadId }))}" target="_blank" rel="noopener" title="פתיחה ב-Gmail">${ms('open_in_new')}</a></div>
-      <div class="mb-replyhost" id="mbReplyHost"><div class="mb-rbtns">
-        <button class="mb-pill" data-rall="reply">${ms('reply', 'flip')}השבה</button>
-        ${msgs.length && mailAddrs([msgs[n - 1].to, msgs[n - 1].cc].join(',')).length > 1 ? `<button class="mb-pill" data-rall="replyall">${ms('reply_all', 'flip')}השבה לכולם</button>` : ''}
-        <button class="mb-pill" data-rall="fwd">${ms('forward', 'flip')}העברה</button></div></div>
-      <div class="mb-msgs">${msgs.map((m, i) => { // newest first: built oldest first (indexes stay), shown reversed
-        if (fold && i > 0 && i < n - 2) return i === 1 ? `<div class="mb-fold" data-unfold><span class="mb-foldn">${n - 3}</span></div>` : '';
+      <div class="mb-msgs">${msgs.map((m, i) => { // oldest first, the newest at the bottom, as in Gmail
+        if (fold && i > 0 && i < n - 2) return i === 1 ? `<div class="mb-fold" data-unfold title="הצגת ${n - 3} ההודעות המוסתרות"><span class="mb-foldn">${n - 3}</span></div>` : '';
         const mine = mailAddr(m.from).toLowerCase() === me;
-        const open = lastOpen(i);
+        const open = isOpen(i);
         const toNames = mailAddrs([m.to, m.cc].filter(Boolean).join(',')).map((x) => (x.toLowerCase() === me ? 'אני' : mbShort(x)));
         return `<div class="mb-msg ${open ? 'open' : ''}" data-i="${i}">
           ${mbAv(m.from, 40)}
@@ -17134,8 +17159,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             <div class="mb-mhead" data-toggle>
               <div class="mb-mwho"><b dir="auto">${esc(mine ? mailName(m.from) || 'אני' : mailName(m.from))}</b> <span class="mb-addr" dir="ltr">&lt;${esc(mailAddr(m.from))}&gt;</span>
                 <div class="mb-mto">${open ? `אל ${esc(toNames.join(', ') || 'נמענים לא גלויים')} <button class="mb-ic xs" data-details title="הצגת הפרטים">${ms('arrow_drop_down')}</button>` : `<span class="mb-msnip">${esc(m.snippet)}</span>`}</div></div>
-              <div class="mb-mright">${m.files.length ? ms('attach_file', 'mb-att') : ''}<span class="mb-mdate" title="${esc(mailFullWhen(m.date))}">${esc(open ? mailFullWhen(m.date) + ' (' + mbAgo(m.date) + ')' : mbDate(m.date))}</span>
-                ${open ? `<button class="mb-ic sm mb-star ${m.labels.includes('STARRED') ? 'on' : ''}" data-mstar title="כוכב">${ms('star', m.labels.includes('STARRED') ? 'fill' : '')}</button><button class="mb-ic sm" data-mreply title="השבה">${ms('reply', 'flip')}</button><button class="mb-ic sm" data-mmore title="עוד">${ms('more_vert')}</button>` : ''}</div>
+              <div class="mb-mright">${m.files.length ? ms('attach_file', 'mb-att') : ''}<span class="mb-mdate" title="${esc(mailFullWhen(m.date))}">${esc(mailFullWhen(m.date) + ' (' + mbAgo(m.date) + ')')}</span><span class="mb-mdate s">${esc(mbDate(m.date))}</span>
+                <button class="mb-ic sm mb-star ${m.labels.includes('STARRED') ? 'on' : ''}" data-mstar title="כוכב">${ms('star', m.labels.includes('STARRED') ? 'fill' : '')}</button><button class="mb-ic sm mb-oo" data-mreply title="השבה">${ms('reply', 'flip')}</button><button class="mb-ic sm mb-oo" data-mmore title="עוד">${ms('more_vert')}</button></div>
             </div>
             <div class="mb-detail" hidden><table>
               <tr><td>מאת:</td><td dir="ltr"><b>${esc(mailName(m.from))}</b> &lt;${esc(mailAddr(m.from))}&gt;</td></tr>
@@ -17145,11 +17170,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             <div class="mb-mbody"></div>
             ${m.files.length ? `<div class="mb-files"><div class="mb-fh"><span>${m.files.length === 1 ? 'קובץ מצורף אחד' : m.files.length + ' קבצים מצורפים'}</span>${GOOGLE && m.files.length > 1 ? `<button type="button" class="mb-fileall" data-fileall title="תיוק כל הקבצים המצורפים בתיקייה ב-Drive">${ms('drive_folder_upload')}תייק הכל ב-Drive</button>` : ''}</div><div class="mb-fl">${m.files.map((f, j) => `<button class="mb-file" data-file="${j}" title="${mailCanPreview(f) ? 'תצוגה מקדימה של ' : 'הורדת '}${esc(f.name)}"><span class="mb-fic ${mbFileKind(f)}">${ms(mbFileIcon(f))}</span><span class="mb-fn">${esc(f.name)}</span><span class="mb-fs">${esc(fileSize(f.size))}</span><span class="mb-fdl" title="הורדה">${ms('download')}</span>${GOOGLE ? `<span class="mb-fdl mb-fdr" title="${isZipFile(f) ? 'תיוק ב-Drive / חילוץ ותיוק' : 'תיוק ב-Drive'}">${ms('drive_folder_upload')}</span>` : ''}</button>`).join('')}</div></div>` : ''}
           </div></div>`;
-      }).reverse().join('')}</div>`;
+      }).join('')}</div>
+      <div class="mb-replyhost" id="mbReplyHost"><div class="mb-rbtns">
+        <button class="mb-pill" data-rall="reply">${ms('reply', 'flip')}השבה</button>
+        ${msgs.length && mailAddrs([msgs[n - 1].to, msgs[n - 1].cc].join(',')).length > 1 ? `<button class="mb-pill" data-rall="replyall">${ms('reply_all', 'flip')}השבה לכולם</button>` : ''}
+        <button class="mb-pill" data-rall="fwd">${ms('forward', 'flip')}העברה</button></div></div>`;
   }
   const mbFileKind = (f) => (/pdf/i.test(f.mime) ? 'pdf' : /image/i.test(f.mime) ? 'img' : /sheet|excel|csv/i.test(f.mime + f.name) ? 'xls' : /word|document/i.test(f.mime) ? 'doc' : /zip|rar|compressed/i.test(f.mime) ? 'zip' : 'gen');
   const mbFileIcon = (f) => ({ pdf: 'picture_as_pdf', img: 'image', xls: 'table_chart', doc: 'description', zip: 'folder_zip', gen: 'draft' })[mbFileKind(f)];
-  function mbBindReader(panel, msgs, list, idx) {
+  function mbBindReader(panel, msgs, list, idx, keep) {
     const id = M.open;
     const last = msgs && msgs[msgs.length - 1];
     const tObj = list[idx] || (msgs ? { id, subject: msgs[0].subject, snippet: last.snippet, people: [{ from: last.from }], labels: Array.from(new Set([].concat(...msgs.map((m) => m.labels)))) } : null);
@@ -17180,7 +17209,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.matches('[data-rimp]')) { mbAct(tObj && tObj.labels.includes('IMPORTANT') ? 'unimportant' : 'important', [id]); return; }
       if (a.matches('[data-unlabel]')) { e.stopPropagation(); const l = a.dataset.unlabel; if (l === 'INBOX') mbAct('archive', [id]); else mbAct('unlabel', [id], l); return; }
       if (a.matches('[data-print]')) { mbPrint(msgs); return; }
-      if (a.matches('[data-unfold]')) { M.unfold = true; mbDrawReader(panel); M.unfold = false; return; }
+      if (a.matches('[data-unfold]')) { const seen = $$('.mb-msg', panel).map((x) => x.dataset.i); M.unfold = id; mbDrawReader(panel); smoothIn($$('.mb-msg', panel).filter((x) => !seen.includes(x.dataset.i))); return; }
       if (a.dataset.rall) { mbReply(last, a.dataset.rall); return; }
       const box = a.closest('.mb-msg'); if (!box || !msgs) return;
       const m = msgs[Number(box.dataset.i)];
@@ -17212,16 +17241,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.matches('[data-toggle]') && !e.target.closest('button')) { box.classList.toggle('open'); if (box.classList.contains('open')) { mbShowBody(box, m); smoothIn($$('.mb-mbody, .mb-files', box), true); } mbRefreshHead(box, m); }
     };
     if (!msgs) return;
-    $$('.mb-msg.open', panel).forEach((box) => mbShowBody(box, msgs[Number(box.dataset.i)]));
+    $$('.mb-msg.open', panel).forEach((box) => {
+      const i = Number(box.dataset.i), b = $('.mb-mbody', box);
+      if (keep && keep.h.get(i)) { b.style.minHeight = keep.h.get(i) + 'px'; setTimeout(() => { b.style.minHeight = ''; }, 1500); }
+      mbShowBody(box, msgs[i]);
+    });
     // A reply that was being written stays when the page is drawn again.
     if (M.inline && M.inline.threadId === id && document.body.contains(panel)) { const host = $('#mbReplyHost', panel); host.innerHTML = ''; host.appendChild(M.inline.el); }
-    const r = $('#mbRead', panel); if (r && M.inline && M.inline.threadId === id) r.scrollTop = 0; // the reply sits above the newest mail
+    if (keep) $('#mbRead', panel).scrollTop = keep.top;
+    else if (M.inline && M.inline.threadId === id) mbShowReply();
   }
   function mbRefreshHead(box, m) {
     const open = box.classList.contains('open');
     const to = $('.mb-mto', box); const me = mbMe();
     if (to) to.innerHTML = open ? `אל ${esc(mailAddrs([m.to, m.cc].filter(Boolean).join(',')).map((x) => (x.toLowerCase() === me ? 'אני' : mbShort(x))).join(', '))} <button class="mb-ic xs" data-details title="הצגת הפרטים">${ms('arrow_drop_down')}</button>` : `<span class="mb-msnip">${esc(m.snippet)}</span>`;
-    const d = $('.mb-mdate', box); if (d) d.textContent = open ? mailFullWhen(m.date) + ' (' + mbAgo(m.date) + ')' : mbDate(m.date);
   }
   function mbShowBody(box, m) {
     const body = $('.mb-mbody', box);
@@ -17521,8 +17554,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (inline) {
       inlineHost.innerHTML = ''; inlineHost.appendChild(el);
       M.inline = api;
-      const r = $('#mbRead'); if (r) setTimeout(() => { r.scrollTop = 0; }, 30);
-      setTimeout(() => { if (o.kind === 'fwd') to.focus(); else { ed.focus(); } }, 50);
+      setTimeout(() => { if (o.kind === 'fwd') to.focus(); else { ed.focus(); } mbShowReply(); }, 50);
     } else {
       mbDock().appendChild(el); mbWins.push(api);
       setTimeout(() => (o.to ? (subjInp && !subjInp.value ? subjInp : ed) : null) ? (subjInp && !subjInp.value ? subjInp.focus() : ed.focus()) : to.focus(), 50);
