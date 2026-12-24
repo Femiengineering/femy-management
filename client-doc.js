@@ -8,44 +8,52 @@
 //   blocks: [ { t: 'p', h, x, b, ro } | { t: 'tbl', rows: [{ id, c: [{ x, b, ro, sp, rs, hid, bg, bold }], up }], base: [rowId] } | { t: 'x' } ]
 //   x: the text as edited on the site, b: the text as it was in the document at the last sync.
 //   Red text is written {{...}} inside x and b (line by line), as in the site's other reports and summaries; it is
-//   red in the document. A row with up: [columns] is a split row ("פיצול שורה"): those cells are merged with the
+//   red in the document. Bold text is **...** and underlined text ^^...^^, in the same way. A row with up: [columns] is a split row ("פיצול שורה"): those cells are merged with the
 //   row above it in the document (the same topic over two rows).
 //   Lines are separated by '\n' (inside a top-level paragraph they are soft line breaks, inside a cell they are paragraphs).
 (function (root) {
   'use strict';
 
   const rid = () => Math.random().toString(36).slice(2, 10);
-  const RED_RE = /\{\{([\s\S]*?)\}\}/g;
   // Bold text is written **...** (only in a text that is not bold as a whole, such as a heading).
-  // Per character of the plain text: red / bold or not (from the marks), and the plain text itself.
+  // Underlined text is written ^^...^^ (not a link's own underline).
+  // Per character of the plain text: red / bold / underlined or not (from the marks), and the plain text itself.
   function flags(t) {
-    const red = [], bold = []; let r = false, b = false, txt = ''; const v = String(t == null ? '' : t);
+    const red = [], bold = [], und = []; let r = false, b = false, u = false, txt = ''; const v = String(t == null ? '' : t);
     for (let i = 0; i < v.length; ) {
       if (!r && v.startsWith('{{', i) && v.indexOf('}}', i + 2) >= 0) { r = true; i += 2; continue; }
       if (r && v.startsWith('}}', i)) { r = false; i += 2; continue; }
       if (v.startsWith('**', i) && (b || v.indexOf('**', i + 2) >= 0)) { b = !b; i += 2; continue; }
-      red.push(r && v[i] !== '\n'); bold.push(b && v[i] !== '\n'); txt += v[i]; i++;
+      if (v.startsWith('^^', i) && (u || v.indexOf('^^', i + 2) >= 0)) { u = !u; i += 2; continue; }
+      red.push(r && v[i] !== '\n'); bold.push(b && v[i] !== '\n'); und.push(u && v[i] !== '\n'); txt += v[i]; i++;
     }
-    return { red, bold, txt };
+    return { red, bold, und, txt };
   }
   const plain = (t) => flags(t).txt;
-  // The text with {{ }} around its red parts and ** ** around its bold parts (flags: one per character).
-  function marked(text, reds, bolds) {
-    let out = '', r = false, b = false;
-    for (let i = 0; i < text.length; i++) {
-      const nr = !!reds[i] && text[i] !== '\n' && text[i] !== '\u000b';
-      const nb = !!(bolds && bolds[i]) && text[i] !== '\n' && text[i] !== '\u000b';
-      if (b && !nb) { out += '**'; b = false; }
-      if (r && !nr) { if (b) { out += '**'; b = false; } out += '}}'; r = false; }
-      if (!r && nr) { if (b) { out += '**'; b = false; } out += '{{'; r = true; }
+  // The text with {{ }} around its red parts, ** ** around its bold parts and ^^ ^^ around its underlined parts
+  // (flags: one per character). The underline is inside the bold, and the bold inside the red.
+  function marked(text, reds, bolds, unds) {
+    let out = '', r = false, b = false, u = false;
+    const to = (nr, nb, nu) => {
+      const cr = r !== nr, cb = cr || b !== nb;
+      if (u && (cb || !nu)) { out += '^^'; u = false; }
+      if (b && (cr || !nb)) { out += '**'; b = false; }
+      if (r && !nr) { out += '}}'; r = false; }
+      if (!r && nr) { out += '{{'; r = true; }
       if (!b && nb) { out += '**'; b = true; }
+      if (!u && nu) { out += '^^'; u = true; }
+    };
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i] !== '\n' && text[i] !== '\u000b';
+      to(c && !!reds[i], c && !!(bolds && bolds[i]), c && !!(unds && unds[i]));
       out += text[i];
     }
-    return out + (b ? '**' : '') + (r ? '}}' : '');
+    to(false, false, false);
+    return out;
   }
   // A unit (paragraph or cell) that is bold as a whole shows no ** marks.
   const allBold = (lines) => lines.some((l) => l.text.length) && lines.every((l) => l.bolds.every(Boolean));
-  const markUnit = (lines) => { const ab = allBold(lines); return lines.map((l) => marked(l.text, l.reds, ab ? null : l.bolds)).join('\n'); };
+  const markUnit = (lines) => { const ab = allBold(lines); return lines.map((l) => marked(l.text, l.reds, ab ? null : l.bolds, l.unds)).join('\n'); };
   const isRed = (st) => { const v = st && st.foregroundColor && st.foregroundColor.color && st.foregroundColor.color.rgbColor; return !!v && (v.red || 0) >= 0.6 && (v.green || 0) <= 0.35 && (v.blue || 0) <= 0.35; };
   const STYLE_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'fontSize', 'foregroundColor', 'backgroundColor', 'weightedFontFamily', 'baselineOffset'];
 
@@ -58,7 +66,7 @@
     let text = ''; const runs = [];
     els.forEach((e) => {
       if (!e.textRun) return;
-      runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {}, red: isRed(e.textRun.textStyle), bold: !!(e.textRun.textStyle || {}).bold });
+      runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {}, red: isRed(e.textRun.textStyle), bold: !!(e.textRun.textStyle || {}).bold, und: !!(e.textRun.textStyle || {}).underline && !(e.textRun.textStyle || {}).link });
       text += e.textRun.content || '';
     });
     const s0 = els.length ? els[0].startIndex : 0;
@@ -67,8 +75,8 @@
     const lines = []; let off = 0;
     const runAt = (i) => runs.find((x) => i >= x.s && i < x.e) || {};
     text.split('\u000b').forEach((t) => {
-      const reds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).red), bolds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).bold);
-      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, reds, bolds, style: styleAt(s0 + off) }); off += t.length + 1;
+      const reds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).red), bolds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).bold), unds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).und);
+      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, reds, bolds, unds, style: styleAt(s0 + off) }); off += t.length + 1;
     });
     const named = (par.paragraphStyle && par.paragraphStyle.namedStyleType) || '';
     const m = named.match(/^HEADING_(\d)$/);
@@ -250,6 +258,9 @@
     if (m.ro || l.ro) { m.x = m.b = d; return { ops: [], pulled: false }; }
     const x = norm(m.x);
     if (x === m.b) { if (d !== m.b) { m.x = m.b = d; return { ops: [], pulled: true }; } return { ops: [], pulled: false }; }
+    // An underline in the document that the site did not know about (it was read before underlines were, or it was
+    // added there meanwhile) stays as it is.
+    if (!/\^\^/.test(m.b + x) && l.lines.some((ln) => ln.unds.some(Boolean))) m.keepU = true;
     m.b = x; m.x = x;
     return { ops: plain(x) === plain(d) ? [] : unitOps(l.lines, plain(x).split('\n'), sep), pulled: false };
   }
@@ -260,7 +271,7 @@
       const l = live.blocks[i];
       if (m.t === 'p') {
         const r = mergeUnit(m, l, '\u000b'); ops = ops.concat(r.ops); pulled = pulled || r.pulled;
-        m.h = l.h; if (l.ro) m.ro = true; else delete m.ro;
+        m.h = l.h; ['ro', 'bold'].forEach((k) => { if (l[k]) m[k] = true; else delete m[k]; });
       } else if (m.t === 'tbl') {
         m.rows.forEach((row, ri) => row.c.forEach((c, ci) => {
           const lc = l.rows[ri] && l.rows[ri].cells[ci]; if (!lc) return;
@@ -283,7 +294,7 @@
     cur.forEach((c, i) => {
       const s = snap[i], w = work[i];
       if (!s || !w || c.t !== w.t) return;
-      if (c.t === 'p') { take(c, s, w); c.h = w.h; if (w.ro) c.ro = true; else delete c.ro; return; }
+      if (c.t === 'p') { take(c, s, w); c.h = w.h; ['ro', 'bold'].forEach((k) => { if (w[k]) c[k] = true; else delete c[k]; }); return; }
       if (c.t !== 'tbl') return;
       const sRows = new Map(s.rows.map((r) => [r.id, r])), wRows = new Map(w.rows.map((r) => [r.id, r]));
       c.rows.forEach((r) => {
@@ -308,7 +319,9 @@
   const RED = { color: { rgbColor: { red: 1, green: 0, blue: 0 } } };
   const BLACK = { color: { rgbColor: { red: 0, green: 0, blue: 0 } } };
   function unitColorReqs(m, l, out) {
-    if (!m || !l || m.ro || l.ro) return;
+    if (!m) return;
+    const keepU = m.keepU; delete m.keepU;
+    if (!l || m.ro || l.ro) return;
     const x = norm(m.x);
     if (plain(x) !== l.lines.map((ln) => ln.text).join('\n') || x === l.text) return;
     const f = flags(x);
@@ -323,7 +336,7 @@
           const w = !!want[k + i];
           if (w === !!ln[key][i]) { i++; continue; }
           let j = i; while (j < ln.text.length && !!want[k + j] === w && w !== !!ln[key][j]) j++;
-          out.push({ updateTextStyle: { range: { startIndex: ln.s + i, endIndex: ln.s + j }, textStyle: style(w), fields: key === 'reds' ? 'foregroundColor' : 'bold' } });
+          out.push({ updateTextStyle: { range: { startIndex: ln.s + i, endIndex: ln.s + j }, textStyle: style(w), fields: key === 'reds' ? 'foregroundColor' : key === 'unds' ? 'underline' : 'bold' } });
           i = j;
         }
         k += ln.text.length;
@@ -331,6 +344,7 @@
     };
     diff(f.red, 'reds', (w) => ({ foregroundColor: w ? RED : BLACK }));
     if (doBold) diff(f.bold, 'bolds', (w) => ({ bold: w }));
+    if (!keepU) diff(f.und, 'unds', (w) => ({ underline: w }));
   }
   function colorRequests(blocks, live) {
     const out = [];

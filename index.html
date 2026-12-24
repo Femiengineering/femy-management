@@ -1185,6 +1185,17 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pi-top .input { flex: 1; font-weight: 600; }
 .pi-red b { color: #e00000; font-size: 15px; font-family: Georgia, serif; }
 .pi-black b { color: #000; font-size: 15px; font-family: Georgia, serif; }
+.pi-bold b, .pi-und u { font-size: 15px; font-family: Georgia, serif; color: var(--text); }
+.pi-bold.on, .pi-und.on { background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+/* Formatted text in a text box: the box's own text is not painted, the layer over it is (see "Formatted fields"). */
+.rt-host { position: relative; }
+.rt-on { -webkit-text-fill-color: transparent; }
+.rt-on::selection { background: #a8cdf5; color: transparent; -webkit-text-fill-color: transparent; }
+.rt-ov { position: absolute; margin: 0; border: 0 solid transparent; background: none; pointer-events: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; }
+.rt-ov.rt-one { white-space: pre; }
+.rt-r, .crep-ro .red { color: #e00000; }
+.rt-b { -webkit-text-stroke: .055em currentColor; }
+.rt-u { text-decoration: underline; text-underline-offset: 2px; }
 .pi-colors { display: inline-flex; gap: 4px; flex: none; }
 .pi-colors .btn.sm { min-width: 34px; justify-content: center; }
 .pi-num { min-width: 22px; text-align: center; color: var(--muted); font-weight: 700; }
@@ -5743,10 +5754,10 @@ html.fm-lock { overflow: hidden; }
   }
   // ---------- Previews that follow the editing: the preview moves to the text being edited, and marks it ----------
   // The same in every editor of a report or a summary (the site's reports and summaries, and the client's files).
-  const pvNorm = (s) => String(s == null ? '' : s).replace(/\{\{|\}\}|\*\*/g, '').replace(/[\s ‎‏‪-‮]+/g, ' ').trim();
+  const pvNorm = (s) => String(s == null ? '' : s).replace(/\{\{|\}\}|\*\*|\^\^/g, '').replace(/[\s ‎‏‪-‮]+/g, ' ').trim();
   // The line the cursor is on (else the field's longest line).
   function pvCaretLine(f) {
-    const v = String(f.value || ''); const lines = v.split('\n');
+    const v = String(rtRaw(f) || ''); const lines = v.split('\n');
     const pos = typeof f.selectionStart === 'number' ? f.selectionStart : 0;
     let k = 0, acc = 0; while (k < lines.length - 1 && pos > acc + lines[k].length) { acc += lines[k].length + 1; k++; }
     const line = lines[k] || '';
@@ -6239,15 +6250,15 @@ html.fm-lock { overflow: hidden; }
   }
   const repReview = (r) => (r && r.review && r.review.on ? r.review : null);
   // Red / black for the text marked in the row, beside the row (also in its "⋯" menu).
-  const REP_COLORS = '<span class="crep-colors"><button type="button" class="crep-col pi-red" data-fmtred title="צביעת הטקסט המסומן בשורה באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="crep-col pi-black" data-fmtblack title="החזרת הטקסט המסומן בשורה לשחור"><b>A</b></button></span>';
+  const REP_COLORS = '<span class="crep-colors"><button type="button" class="crep-col pi-red" data-fmtred title="צביעת הטקסט המסומן בשורה באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="crep-col pi-black" data-fmtblack title="החזרת הטקסט המסומן בשורה לשחור"><b>A</b></button><button type="button" class="crep-col pi-bold" data-fmtbold title="הדגשת הטקסט המסומן בשורה (Ctrl+B). לחיצה נוספת מבטלת" aria-label="הדגשה"><b>B</b></button><button type="button" class="crep-col pi-und" data-fmtund title="קו תחתון לטקסט המסומן בשורה (Ctrl+U). לחיצה נוספת מבטלת" aria-label="קו תחתון"><u>U</u></button></span>';
   function repBlockHtml(b, i, rv, blocks) {
     const okBtn = (key, title) => rv ? (rv.ok[key] ? '<span class="crep-ok" title="נבדק">✓</span>' : `<button type="button" class="crep-keep" data-keep="${esc(key)}" title="${title || 'להשאיר כמו בדוח הקודם'}">✓ להשאיר</button>`) : '';
     if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
     if (b.t === 'p') {
       if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
-      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${b.x ? esc(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
-      const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>${REP_COLORS}<button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט והדגשה">⋯</button></div>`;
+      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${b.x ? fmtHtml(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
+      const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>${REP_COLORS}<button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה וקו תחתון">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
         const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
@@ -6262,10 +6273,10 @@ html.fm-lock { overflow: hidden; }
     const rows = b.rows.map((r, ri) => `<tr${rowCls(r, ri) ? ` class="${rowCls(r, ri)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
-      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${esc(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
+      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${fmtHtml(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt${b.rows.length > 1 ? ' can-del' : ''}">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
+    }).join('')}<td class="crep-rt${b.rows.length > 1 ? ' can-del' : ''}">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -6288,20 +6299,20 @@ html.fm-lock { overflow: hidden; }
     ta.setSelectionRange(s, e);
     let ok = false;
     try { ok = document.execCommand(text ? 'insertText' : 'delete', false, text); } catch (x) {}
-    if (!ok || ta.value.slice(s, s + text.length) !== text) { ta.setRangeText(text, s, e, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (!ok || rtRaw(ta).slice(s, s + text.length) !== text) { ta.setRangeText(text, s, e, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); }
   }
   document.addEventListener('input', (e) => {
     const ta = e.target;
     if (!bulTa(ta) || (e.inputType && !/^insert/.test(e.inputType))) return;
-    const p = ta.selectionStart; if (p !== ta.selectionEnd || ta.value[p - 1] !== ' ') return;
-    const ls = ta.value.lastIndexOf('\n', p - 1) + 1;
-    const m = /^([ \t]*)[*•] $/.exec(ta.value.slice(ls, p));
+    const p = ta.selectionStart; if (p !== ta.selectionEnd || rtRaw(ta)[p - 1] !== ' ') return;
+    const ls = rtRaw(ta).lastIndexOf('\n', p - 1) + 1;
+    const m = /^([ \t]*)[*•] $/.exec(rtRaw(ta).slice(ls, p));
     if (m) taReplace(ta, ls + m[1].length, p, BUL);
   });
   document.addEventListener('keydown', (e) => {
     const ta = e.target;
     if ((e.key !== 'Enter' && e.key !== 'Backspace') || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !bulTa(ta)) return;
-    const v = ta.value, p = ta.selectionStart, q = ta.selectionEnd;
+    const v = rtRaw(ta), p = ta.selectionStart, q = ta.selectionEnd;
     const ls = v.lastIndexOf('\n', p - 1) + 1;
     const m = /^([ \t]*)[-–•][ \t]/.exec(v.slice(ls));
     if (!m) return;
@@ -6330,7 +6341,7 @@ html.fm-lock { overflow: hidden; }
     if (ed && ed.dataset.name === name && ed.dataset.sig === sig) {
       // Same layout: refresh the texts that are not being edited, and the status line.
       const blocks = (r && r.blocks) || [];
-      $$('textarea[data-u]', ed).forEach((ta) => { if (ta === document.activeElement) return; const u = repUnit(blocks, ta.dataset.u); if (u && ta.value !== u.x) { ta.value = u.x; growTa(ta); } });
+      $$('textarea[data-u]', ed).forEach((ta) => { if (ta === document.activeElement) return; const u = repUnit(blocks, ta.dataset.u); if (!u) return; rtBold(ta, !!u.bold); if (ta.value !== u.x) { ta.value = u.x; growTa(ta); } });
       $$('[data-repstatus]', ed).forEach((x) => { x.innerHTML = repStatusHtml(name); });
       $$('[data-repsync]', ed).forEach((b) => { b.disabled = !!st.busy; });
       // The preview shows the file itself: loaded again after each sync that wrote to it.
@@ -6365,7 +6376,7 @@ html.fm-lock { overflow: hidden; }
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
           <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button></div>
-          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. צבע טקסט: מסמנים טקסט ולוחצים על A האדום או A השחור שבצד השורה (הדגשה: ב-⋯ של השורה). טקסט בין {{ }} הוא אדום, וטקסט בין ** ** מודגש. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. צבע טקסט: מסמנים טקסט ולוחצים על A האדום או A השחור שבצד השורה, על B להדגשה או על U לקו תחתון. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
@@ -6418,7 +6429,7 @@ html.fm-lock { overflow: hidden; }
     $$('[data-repsync]', page).forEach((b) => b.addEventListener('click', () => syncClientRep(name, { interactive: true })));
     const box = $('.crep', page);
     if (box) {
-      $$('textarea[data-u]', box).forEach(growTa);
+      rtUpgrade(box); $$('textarea[data-u]', box).forEach(growTa);
       // Undo: only what the action changed is put back, so what came in from the file meanwhile stays.
       const undo = editUndo({
         root: page, st: (st.undo = st.undo || {}), model: true, buttons: () => $$('.crep-page [data-undo]').filter((b) => b.closest('.crep-page').dataset.name === name),
@@ -6445,15 +6456,18 @@ html.fm-lock { overflow: hidden; }
       });
       // The row's options, in one menu ("⋯"), so the rows are not loaded with buttons. Text color and bold work on
       // the text marked in the row (or paragraph), as in the other reports and summaries.
-      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt], [data-fmtred], [data-fmtblack]')) e.preventDefault(); }, true);
+      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt], .crep-col')) e.preventDefault(); }, true);
       // The row's own text field that was last marked (else the one last typed in, when it is in this row).
-      const rowField = (scope) => (fmtSel && scope.contains(fmtSel.f) && fmtSel.v === fmtSel.f.value ? fmtSel.f : redField && scope.contains(redField) ? redField : null);
+      const rowField = (scope) => (fmtSel && scope.contains(fmtSel.f) && fmtSel.v === rtRaw(fmtSel.f) ? fmtSel.f : redField && scope.contains(redField) ? redField : null);
       box.addEventListener('click', (e) => {
-        const cb = e.target.closest('[data-fmtred], [data-fmtblack]'); if (!cb) return;
+        const cb = e.target.closest('.crep-col'); if (!cb) return;
         e.preventDefault(); e.stopPropagation();
         const scope = cb.closest('tr') || cb.closest('.crep-pw'); const f = rowField(scope);
-        const red = cb.matches('[data-fmtred]');
-        if (!f || !(red ? redToggle(f) : blackSet(f))) toast(red ? 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז לחצו על A האדום' : 'סמנו בשורה טקסט אדום שיחזור לשחור, ואז לחצו על A השחור');
+        const [fn, msg] = cb.matches('[data-fmtred]') ? [redToggle, 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז לחצו על A האדום']
+          : cb.matches('[data-fmtbold]') ? [boldToggle, 'סמנו קודם בשורה את הטקסט להדגשה, ואז לחצו על B']
+          : cb.matches('[data-fmtund]') ? [undToggle, 'סמנו קודם בשורה את הטקסט לקו תחתון, ואז לחצו על U']
+          : [blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור, ואז לחצו על A השחור'];
+        if (!f || !fn(f)) toast(msg);
       }, true);
       // Pictures: marking one that is in the file, or adding one.
       box.addEventListener('click', (e) => {
@@ -6490,6 +6504,7 @@ html.fm-lock { overflow: hidden; }
           { label: '🔴 צבע אדום לטקסט המסומן', fn: fmt(redToggle, 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז בחרו "צבע אדום"') },
           { label: '⚫ החזרה לשחור', fn: fmt(blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור') },
           { label: '𝐁 הדגשה (Bold) של הטקסט המסומן', fn: fmt(boldToggle, 'סמנו קודם בשורה את הטקסט להדגשה, ואז בחרו "הדגשה"') },
+          { label: 'U̲ קו תחתון לטקסט המסומן', fn: fmt(undToggle, 'סמנו קודם בשורה את הטקסט, ואז בחרו "קו תחתון"') },
         ];
         const picItem = GOOGLE && window.photoMarkup ? { label: '🖼 הוספת תמונה' + (scope.matches('tr') ? ' (בתא שבו עורכים, או בתא האחרון)' : ''), fn: () => { const k = picKey(scope); if (k) repPicSource(name, k, ob); } } : null;
         if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : []), { align: 'end' }); return; }
@@ -10276,7 +10291,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return clean((has || !date ? subj : subj + ' - ' + date)) + '.' + ext;
   };
   const protoSearchText = (p) => [p.title, p.participants, p.summary, p.decisions, p.actions, p.location, protoGenStatus(p),
-    protoProjName(p), (protoTpl(p) || {}).label, ...(p.items || []).map((i) => [i.topic, i.details, i.instructions, i.due, i.owner].join(' '))].join(' ').toLowerCase();
+    protoProjName(p), (protoTpl(p) || {}).label, ...(p.items || []).map((i) => noRed([i.topic, i.details, i.instructions, i.due, i.owner].join(' ')))].join(' ').toLowerCase();
 
   // ---------- Photos in protocol topics ----------
   // A protocol keeps only the ids of its photos ("ph...-WxH", in the topic's "photos"). The photos themselves are
@@ -10553,21 +10568,41 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // The document model every output (card, PDF, Word, email) is drawn from.
   // A cell is a list of lines: [{ t: text, b: bold }].
-  // Red text inside a field: {{...}} (the "A" button in the form). Split into [text, red] parts; noRed takes the marks out.
-  const RED_RE = /\{\{([\s\S]*?)\}\}/g;
-  // Bold text: **...** (the "B" in a row's options). redParts -> [text, red, bold] parts.
-  const redParts = (t) => {
-    const v = String(t || ''); const out = []; let red = false, bold = false, buf = '';
-    const push = () => { if (buf) out.push([buf, red, bold]); buf = ''; };
+  // Formatting inside a field's text: {{red}}, **bold**, ^^underlined^^ (line by line). The marks are only how it is
+  // saved: while editing the text is shown formatted, without them (see "Formatted fields").
+  // fmtParts -> [text, red, bold, underline] parts; noRed takes the marks out.
+  const fmtParts = (t) => {
+    const v = String(t || ''); const out = []; let red = false, bold = false, un = false, buf = '';
+    const push = () => { if (buf) out.push([buf, red, bold, un]); buf = ''; };
     for (let i = 0; i < v.length; ) {
       if (!red && v.startsWith('{{', i) && v.indexOf('}}', i + 2) >= 0) { push(); red = true; i += 2; continue; }
       if (red && v.startsWith('}}', i)) { push(); red = false; i += 2; continue; }
       if (v.startsWith('**', i) && (bold || v.indexOf('**', i + 2) >= 0)) { push(); bold = !bold; i += 2; continue; }
+      if (v.startsWith('^^', i) && (un || v.indexOf('^^', i + 2) >= 0)) { push(); un = !un; i += 2; continue; }
       buf += v[i]; i++;
     }
     push(); return out;
   };
-  const noRed = (t) => String(t || '').replace(RED_RE, '$1').replace(/\*\*([\s\S]*?)\*\*/g, '$1');
+  const noRed = (t) => fmtParts(t).map((x) => x[0]).join('');
+  // Per character of the text without its marks: 1 red, 2 bold, 4 underlined.
+  const F_RED = 1, F_BOLD = 2, F_UND = 4;
+  const fmtFlags = (t) => [].concat(...fmtParts(t).map(([x, r, b, u]) => Array(x.length).fill((r ? F_RED : 0) | (b ? F_BOLD : 0) | (u ? F_UND : 0))));
+  // The text with its marks (the same order as in client-doc.js: underline inside bold inside red).
+  const fmtMarked = (text, fl) => {
+    let out = '', on = 0;
+    const to = (n) => {
+      const redo = (on ^ n) & F_RED, reB = redo || (on ^ n) & F_BOLD;
+      if (on & F_UND && (reB || !(n & F_UND))) { out += '^^'; on &= ~F_UND; }
+      if (on & F_BOLD && (redo || !(n & F_BOLD))) { out += '**'; on &= ~F_BOLD; }
+      if (on & F_RED && !(n & F_RED)) { out += '}}'; on &= ~F_RED; }
+      if (n & F_RED && !(on & F_RED)) { out += '{{'; on |= F_RED; }
+      if (n & F_BOLD && !(on & F_BOLD)) { out += '**'; on |= F_BOLD; }
+      if (n & F_UND && !(on & F_UND)) { out += '^^'; on |= F_UND; }
+    };
+    for (let i = 0; i < text.length; i++) { to(text[i] === '\n' ? 0 : fl[i] || 0); out += text[i]; }
+    to(0); return out;
+  };
+  const fmtHtml = (t) => fmtParts(t).map(([x, r, b, u]) => { let h = esc(x); if (u) h = `<u>${h}</u>`; if (b) h = `<b>${h}</b>`; return r ? `<span class="red">${h}</span>` : h; }).join('');
   // A list line: "- " at its start (also "– " and "• " from before). In the document the dash stands at a fixed
   // distance from the right edge and the text after it starts at one fixed line, wrapped lines too, as in Word.
   const BUL_RE = /^\s*[-–•]\s+/;
@@ -10733,7 +10768,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const cellLinesHtml = (cell) => cell.map((l) => {
     if (l.img) return { h: photoImg(l.img, 'pd-img', l.sc, l.fr) };
     const bul = BUL_RE.test(l.t); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
-    let h = l.r ? esc(noRed(t)) : redParts(t).map(([x, r, bo]) => { const e = bo ? `<b>${esc(x)}</b>` : esc(x); return r ? `<span class="red">${e}</span>` : e; }).join('');
+    let h = l.r ? esc(noRed(t)) : fmtHtml(t);
     if (l.u) h = `<u>${h}</u>`;
     if (l.b) h = `<b>${h}</b>`;
     if (l.r) h = `<span class="red">${h}</span>`;
@@ -10756,14 +10791,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
               : `<td class="c-${bl.cols[i][2]}"${PROTO_MERGED.includes(bl.cols[i][2]) && protoSpan(bl.rows, j) > 1 ? ` rowspan="${protoSpan(bl.rows, j)}"` : ''}${r.spanLast > 1 && i === r.length - 1 ? ` colspan="${r.spanLast}"` : ''}>${cellHtml(c)}</td>`)).join('')}</tr>`)).join('')}</tbody></table>`;
       }
       if (bl.kind === 'note') return `<p class="pd-note">${esc(bl.text)}</p>`;
-      return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => (BUL_RE.test(x) ? `<p class="pd-li"><span class="pd-bul">-</span>${esc(x.replace(BUL_RE, ''))}</p>` : `<p>${esc(x)}</p>`)).join('')}`;
+      return `${title}${bl.list ? `<ol>${bl.list.map((x) => `<li>${fmtHtml(x)}</li>`).join('')}</ol>` : bl.paras.map((x) => (BUL_RE.test(x) ? `<p class="pd-li"><span class="pd-bul">-</span>${fmtHtml(x.replace(BUL_RE, ''))}</p>` : `<p>${fmtHtml(x)}</p>`)).join('')}`;
     }).join('')}</div>`;
   }
 
   // Plain text, for email and the calendar.
   function protocolText(pr) {
     const doc = protoDoc(pr);
-    const flat = (cell) => cell.map((l) => l.t).join('\n');
+    const flat = (cell) => cell.map((l) => noRed(l.t)).join('\n');
     let t = doc.heading + '\n';
     doc.blocks.forEach((bl) => {
       if (bl.kind === 'kv') t += (bl.title ? '\n' + bl.title + '\n' : '') + bl.rows.map((r) => r[0] + ': ' + flat(r[1]).replace(/\n/g, ', ')).join('\n') + '\n';
@@ -10781,7 +10816,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           t += num + parts.map((x, i) => (i ? x[0] + ': ' : '') + x[1]).join('\n   ') + '\n';
         });
       } else if (bl.kind === 'note') t += '\n' + bl.text + '\n';
-      else t += '\n' + bl.title + '\n' + (bl.list ? bl.list.map((x, i) => (i + 1) + '. ' + x).join('\n') : bl.paras.join('\n')) + '\n';
+      else t += '\n' + bl.title + '\n' + (bl.list ? bl.list.map((x, i) => (i + 1) + '. ' + noRed(x)).join('\n') : bl.paras.map(noRed).join('\n')) + '\n';
     });
     return t + '\n--\nפמי הנדסה בע"מ | ייעוץ | ניהול פרויקטים\noffice@femy.co.il | ב.ס.ר 1 רמת גן\n';
   }
@@ -11559,12 +11594,31 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const list = pEl.getElementsByTagName('w:numPr').length;
       return out && list && !/^[-•]/.test(out) ? '- ' + out : out;
     };
+    // The paragraph also with its bold and underlined parts marked (not a link's own underline).
+    const paraRich = (pEl) => {
+      let txt = ''; const fl = [];
+      const add = (x, f) => { for (const ch of x.split('')) { const sp = /[ \u00a0]/.test(ch); if (sp && (!txt || /[ \n]$/.test(txt))) continue; txt += sp ? ' ' : ch; fl.push(f); } };
+      Array.from(pEl.getElementsByTagName('*')).forEach((n) => {
+        if (n.nodeName === 'w:t') {
+          const rp = kids(n.parentNode, 'w:rPr')[0]; const prop = (k) => { const x = rp && kids(rp, k)[0]; return x ? x.getAttribute('w:val') || 'on' : ''; };
+          const on = (v) => !!v && !/^(0|false|off|none)$/i.test(v);
+          const link = n.parentNode.parentNode && n.parentNode.parentNode.nodeName === 'w:hyperlink';
+          add(n.textContent, (redHex(prop('w:color').toUpperCase()) ? F_RED : 0) | (on(prop('w:b')) ? F_BOLD : 0) | (on(prop('w:u')) && !link ? F_UND : 0));
+        } else if (n.nodeName === 'w:tab') add(' ', 0);
+        else if (n.nodeName === 'w:br' || n.nodeName === 'w:cr') add('\n', 0);
+      });
+      const end = txt.replace(/\s+$/, '').length, st = txt.length - txt.replace(/^\s+/, '').length;
+      const out = end > st ? fmtMarked(txt.slice(st, end), fl.slice(st, end)) : '';
+      return out && pEl.getElementsByTagName('w:numPr').length && !/^[-•]/.test(txt.slice(st)) ? '- ' + out : out;
+    };
     // A cell's text, also inside a table nested in it (a photo "to the left of the text" sits in such a table).
-    const cellText = (tc) => Array.from(tc.childNodes).map((n) => (n.nodeName === 'w:p' ? paraText(n)
-      : n.nodeName === 'w:tbl' ? Array.from(n.getElementsByTagName('w:tc')).map(cellText).filter(Boolean).join('\n') : ''))
+    const cellText = (tc, para) => Array.from(tc.childNodes).map((n) => (n.nodeName === 'w:p' ? (para || paraText)(n)
+      : n.nodeName === 'w:tbl' ? Array.from(n.getElementsByTagName('w:tc')).map((x) => cellText(x, para)).filter(Boolean).join('\n') : ''))
       .join('\n').replace(/\n{2,}/g, '\n').trim();
     const span = (tc) => { const g = tc.getElementsByTagName('w:gridSpan')[0]; return g ? parseInt(g.getAttribute('w:val'), 10) || 1 : 1; };
-    const rowsOf = (tbl) => kids(tbl, 'w:tr').map((tr) => { let pos = 0; return kids(tr, 'w:tc').map((tc) => { const c = { pos, span: span(tc), text: cellText(tc) }; const pr = kids(tc, 'w:tcPr')[0]; const vm = pr && kids(pr, 'w:vMerge')[0]; if (vm && (vm.getAttribute('w:val') || 'continue') === 'continue') c.cont = true; pos += c.span; return c; }); });
+    // The text of a cell for a field that keeps its bold and underlined parts (the details; the other fields have a style of their own).
+    const richOf = (c, k) => (k === 'details' && tpl !== 'tour' && c.tc ? cellText(c.tc, paraRich) : c.text);
+    const rowsOf = (tbl) => kids(tbl, 'w:tr').map((tr) => { let pos = 0; return kids(tr, 'w:tc').map((tc) => { const c = { pos, span: span(tc), text: cellText(tc), tc }; const pr = kids(tc, 'w:tcPr')[0]; const vm = pr && kids(pr, 'w:vMerge')[0]; if (vm && (vm.getAttribute('w:val') || 'continue') === 'continue') c.cont = true; pos += c.span; return c; }); });
     const tables = Array.from(xml.getElementsByTagName('w:tbl')).filter((t) => !t.parentNode || t.parentNode.nodeName !== 'w:tc');
     const out = { template: tpl, items: [] };
     // The topics tables: those with a "נושא" column ("סעיף", "יועץ", "תחום" in other offices' documents). A document
@@ -11663,7 +11717,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const sp = {};
         r.forEach((c) => { const col = cols.filter((x) => x.pos <= c.pos).pop(); if (!col || !col.key || col.key === 'topic' || !c.text || c.cont) return;
           const k = keep.includes(col.key) ? col.key : 'details';
-          sp[k] = sp[k] ? sp[k] + '\n' + c.text : c.text; });
+          const v = richOf(c, col.key); sp[k] = sp[k] ? sp[k] + '\n' + v : v; });
         ['owner', 'due'].forEach((k) => { if (sp[k]) sp[k] = noRed(sp[k]); });
         addPhotos(sp, phs);
         if (Object.keys(sp).length) out.items.push(Object.assign({ split: '1' }, sp));
@@ -11674,13 +11728,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
         // The general status is kept whole, as it was written: only the "סטטוס כללי" title cell is left out.
         if (phs.length) { out.genPhotos = phs.join(','); if (phs.pos) out.genPhotoPos = phs.pos; }
-        out.generalStatus = r.filter((c) => c.text && !/^סטטוס כללי\s*:?$/.test(c.text.trim())).map((c) => c.text).join('\n').replace(/^סטטוס כללי\s*:?\s*/, '').trim();
+        out.generalStatus = r.filter((c) => c.text && !/^סטטוס כללי\s*:?$/.test(c.text.trim())).map((c) => (/^סטטוס כללי/.test(c.text) ? c.text : richOf(c, 'details'))).join('\n').replace(/^סטטוס כללי\s*:?\s*/, '').trim();
         return;
       }
       // One cell across the table: a section row (a building, a street).
       if (filled.length === 1 && filled[0].span >= width - 1) { out.items.push({ topic: filled[0].text }); return; }
       const it = {};
-      r.forEach((c) => { const col = cols.filter((x) => x.pos <= c.pos).pop(); if (col && col.key && c.text) it[col.key] = it[col.key] ? it[col.key] + '\n' + c.text : c.text; });
+      r.forEach((c) => { const col = cols.filter((x) => x.pos <= c.pos).pop(); if (col && col.key && c.text) { const v = richOf(c, col.key); it[col.key] = it[col.key] ? it[col.key] + '\n' + v : v; } });
       const num = numPos === 0 && r[0] && r[0].pos === 0 ? r[0].text : '';
       // A row without a number under a numbered one: a note that belongs to the topic above.
       if (numPos === 0 && !num && out.items.length && out.items[out.items.length - 1].details !== undefined && Object.keys(it).length <= 2) {
@@ -11878,7 +11932,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div id="protoAskBar"></div>
         <div id="protoItems"></div>
         <button type="button" class="btn sm" data-additem style="margin-top:8px">+ נושא</button>
-        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} צבע טקסט: מסמנים את הטקסט ולוחצים על A האדום או A השחור שבצד הסעיף (הדגשה: בכפתור "⋯ אופציות") (בטופס טקסט אדום מופיע בין {{ }} וטקסט מודגש בין ** **, ובמסמך באדום ובהדגשה).</span></div>
+        <span class="hint" data-items-hint>${p.template === 'tour' ? 'הסעיפים הקבועים מולאו מראש לפי הפרוטוקולים הקודמים. ערכו, מחקו או הוסיפו סעיפים.' : 'נושא מהרשימה הקבועה בלי תוכן לא יופיע במסמך. נושא חדש בלי תוכן יופיע כשורת כותרת אפורה לרוחב הטבלה (למשל שם רחוב או מבנה). מלאו "באחריות" כדי ליצור משימה.'} צבע טקסט: מסמנים את הטקסט ולוחצים על A האדום או A השחור שבצד הסעיף, על B להדגשה או על U לקו תחתון. הטקסט מוצג כאן כמו שיופיע במסמך.</span></div>
       <div class="field full"><label>הערות</label><textarea class="input" name="notes" style="min-height:50px">${esc(p.notes)}</textarea></div>
       <div class="field" ${vis('supervision meeting')}><label>📋 תבנית מפרויקט אחר</label><select class="input" name="tplFrom" data-tplfrom></select>
         <span class="hint">הנושאים של המסמך האחרון בפרויקט שנבחר מוצעים להעתקה, בלי המשתתפים והנמענים.</span></div>
@@ -11905,6 +11959,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     () => {});
     $('#modalForm').classList.add('wide', 'with-pv');
     const body = $('#modalBody');
+    rtUpgrade(body);
     // Every text box grows to show all of its text, with no scrolling inside it.
     const fitTa = (ta) => { if (!ta.offsetParent) return; ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
     const fitAll = () => $$('.pv-form textarea', body).forEach(fitTa);
@@ -12071,7 +12126,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (staleSnap) {
         const pk = protoTopicKeys(dp.items || []), pm = new Map(pk.map((k, n) => [k, dp.items[n]])), ck = protoTopicKeys(cur);
         cur = cur.map((it, n) => { const pv = pm.get(ck[n]); const t = (it.details || '').trim();
-          return pv && pv.photos && !photoIds(it.photos).length && t && t === (pv.details || '').trim() ? Object.assign({}, it, { photos: pv.photos }, pv.photoPos ? { photoPos: pv.photoPos } : {}) : it; });
+          return pv && pv.photos && !photoIds(it.photos).length && t && noRed(t) === noRed(pv.details).trim() ? Object.assign({}, it, { photos: pv.photos }, pv.photoPos ? { photoPos: pv.photoPos } : {}) : it; });
       }
       drawProtoItems(curTpl, protoAskSetup(curTpl, prev, cur, askDone0));
       if (!proto) ['participants', 'location', 'status', 'copies'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && prev[k] && (!f.value.trim() || (k === 'copies' && ['משתתפים', 'המזמין, הקבלן וניהול הפרויקט'].includes(f.value.trim())))) f.value = prev[k]; });
@@ -12643,82 +12698,173 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     drawProtoItems(protoAsk.tpl, cur.filter((i, n) => !drop.has(n)));
   }
   const protoAskAll = (copy) => protoAskAnswer(protoAskPending(), copy);
-  // The red button: {{...}} around the marked text, or taken off when it is already red. Line by line, as each line
-  // of a field is a line in the document.
+  // ---------- Formatted fields: text boxes that show their red, bold and underlined text while editing ----------
+  // The box itself holds the text without marks, so typing, Ctrl+Z and the spelling check stay the browser's own; the
+  // formatting is kept beside it, a flag per character, and drawn by a layer over the box (.rt-ov, only when the text
+  // has formatting). f.value and the form's data still give (and take) the text with its marks, as it is saved.
+  const RT_FIELDS = '.pv-form textarea, .pv-form input.input[data-k], textarea.crep-in';
+  const RT_PLAIN = '[name=participants], [name=subject], [name=copies], [name=emailTo]'; // names, addresses, a file's name
+  const rtDesc = { TEXTAREA: Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value'), INPUT: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') };
+  const rtRaw = (f) => (rtDesc[f.tagName] ? rtDesc[f.tagName].get.call(f) : f.value);
+  const rtUpgrade = (root) => $$(RT_FIELDS, root).forEach((f) => {
+    if (f._rt) return;
+    const d = rtDesc[f.tagName], src = d.get.call(f);
+    f._rt = { base: f.classList.contains('crep-b'), hist: [] };
+    Object.defineProperty(f, 'value', { configurable: true, get: () => rtGet(f), set: (v) => rtSet(f, v) });
+    rtSet(f, src);
+  });
+  function rtSet(f, v) {
+    const m = f._rt, d = rtDesc[f.tagName], src = String(v == null ? '' : v), text = noRed(src);
+    if (d.get.call(f) !== text) d.set.call(f, text);
+    m.raw = d.get.call(f); // as the box keeps it (line ends)
+    m.fl = fmtFlags(src.replace(/\r\n?/g, '\n')); m.src = src; m.pend = null;
+    // A text that is bold as a whole in the file has no marks (.crep-b); once a part of it is changed, it has.
+    m.whole = m.base && !m.fl.some((x) => x & F_BOLD);
+    rtDraw(f);
+  }
+  function rtGet(f) {
+    rtSync(f);
+    const m = f._rt;
+    if (m.src == null) m.src = m.fl.some(Boolean) ? fmtMarked(m.raw, m.fl) : m.raw;
+    return m.src;
+  }
+  // The file's text became bold as a whole, or stopped being so.
+  function rtBold(f, on) {
+    const m = f._rt; if (!m || m.base === on) return;
+    m.base = on; m.whole = on && !m.fl.some((x) => x & F_BOLD); rtDraw(f);
+  }
+  // What was typed since the last time: the flags move with the text, and new text continues the text before it.
+  function rtSync(f, type) {
+    const m = f._rt, now = rtRaw(f), was = m.raw; if (now === was) return;
+    m.hist.push([was, m.fl]); if (m.hist.length > 200) m.hist.shift();
+    const back = /^history/.test(type || '') && m.hist.slice().reverse().find((x) => x[0] === now);
+    if (back) m.fl = back[1].slice();
+    else {
+      const min = Math.min(was.length, now.length), caret = f.selectionEnd == null ? now.length : f.selectionEnd;
+      let q = 0; while (q < min && q < now.length - caret && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
+      let p = 0; while (p < min - q && was[p] === now[p]) p++;
+      while (q < min - p && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
+      const cont = m.pend && m.pend.at === p ? m.pend.fl : was.length - q > p ? m.fl[p] : p && was[p - 1] !== '\n' ? m.fl[p - 1] : 0;
+      let cur = cont; const ins = Array.from({ length: now.length - q - p }, (x, i) => { if (now[p + i] === '\n') cur = 0; return cur; });
+      m.fl = m.fl.slice(0, p).concat(ins, m.fl.slice(was.length - q));
+    }
+    m.raw = now; m.src = null; m.pend = null;
+  }
+  // The layer: the same text in the same font and place. Bold is drawn thicker without getting wider, so the
+  // lines break, and the cursor stands, exactly where the box has them.
+  function rtDraw(f) {
+    const m = f._rt; const on = m.fl.some(Boolean);
+    if (f.matches('.crep-in')) f.classList.toggle('crep-b', !!m.whole);
+    f.classList.toggle('rt-on', on);
+    if (!on) { if (m.ov) { m.ov.remove(); m.ov = null; if (m.ro) m.ro.disconnect(); m.ro = null; } return; }
+    if (!m.ov || !m.ov.isConnected) {
+      if (!f.parentNode) return;
+      m.ov = document.createElement('div'); m.ov.className = 'rt-ov' + (f.tagName === 'INPUT' ? ' rt-one' : ''); m.ov.setAttribute('aria-hidden', 'true');
+      f.parentNode.classList.add('rt-host'); f.after(m.ov);
+      if (window.ResizeObserver) { if (m.ro) m.ro.disconnect(); m.ro = new ResizeObserver(() => rtPlace(f)); m.ro.observe(f); }
+    }
+    let h = '';
+    for (let i = 0; i < m.raw.length; ) {
+      const x = m.fl[i] || 0; let j = i + 1; while (j < m.raw.length && (m.fl[j] || 0) === x) j++;
+      const t = esc(m.raw.slice(i, j)); i = j;
+      h += x ? `<span class="${[x & F_RED ? 'rt-r' : '', x & F_BOLD ? 'rt-b' : '', x & F_UND ? 'rt-u' : ''].filter(Boolean).join(' ')}">${t}</span>` : t;
+    }
+    m.ov.innerHTML = h; rtPlace(f);
+  }
+  const RT_CSS = ['width', 'height', 'color', 'direction', 'unicodeBidi', 'textAlign', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textIndent', 'tabSize',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing'];
+  function rtPlace(f) {
+    const ov = f._rt && f._rt.ov; if (!ov || !f.offsetParent) return;
+    const cs = getComputedStyle(f), put = (k, v) => { if (ov.style[k] !== v) ov.style[k] = v; };
+    RT_CSS.forEach((k) => put(k, cs[k]));
+    // One line: in the middle of the box, as the browser puts it.
+    if (f.tagName === 'INPUT') put('lineHeight', f.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) + 'px');
+    put('left', f.offsetLeft + 'px'); put('top', f.offsetTop + 'px');
+    ov.scrollTop = f.scrollTop; ov.scrollLeft = f.scrollLeft;
+  }
+  const rtOf = (e) => (e.target && e.target._rt ? e.target : null);
+  // Before the forms' own listeners, which read the text.
+  document.addEventListener('input', (e) => { const f = rtOf(e); if (f) { rtSync(f, e.inputType); rtDraw(f); requestAnimationFrame(() => { rtPlace(f); rtState(); }); } }, true);
+  document.addEventListener('scroll', (e) => { const f = rtOf(e); if (f && f._rt.ov) rtPlace(f); }, true);
+  ['focusin', 'focusout'].forEach((ev) => document.addEventListener(ev, (e) => { const f = rtOf(e); if (f) requestAnimationFrame(() => { rtPlace(f); rtState(); }); }));
+  window.addEventListener('resize', () => $$('.rt-on').forEach((f) => { if (f._rt) rtPlace(f); }));
+  // The form's data: the text with its marks.
+  document.addEventListener('formdata', (e) => $$('.rt-on[name]', e.target).forEach((f) => { if (f._rt && e.formData.has(f.name)) e.formData.set(f.name, f.value); }));
+  // Ctrl+B / Ctrl+U (by the key's place, so also with the Hebrew keyboard).
+  document.addEventListener('keydown', (e) => {
+    const f = rtOf(e); if (!f) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyB' || e.code === 'KeyU') && !f.matches(RT_PLAIN)) { e.preventDefault(); (e.code === 'KeyB' ? boldToggle : undToggle)(f); return; }
+    // Moving the cursor inside the field lets go of the text marked before.
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) fmtSel = null;
+  }, true);
+  document.addEventListener('pointerdown', (e) => { if (rtOf(e)) fmtSel = null; }, true);
   let redField = null;
-  const FMT_FIELDS = '#modalBody textarea, #modalBody input.input[data-k], textarea.crep-in';
+  const FMT_FIELDS = RT_FIELDS;
   document.addEventListener('focusin', (e) => { const t = e.target; if (t && t.matches && t.matches(FMT_FIELDS)) redField = t; });
   // The last text marked in a field, kept while the field's text stays the same: on a touch screen (and in some
   // browsers) tapping a button or a menu clears the marking before the color is applied, so the color buttons
   // use the marking as it was.
   let fmtSel = null;
-  const keepSel = (e) => { const t = e.target; if (!t || !t.matches || !t.matches(FMT_FIELDS) || t.selectionStart == null) return; if (t.selectionStart !== t.selectionEnd) fmtSel = { f: t, a: t.selectionStart, b: t.selectionEnd, v: t.value }; };
+  const keepSel = (e) => { const t = e.target; if (!t || !t.matches || !t.matches(FMT_FIELDS) || t.selectionStart == null) return; if (t.selectionStart !== t.selectionEnd) fmtSel = { f: t, a: t.selectionStart, b: t.selectionEnd, v: rtRaw(t) }; };
   ['select', 'mouseup', 'keyup', 'touchend'].forEach((ev) => document.addEventListener(ev, keepSel, true));
-  document.addEventListener('selectionchange', () => { const t = document.activeElement; if (t) keepSel({ target: t }); });
+  document.addEventListener('selectionchange', () => { const t = document.activeElement; if (t) { keepSel({ target: t }); rtState(); } });
   // The marked range of f: as it is now, or as it was last marked (when its text did not change since).
   function fmtRange(f) {
     let a = f.selectionStart, b = f.selectionEnd;
-    if ((a == null || a === b) && fmtSel && fmtSel.f === f && fmtSel.v === f.value) { a = fmtSel.a; b = fmtSel.b; }
+    if ((a == null || a === b) && fmtSel && fmtSel.f === f && fmtSel.v === rtRaw(f)) { a = fmtSel.a; b = fmtSel.b; }
     return [a, b];
   }
-  function redToggle(f) {
-    const v = f.value; let [a, b] = fmtRange(f);
-    if (a == null || a === b) return false;
-    let sel = v.slice(a, b);
-    if (v.slice(a - 2, a) === '{{' && v.slice(b, b + 2) === '}}') { a -= 2; b += 2; sel = v.slice(a, b); }
-    const isRed = /^\{\{[\s\S]*\}\}$/.test(sel.trim()) || (sel.includes('{{') && noRed(sel).trim() === sel.replace(/\{\{|\}\}/g, '').trim() && !sel.replace(RED_RE, '').trim());
-    const plain = sel.replace(/\{\{|\}\}/g, '');
-    const next = isRed ? plain : plain.split('\n').map((x) => { const m = x.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + '{{' + m[2] + '}}' + m[3] : x; }).join('\n');
-    f.value = v.slice(0, a) + next + v.slice(b);
-    f.focus(); f.setSelectionRange(a, a + next.length);
-    f.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-  // The black button: the marked text is made black (its {{ }} taken off), also when it is only part of a red
-  // text, which is then split around it. The red that is left is kept line by line, as redToggle writes it.
-  function blackSet(f) {
-    const v = f.value; const [a, b] = fmtRange(f);
-    if (a == null || a === b) return false;
-    const chars = []; const pos = []; let red = false;
-    for (let i = 0; i <= v.length; ) {
-      pos[i] = chars.length;
-      if (i === v.length) break;
-      if (!red && v.startsWith('{{', i)) { red = true; pos[i + 1] = chars.length; i += 2; continue; }
-      if (red && v.startsWith('}}', i)) { red = false; pos[i + 1] = chars.length; i += 2; continue; }
-      chars.push({ c: v[i], red }); i++;
+  // Which characters of a..b take the formatting: line by line, without the spaces around and the "- " of a list line.
+  function fmtSpots(v, a, b) {
+    const out = []; let ls = v.lastIndexOf('\n', a - 1) + 1;
+    while (ls <= b) {
+      let le = v.indexOf('\n', ls); if (le < 0) le = v.length;
+      let s = Math.max(a, ls + (/^[ \t]*[-–•][ \t]+/.exec(v.slice(ls, le)) || [''])[0].length), e = Math.min(b, le);
+      while (s < e && /\s/.test(v[s])) s++;
+      while (e > s && /\s/.test(v[e - 1])) e--;
+      for (let i = s; i < e; i++) out.push(i);
+      ls = le + 1;
     }
-    const pa = pos[a], pb = pos[b];
-    if (!chars.slice(pa, pb).some((x) => x.red)) return false;
-    for (let i = pa; i < pb; i++) chars[i].red = false;
-    let out = ''; let on = false; let na = 0, nb = 0;
-    chars.forEach((x, i) => {
-      const r = x.red && x.c !== '\n';
-      if (on && !r) { out += '}}'; on = false; }
-      if (i === pa) na = out.length;
-      if (i === pb) nb = out.length;
-      if (!on && r) { out += '{{'; on = true; }
-      out += x.c;
-    });
-    if (on) out += '}}';
-    if (pb >= chars.length) nb = out.length;
-    if (pa >= chars.length) na = out.length;
-    f.value = out;
-    f.focus(); f.setSelectionRange(na, nb);
+    return out;
+  }
+  // Puts the flag on the marked text of f, or takes it off (set: true / false; null: off when all of it already has it).
+  // With no marked text, and the cursor in the field: for what is typed next. -> false: nothing to format
+  function fmtApply(f, flag, set) {
+    const m = f._rt; if (!m || f.matches(RT_PLAIN)) return false;
+    rtSync(f);
+    const [a, b] = fmtRange(f); if (a == null) return false;
+    if (a === b) {
+      if (document.activeElement !== f || m.whole && flag === F_BOLD) return false;
+      const cur = m.pend && m.pend.at === a ? m.pend.fl : a && m.raw[a - 1] !== '\n' ? m.fl[a - 1] : 0;
+      const on = set == null ? !(cur & flag) : set;
+      if (on === !!(cur & flag)) return false;
+      m.pend = { at: a, fl: on ? cur | flag : cur & ~flag }; rtState(); return true;
+    }
+    const at = fmtSpots(m.raw, a, b); if (!at.length) return false;
+    const fl = m.whole && flag === F_BOLD ? m.fl.map((x) => x | F_BOLD) : m.fl.slice();
+    const on = set == null ? !at.every((i) => fl[i] & flag) : set;
+    if (!on && !at.some((i) => fl[i] & flag)) return false;
+    // Off for a part of a line: also the spaces beside it, so no line is left under a space.
+    if (on) at.forEach((i) => { fl[i] |= flag; }); else for (let i = a; i < b; i++) fl[i] &= ~flag;
+    if (!on && flag === F_BOLD && m.base && !fl.some((x, i) => x & F_BOLD && /\S/.test(m.raw[i]))) { toast('הטקסט הזה מודגש כולו בעיצוב של הקובץ. ביטול ההדגשה של כולו נעשה ב-Google Docs'); return true; }
+    m.fl = fl; m.src = null; m.pend = null; if (flag === F_BOLD) m.whole = false;
+    rtDraw(f); f.focus(); f.setSelectionRange(a, b);
+    fmtSel = { f, a, b, v: m.raw };
     f.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
-  // The bold button: **...** around the marked text (line by line), or taken off when it is already bold.
-  function boldToggle(f) {
-    const v = f.value; let [a, b] = fmtRange(f);
-    if (a == null || a === b) return false;
-    if (v.slice(a - 2, a) === '**' && v.slice(b, b + 2) === '**') { a -= 2; b += 2; }
-    const sel = v.slice(a, b);
-    const isB = /^\*\*[\s\S]*\*\*$/.test(sel.trim()) && !sel.trim().slice(2, -2).includes('**');
-    const next = isB ? sel.replace(/\*\*/g, '') : sel.replace(/\*\*/g, '').split('\n').map((x) => { const m = x.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + '**' + m[2] + '**' + m[3] : x; }).join('\n');
-    f.value = v.slice(0, a) + next + v.slice(b);
-    f.focus(); f.setSelectionRange(a, a + next.length);
-    f.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
+  const redToggle = (f) => fmtApply(f, F_RED, null), blackSet = (f) => fmtApply(f, F_RED, false);
+  const boldToggle = (f) => fmtApply(f, F_BOLD, null), undToggle = (f) => fmtApply(f, F_UND, null);
+  // The B and U buttons of the row being edited are lit when the text at the cursor is bold / underlined.
+  function rtState() {
+    const f = document.activeElement, m = f && f._rt; let x = 0;
+    if (m) {
+      const [a, b] = [f.selectionStart, f.selectionEnd]; const at = a === b ? [] : fmtSpots(m.raw, a, b);
+      x = at.length ? at.reduce((r, i) => r & (m.fl[i] || 0), 7) : m.pend && m.pend.at === a ? m.pend.fl : a && m.raw[a - 1] !== '\n' ? m.fl[a - 1] || 0 : 0;
+      if (m.whole) x |= F_BOLD;
+    }
+    const row = m && f.closest('.pi-row, tr, .crep-pw');
+    $$('.pi-bold, .pi-und').forEach((b) => { const on = !!(row && row.contains(b) && x & (b.classList.contains('pi-bold') ? F_BOLD : F_UND)); if (b.classList.contains('on') !== on) b.classList.toggle('on', on); });
   }
   // Picks photos from the project's latest photos in Drive ("תיעוד ביצוע", the project's gallery), shown in host;
   // onIds gets the chosen ones as report photos. A second click closes it. where: "לסעיף" / "לסטטוס הכללי".
@@ -12809,9 +12955,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : isHd(n) ? `<span class="pi-num" title="שורת כותרת: צבועה לכל רוחב הטבלה במסמך">▬</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="כותרת (למשל בניין א')">`
         : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
-        ${isHd(n) ? '' : `<span class="pi-colors"><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button></span>`}<button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, הזזה, מחיקה">⋯ אופציות</button><span hidden>
+        ${isHd(n) ? '' : `<span class="pi-colors"><button type="button" class="btn sm pi-red" data-red title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="btn sm pi-black" data-black title="החזרת הטקסט המסומן לשחור (גם חלק מטקסט אדום)"><b>A</b></button><button type="button" class="btn sm pi-bold" data-bold title="הדגשת הטקסט המסומן (Ctrl+B). לחיצה נוספת מבטלת" aria-label="הדגשה"><b>B</b></button><button type="button" class="btn sm pi-und" data-und title="קו תחתון לטקסט המסומן (Ctrl+U). לחיצה נוספת מבטלת" aria-label="קו תחתון"><u>U</u></button></span>`}<button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, קו תחתון, הזזה, מחיקה">⋯ אופציות</button><span hidden>
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
-        <button type="button" data-bold></button>${isHd(n) ? '<button type="button" data-red></button><button type="button" data-black></button>' : ''}<button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : isHd(n) ? 'מחיקת שורת הכותרת' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : isHd(n) ? 'מחיקת הכותרת' : 'מחיקת הסעיף'}</span></button></span></div>
+        ${isHd(n) ? '<button type="button" data-red></button><button type="button" data-black></button><button type="button" data-bold></button><button type="button" data-und></button>' : ''}<button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : isHd(n) ? 'מחיקת שורת הכותרת' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : isHd(n) ? 'מחיקת הכותרת' : 'מחיקת הסעיף'}</span></button></span></div>
       <div class="pi-fields pi-${tpl}"${isHd(n) ? ' hidden' : ''}>${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
@@ -12825,6 +12971,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${Object.keys(it).filter((k) => k !== 'topic' && k !== 'split' && k !== 'photos' && k !== 'photoPos' && k !== 'photoScale' && !fields.some((c) => c[0] === k) && it[k]).map((k) => `<input type="hidden" data-k="${k}" value="${esc(it[k])}">`).join('')}
       <button type="button" class="sec-del" data-secdel title="${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}" aria-label="${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}">🗑</button>
     </div>`).join('') || '<div class="hint">אין נושאים. לחצו "+ נושא".</div>';
+    rtUpgrade(box);
     // The rows of the topic that row i is in: [first, end).
     const groupOf = (cur, i) => { let a = i; while (a > 0 && cur[a].split) a--; let b = a + 1; while (b < cur.length && cur[b].split) b++; return [a, b]; };
     $$('.pi-row', box).forEach((row, n) => {
@@ -12866,10 +13013,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (f && instrColored(f.value)) instrMark(f);
         if (!f || !redToggle(f)) toast('סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A');
       });
-      // Black: the marked text back to black, in the same field as the red button.
-      $('[data-bold]', row).addEventListener('click', () => {
-        const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
-        if (!f || !boldToggle(f)) toast('סמנו קודם את הטקסט להדגשה, ואז בחרו "הדגשה"');
+      // Bold and underline, in the same field as the red button.
+      [['[data-bold]', boldToggle, 'סמנו קודם את הטקסט להדגשה, ואז לחצו על B'], ['[data-und]', undToggle, 'סמנו קודם את הטקסט לקו תחתון, ואז לחצו על U']].forEach(([sel, fn, msg]) => {
+        const b = $(sel, row);
+        b.addEventListener('mousedown', (e) => e.preventDefault()); // the marked text stays marked
+        b.addEventListener('click', () => {
+          const f = redField && document.body.contains(redField) ? redField : ($('[data-k="details"]', row) || $('textarea[data-k]', row));
+          if (!f || !fn(f)) toast(msg);
+        });
       });
       // Header row on / off. The row's texts and photos stay (hidden) and come back when it is a regular row again;
       // its split rows become a topic of their own (a header row has no rows under it).
@@ -12907,6 +13058,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           { label: '🔴 צבע אדום לטקסט המסומן', fn: go('[data-red]') },
           { label: '⚫ החזרה לשחור', fn: go('[data-black]') },
           { label: '𝐁 הדגשה (Bold) של הטקסט המסומן', fn: go('[data-bold]') },
+          { label: 'U̲ קו תחתון לטקסט המסומן', fn: go('[data-und]') },
           { sep: true },
           { label: '▲ הזזה למעלה', fn: go('[data-up]') },
           { label: '▼ הזזה למטה', fn: go('[data-down]') },
@@ -13148,6 +13300,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const fn = esc(wTheme.font || 'Arial');
     return `<w:r><w:rPr><w:rFonts w:ascii="${fn}" w:hAnsi="${fn}" w:cs="${fn}"/>${b}${color}${u}${sz}<w:rtl/></w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
   }
+  const wFmt = (t) => fmtParts(t).map(([x, r, b, u]) => wRun(x, { bold: b, u, color: r ? 'FF0000' : '' })).join('') || wRun('');
   function wPara(runs, o) {
     o = o || {};
     const bdr = o.border ? '<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="1" w:color="52BD76"/></w:pBdr>' : '';
@@ -13190,8 +13343,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const bul = BUL_RE.test(l.t || ''); const t = bul ? l.t.replace(BUL_RE, '') : l.t;
     // Text that is not red is written black on purpose: in the design of a Google Doc (the project's file) the
     // text's default color may be red, and then "black" in the form stayed red in the document.
-    const ro = (r, bo) => ({ bold: l.b || o.bold || !!bo, u: l.u, color: r ? 'FF0000' : o.color || '000000', size: o.size || (l.r ? 18 : 20) });
-    const runs = (l.r ? [[noRed(t), true]] : redParts(t).length ? redParts(t) : [['', false]]).map(([x, r, bo]) => wRun(x, ro(r, bo))).join('');
+    const ro = (r, bo, un) => ({ bold: l.b || o.bold || !!bo, u: l.u || !!un, color: r ? 'FF0000' : o.color || '000000', size: o.size || (l.r ? 18 : 20) });
+    const runs = (l.r ? [[noRed(t), true]] : fmtParts(t).length ? fmtParts(t) : [['', false]]).map(([x, r, bo, un]) => wRun(x, ro(r, bo, un))).join('');
     return wPara((bul ? wRun('-', Object.assign(ro(l.r), { u: false })) + '<w:r><w:tab/></w:r>' : '') + runs, { after: 20, center: o.center && !bul, indent: bul });
   }).join('');
   // The table of the photos beside the text has a paragraph before it and after it (Google Docs adds them when they
@@ -13330,7 +13483,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           body += wTbl(widths, rows);
         } else if (bl.kind === 'note') body += wPara(wRun(bl.text, { bold: true }), { before: 200, center: true });
         else if (bl.list) bl.list.forEach((x, i) => { body += wPara(wRun((i + 1) + '.\t' + x), { indent: true, after: 60 }); });
-        else bl.paras.forEach((x) => { body += BUL_RE.test(x) ? wPara(wRun('-') + '<w:r><w:tab/></w:r>' + wRun(x.replace(BUL_RE, '')), { indent: true, after: 60 }) : wPara(wRun(x)); });
+        else bl.paras.forEach((x) => { body += BUL_RE.test(x) ? wPara(wRun('-') + '<w:r><w:tab/></w:r>' + wFmt(x.replace(BUL_RE, '')), { indent: true, after: 60 }) : wPara(wFmt(x)); });
       });
       const i1 = docXml.indexOf('<w:body>') + '<w:body>'.length;
       const i2 = docXml.lastIndexOf('<w:sectPr');
