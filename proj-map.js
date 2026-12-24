@@ -190,6 +190,8 @@
         },
         style: {
           version: 8,
+          // Over the shape of the land, MapLibre keeps what it drew at the start of a colour change: so there are no gradual ones.
+          transition: { duration: 0, delay: 0 },
           sky: { 'sky-color': '#cfe0ee', 'horizon-color': '#f1f5f8', 'sky-horizon-blend': 0.7 },
           sources: {
             osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' },
