@@ -2110,17 +2110,18 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .content { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .toolbar > select.input { flex: 1 1 140px; }
 }
+.pb-map { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); } .pb-map b { color: var(--muted); } .pb-map b.yes { color: var(--green); }
 /* The projects map: over the whole screen, opened by its button */
 .fmap { position: fixed; inset: 0; z-index: 47; overflow: hidden; background: #dfe6ea; isolation: isolate; }
 html.fm-lock { overflow: hidden; }
-.fm-map { position: absolute; inset: 0; font-family: inherit; }
+.fm-map { position: absolute; inset: 0 var(--sd, 0px) 0 0; font-family: inherit; }
 .fmap.placing .maplibregl-canvas { cursor: crosshair; }
 .fmap.walking .maplibregl-canvas { cursor: grab; touch-action: none; }
 .fmap.walking .fm-map { touch-action: none; }
-.fmap .maplibregl-ctrl-top-left { top: 48px; } .fmap.walking .maplibregl-ctrl-scale, .fmap.walking .maplibregl-ctrl-top-left, .fmap.walking .fm-top [data-f="place"] { display: none; }
+.fmap .maplibregl-ctrl-top-left { top: 48px; } .fmap.walking .maplibregl-ctrl-scale, .fmap.walking .maplibregl-ctrl-top-left, .fmap.walking .fm-top [data-f="side"] { display: none; }
 .fm-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: var(--muted); background: #eef2f5; }
 .fmap [hidden] { display: none !important; }
-.fm-top { position: absolute; top: 10px; inset-inline: 10px; z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+.fm-top { position: absolute; top: 10px; inset-inline: calc(10px + var(--sd, 0px)) 10px; z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
 .fm-top > * { pointer-events: auto; } .fm-top > .fm-sp { flex: 1; pointer-events: none; }
 .fm-b { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px rgba(16,24,40,.14); }
 .fm-b:hover { background: var(--surface-2); }
@@ -2133,13 +2134,21 @@ html.fm-lock { overflow: hidden; }
 .fm-seg button { border: 0; background: none; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .fm-seg button.on { background: var(--primary-soft); color: var(--primary); }
 .fm-seg.wide { display: flex; } .fm-seg.wide button { flex: 1; padding-inline: 4px; }
-.fm-list { position: absolute; top: 52px; inset-inline-start: 10px; z-index: 6; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 70px); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: #fff; border-radius: 10px; box-shadow: 0 8px 28px rgba(16,24,40,.25); }
-.fm-items { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
-.fm-items h4 { margin: 6px 4px 4px; font-size: 12px; color: var(--muted); }
-.fm-items button { display: flex; flex-direction: column; width: 100%; text-align: start; border: 0; background: none; font: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-.fm-items button:hover, .fm-items button:focus-visible { background: var(--primary-soft); }
+.fmap.side { --sd: 300px; }
+.fm-side { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 7; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: #fff; border-inline-end: 1px solid var(--border); }
+.fm-sh { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
+.fm-x { border: 0; background: none; font: inherit; color: var(--muted); cursor: pointer; padding: 4px 8px; border-radius: 6px; } .fm-x:hover { background: var(--surface-2); }
+.fm-items { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior: contain; margin-inline: -10px; padding-inline: 10px; }
+.fm-items button { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: start; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.35; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+.fm-items button:hover, .fm-items button:focus-visible { background: var(--surface-2); }
+.fm-items .fm-g { position: sticky; top: 0; z-index: 1; background: #fff; align-items: center; margin-top: 4px; } .fm-g b { flex: 1; } .fm-g span { width: 12px; color: var(--muted); } .fm-g small { background: var(--surface-2); border-radius: 9px; padding: 0 8px; }
+.fm-pr > span { flex: 1; min-width: 0; display: flex; flex-direction: column; } .fm-pr b { font-weight: 600; } .fm-pr em { font-style: normal; font-size: 12px; }
+.fm-pr i { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: #64748b; } .fm-pr i.blue { background: #1f5fae; } .fm-pr i.purple { background: #6b4fbb; } .fm-pr i.amber { background: #b7791f; } .fm-pr i.green { background: #1e8a5a; }
+.fm-items .fm-pr.on { background: var(--primary-soft); }
 .fm-items small, .fm-none { color: var(--muted); font-size: 12px; }
-.fm-msg { position: absolute; top: 54px; inset-inline: 10px; z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+.fm-fl { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.fm-ch { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; } .fm-ch.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.fm-msg { position: absolute; top: 54px; inset-inline: calc(10px + var(--sd, 0px)) 10px; z-index: 5; display: flex; justify-content: center; pointer-events: none; }
 .fm-msg > span { pointer-events: auto; background: rgba(21,37,61,.94); color: #fff; border-radius: 10px; padding: 9px 14px; font-size: 14px; max-width: 560px; box-shadow: 0 4px 16px rgba(16,24,40,.3); }
 .fm-find { display: flex; gap: 6px; margin-top: 8px; } .fm-find .input { flex: 1; min-width: 0; color: var(--text); padding: 6px 10px; }
 .fm-found { display: block; margin-top: 4px; }
@@ -2151,25 +2160,26 @@ html.fm-lock { overflow: hidden; }
 .fm-pin span { display: none; position: absolute; bottom: 38px; left: 50%; transform: translateX(-50%); background: #fff; color: var(--text); border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
 .fm-pin.lbl span, .fm-pin:hover span, .fm-pin:focus-visible span { display: block; }
 .fm-pin.on, .fm-pin:hover { z-index: 2; } .fm-pin.on i { box-shadow: 0 0 0 3px rgba(255,255,255,.7), 0 1px 5px rgba(0,0,0,.45); }
+.fmap.at .fm-pin:not(.on):not(:hover) { filter: opacity(.6); }
 .fm-many { width: 36px; height: 36px; border-radius: 50%; border: 3px solid #fff; background: #15253d; color: #fff; font: inherit; font-size: 14px; font-weight: 700; padding: 0; cursor: pointer; box-shadow: 0 1px 6px rgba(0,0,0,.45); }
-.fm-bar { position: absolute; bottom: 34px; inset-inline-start: 10px; z-index: 4; width: fit-content; max-width: calc(100% - 70px); display: flex; flex-direction: column; gap: 8px; background: rgba(255,255,255,.97); border-radius: 12px; padding: 10px 12px; box-shadow: 0 4px 18px rgba(16,24,40,.28); }
+.fm-bar { position: absolute; bottom: 34px; inset-inline-start: calc(10px + var(--sd, 0px)); z-index: 4; width: fit-content; max-width: calc(100% - 70px - var(--sd, 0px)); display: flex; flex-direction: column; gap: 8px; background: rgba(255,255,255,.97); border-radius: 12px; padding: 10px 12px; box-shadow: 0 4px 18px rgba(16,24,40,.28); }
 .fm-name { display: flex; flex-direction: column; line-height: 1.3; } .fm-name small { color: var(--muted); font-size: 12px; }
 .fm-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fm-op { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .fm-op input { width: 80px; }
 .fm-note { font-size: 12.5px; color: var(--muted); } .fm-note.bad, .fm-edit .bad { color: var(--red); }
-.fm-edit { position: absolute; top: 54px; inset-inline-start: 10px; z-index: 4; width: 290px; max-width: calc(100% - 20px); max-height: calc(100% - 96px); overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 6px 24px rgba(16,24,40,.28); font-size: 13.5px; }
+.fm-edit { position: absolute; top: 54px; inset-inline-start: calc(10px + var(--sd, 0px)); z-index: 4; width: 290px; max-width: calc(100% - 20px); max-height: calc(100% - 96px); overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 6px 24px rgba(16,24,40,.28); font-size: 13.5px; }
 .fm-edit > * { flex-shrink: 0; }
 .fm-edit p { margin: 0; color: var(--muted); font-size: 13px; }
 .fm-eh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .fm-file { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fm-f { display: flex; align-items: center; gap: 8px; } .fm-f > span { flex: 1; } .fm-f .input { width: 104px; padding: 5px 8px; } .fm-f i { font-style: normal; color: var(--muted); width: 14px; } .fm-f input[type=range] { width: 126px; }
+.fm-f { display: flex; align-items: center; gap: 8px; } .fm-f > span { flex: 1; } .fm-f .input { width: 104px; padding: 5px 8px; } .fm-f .input.wide { width: 170px; } .fm-f i { font-style: normal; color: var(--muted); width: 14px; } .fm-f input[type=range] { width: 126px; }
 .fm-c { display: flex; align-items: center; gap: 7px; }
 .fm-row { display: flex; gap: 6px; } .fm-row .fm-b { flex: 1; }
 .fm-size { font-size: 12.5px; color: var(--muted); }
-.fm-h { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid var(--primary); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; cursor: grab; box-shadow: 0 2px 8px rgba(0,0,0,.4); touch-action: none; }
+.fm-h { z-index: 3; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid var(--primary); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; cursor: grab; box-shadow: 0 2px 8px rgba(0,0,0,.4); touch-action: none; }
 .fm-h.rt { background: var(--primary); color: #fff; }
 .fm-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--red); border: 2px solid #fff; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .85; } .fm-dot.to { background: var(--green); }
-.fm-walk { position: absolute; bottom: 44px; inset-inline: 16px; z-index: 4; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; } .fm-walk > * { pointer-events: auto; }
+.fm-walk { position: absolute; bottom: 44px; inset-inline: calc(16px + var(--sd, 0px)) 16px; z-index: 4; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; } .fm-walk > * { pointer-events: auto; }
 .fm-pad { display: grid; grid-template-columns: repeat(3, 48px); gap: 5px; } .fm-pad [data-k="up"] { grid-column: 2; } .fm-pad [data-k="left"] { grid-column: 1; }
 .fm-pad button, .fm-alt button { height: 48px; border: 0; border-radius: 10px; background: rgba(255,255,255,.9); font-size: 18px; cursor: pointer; box-shadow: 0 1px 5px rgba(0,0,0,.3); touch-action: none; user-select: none; -webkit-user-select: none; }
 .fm-pad button:active, .fm-alt button:active { background: var(--primary-soft); }
@@ -2179,6 +2189,7 @@ html.fm-lock { overflow: hidden; }
 .mp-crop i { position: absolute; border: 2px solid var(--primary); box-shadow: 0 0 0 4000px rgba(15,23,42,.45); }
 @media (max-width: 800px) {
   .fm-top { top: calc(10px + env(safe-area-inset-top)); }
+  .fmap.side { --sd: 0px; } .fm-side { width: min(340px, 88%); box-shadow: 0 0 40px rgba(16,24,40,.35); padding-top: calc(10px + env(safe-area-inset-top)); } .fm-side .input { font-size: 16px; } .fm-items button { padding-block: 9px; }
   .fm-edit { top: auto; bottom: 10px; max-height: 46%; width: calc(100% - 20px); }
   .fm-bar { max-width: calc(100% - 20px); }
   .fm-top .fm-sp { display: none; } .fm-top .fm-b, .fm-top .fm-seg button { padding-inline: 7px; font-size: 12.5px; }
@@ -5030,13 +5041,13 @@ html.fm-lock { overflow: hidden; }
     open: (id) => goProject(id), layers: () => layerSync(), photo: (id) => photoGet(id),
     pickPlan: pmapPickPlan, pickModel: pmapPickModel, modelFile: pmapModelFile,
   });
-  // Opens the map over the page; id: at this project.
-  function pmapOpen(id) { window.FemyMap.show(id); smoothIn(window.FemyMap.el(), true); }
+  // Opens the map over the page; id: at this project, tab: with this part of it open for editing.
+  function pmapOpen(id, tab) { window.FemyMap.show(id, tab); smoothIn(window.FemyMap.el(), true); }
   // Choosing a file: from the device, or from the project's Drive folder -> { file } or { drive: f }, or null.
   function pmapPick(p, o) {
     return new Promise((res) => {
       let got = null; const drive = pmapDrive(p);
-      openModal(o.title, `<div class="field full"><label class="btn primary" style="justify-content:center">⬆ בחירה מהמכשיר<input type="file" accept="${o.accept}" hidden data-mpf></label><span class="hint">${o.hint}</span></div>
+      openModal(o.title, `<div class="field full"><label class="btn primary" style="justify-content:center">⬆ בחירה מהמכשיר<input type="file" accept="${o.accept}" hidden data-mpf data-nomark></label><span class="hint">${o.hint}</span></div>
         ${drive ? `<div class="field full"><label>או מהתיקייה של הפרויקט ב-Drive</label><input class="input" type="search" data-mpq placeholder="🔍 חיפוש קובץ בפרויקט"></div>
         <div class="field full"><div class="afp-list" data-mpl><div class="hint">מחפש קבצים...</div></div></div>` : `<div class="field full hint">${p.driveFolder ? 'כדי לבחור קובץ מתיקיית הפרויקט ב-Drive, חברו את חשבון ה-Google.' : 'לפרויקט הזה אין תיקייה ב-Drive.'}</div>`}`, () => res(null));
       $('#modalForm button[type=submit]').style.display = 'none';
@@ -5057,12 +5068,17 @@ html.fm-lock { overflow: hidden; }
       projDriveIndex(p, (x) => { ix = x; draw(); }).then((x) => { ix = x; draw(); }).catch((e) => { list.innerHTML = `<div class="hint">לא ניתן לקרוא את תיקיות הפרויקט (${esc(gErr(e))})</div>`; });
     });
   }
+  // What the project has on the map: each button opens the place where it is set.
+  function pmapStrip(p) {
+    const m = p.map || {}, n = (m.inner || []).length, b = (tab, on, label) => `<button type="button" class="btn sm" data-pmap="${tab}">${label} <b class="${on ? 'yes' : ''}">${on ? '✓' : '+'}</b></button>`;
+    return `<div class="pb-map"><span>במפה:</span>${b('', !!p.map, '📍 מיקום')}${b('plan', !!m.plan, '📐 תכנית העמדה')}${b('model', !!m.model, '🏢 מודל תלת מימד')}${b('inner', n, '🏠 תכניות פנים' + (n > 1 ? ` (${n})` : ''))}</div>`;
+  }
   const extOf = (n) => (/\.([a-z0-9]+)$/i.exec(String(n || '').trim()) || ['', ''])[1].toLowerCase();
-  // The siting plan: a page of a PDF or an image, cut to the part that goes on the ground.
-  async function pmapPickPlan(p) {
+  // The siting plan, or the plan of a floor (inner): a page of a PDF or an image, cut to the part that goes on the ground.
+  async function pmapPickPlan(p, inner) {
     const r = await pmapPick(p, {
-      title: 'תכנית העמדה', accept: '.pdf,image/png,image/jpeg,image/webp', hint: 'PDF, JPG או PNG. קובץ DWG מייצאים קודם ל-PDF.',
-      fits: (f) => /pdf|^image\/(png|jpe?g|webp)/.test(f.mimeType || ''), rank: (f) => (/העמד|מגרש|פיתוח|מדיד|site/i.test(f.name) ? 2 : 0) + (/pdf/.test(f.mimeType || '') ? 1 : 0),
+      title: inner ? 'תכנית פנים' : 'תכנית העמדה', accept: '.pdf,image/png,image/jpeg,image/webp', hint: 'PDF, JPG או PNG. קובץ DWG מייצאים קודם ל-PDF.',
+      fits: (f) => /pdf|^image\/(png|jpe?g|webp)/.test(f.mimeType || ''), rank: (f) => ((inner ? /קומ|פנים|חלוק|תכנית|תוכנית|floor|plan/i : /העמד|מגרש|פיתוח|מדיד|site/i).test(f.name) ? 2 : 0) + (/pdf/.test(f.mimeType || '') ? 1 : 0),
     });
     if (!r) return null;
     const name = r.file ? r.file.name : r.drive.name;
@@ -7827,9 +7843,9 @@ html.fm-lock { overflow: hidden; }
           ${p.driveFolder ? `<a class="btn sm" ${lpAttr(p)}>📋 נתיב התיקייה</a><a class="btn sm" href="${projSecHref(p, 'folders')}">📁 כל התיקיות</a>` : ''}
           ${clientKey(p) ? `${clientFolderLink(clientKey(p), 'btn sm', '🗂️ תיקיית ' + esc(clientKey(p)))}<a class="btn sm" href="${clientHref(clientKey(p))}" title="סטטוסים ודוחות של כל הפרויקטים של הלקוח">📊 ${esc(clientGenName(clientKey(p)))}</a>` : ''}
           ${GOOGLE && mailQ ? '<a class="btn sm" href="#mail" data-pmail>✉️ מיילים</a>' : ''}
-          ${window.FemyMap ? `<button class="btn sm" data-pmap title="הפרויקט על מפת הפרויקטים, עם תכנית העמדה והמודל">🗺️ ${p.map ? 'במפה' : 'סימון על המפה'}</button>` : ''}
           <button class="btn sm" data-pedit>עריכה</button>
         </div>
+        ${window.FemyMap ? pmapStrip(p) : ''}
       </div>
       <div class="proj-layout"><div class="pl-main">
       ${projTplHtml(p)}
@@ -7839,8 +7855,7 @@ html.fm-lock { overflow: hidden; }
       $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', () => openProjectForm(p)));
       bindProjNewDoc(p, el);
       bindProjTpl(p, el);
-      const pmp = $('[data-pmap]', el);
-      if (pmp) pmp.addEventListener('click', () => { pmapOpen(p.id); });
+      $$('[data-pmap]', el).forEach((b) => b.addEventListener('click', () => pmapOpen(p.id, b.dataset.pmap)));
       const pm = $('[data-pmail]', el);
       if (pm) pm.addEventListener('click', () => { ui.gMailQ = mailQ; });
       const pr = $('[data-pprog]', el);

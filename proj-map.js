@@ -1,13 +1,15 @@
 /* The projects map (window.FemyMap): a map of Israel over the whole screen, opened by a button.
  *
  * Every project can be marked on the map (p.map.lng / lat), and can have its siting plan laid on the ground
- * (p.map.plan) and a 3D model standing on it (p.map.model). Both show when the map comes close to the project.
+ * (p.map.plan), a 3D model standing on it (p.map.model), and interior plans, floor by floor (p.map.inner). They show
+ * when the map comes close to the project. The map itself is pale, and only the project is in full colour.
  * The map moves, tilts and turns freely; "walk" puts the camera at eye height, to move inside the project.
  *
  *   p.map = { lng, lat,
  *     plan:  { img (photo id), iw, ih (pixels), name, c: [lng, lat] (its center), w (width on the ground, meters),
  *              rot (degrees, clockwise), op (0..1), clear (white is see-through), pw (width on paper, meters), hide },
- *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide } }
+ *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide },
+ *     inner: [{ id, name, img, iw, ih, pw, c, w, rot, clear, alt (the height of the floor above the ground) }] }
  *
  * The page gives it `host` (see init in index.html): the data, saving, choosing files. The libraries in vendor/
  * (MapLibre GL for the map, three.js for the models) load only when the map is opened. The element is made once, and
@@ -130,8 +132,10 @@
   let base = 'auto';          // 'auto' (a map from afar, a satellite photo from near), 'map', 'sat'
   let d3 = true;              // the shape of the land and the buildings stand up
   let placing = '';           // the project that is being marked
-  let edit = null;            // { pid, tab, marks: [] }
+  let edit = null;            // { pid, tab ('plan' | 'model' | 'inner'), marks: [] }
   let align = null;           // the two-point alignment: { pid, step, a, A, b }
+  let floor = '';             // the interior plan that is open, of the active project ('' = the building from outside)
+  let editAfter = '';         // the tab to open after the project is marked
   let walk = null;            // { lng, lat, alt, bearing, pitch, keys }
   const plans = new Map();    // project id -> { sig, url, busy }
   const models = new Map();   // model key -> { obj, base, size, busy, err }
@@ -139,6 +143,9 @@
   const esc = (s) => host.esc(s);
   const proj = (id) => host.project(id);
   const at = (p) => (p && p.map && isFinite(p.map.lng) && isFinite(p.map.lat) && p.map.lng != null ? [p.map.lng, p.map.lat] : null);
+  const floors = (p) => ((p && p.map && p.map.inner) || []).slice().sort((a, b) => (a.alt || 0) - (b.alt || 0));
+  const floorOf = (p) => (p && p.id === active && floor && floors(p).find((f) => f.id === floor)) || null;
+  const setActive = (id) => { if (id !== active) { active = id; floor = ''; } };
   const modelKey = (m) => m.id + (m.z ? '|z' : '');
   const isFull = () => !!root && root.isConnected;
 
@@ -146,8 +153,12 @@
     root = document.createElement('section');
     root.className = 'fmap'; root.setAttribute('aria-label', 'מפת הפרויקטים');
     root.innerHTML = `<div class="fm-map" dir="ltr"></div>
-      <div class="fm-top"><button type="button" class="fm-b pri" data-f="place">📍 סימון פרויקט</button><span class="fm-seg"><button type="button" data-base="map">מפה</button><button type="button" data-base="sat">לוויין</button></span><button type="button" class="fm-b tg on" data-f="d3" aria-pressed="true" title="תבליט השטח והבניינים בתלת מימד">3D</button><span class="fm-sp"></span><button type="button" class="fm-b" data-f="israel" title="חזרה למפת כל הארץ">🇮🇱 כל הארץ</button><button type="button" class="fm-b" data-f="close">✕ סגירה</button></div>
-      <div class="fm-list" hidden></div>
+      <div class="fm-top"><button type="button" class="fm-b pri" data-f="side" aria-expanded="false">☰ פרויקטים</button><span class="fm-seg"><button type="button" data-base="map">מפה</button><button type="button" data-base="sat">לוויין</button></span><button type="button" class="fm-b tg on" data-f="d3" aria-pressed="true" title="תבליט השטח והבניינים בתלת מימד">3D</button><span class="fm-sp"></span><button type="button" class="fm-b" data-f="israel" title="חזרה למפת כל הארץ">🇮🇱 כל הארץ</button><button type="button" class="fm-b" data-f="close">✕ סגירה</button></div>
+      <aside class="fm-side" aria-label="רשימת הפרויקטים" hidden>
+        <div class="fm-sh"><b>פרויקטים</b><button type="button" class="fm-x" data-f="side" title="סגירת הרשימה" aria-label="סגירת הרשימה">✕</button></div>
+        <div class="fm-seg wide"><button type="button" data-by="city">לפי עיר</button><button type="button" data-by="client">לפי לקוח</button></div>
+        <input type="search" class="input" placeholder="🔍 חיפוש פרויקט" aria-label="חיפוש פרויקט">
+        <div class="fm-items"></div></aside>
       <div class="fm-msg" hidden></div>
       <div class="fm-edit" hidden></div>
       <div class="fm-bar" hidden></div>
@@ -157,11 +168,12 @@
         <button type="button" class="fm-b pri" data-f="unwalk">✕ סיום הליכה</button></div>
       <div class="fm-load">טוען את המפה...</div>`;
     root.addEventListener('click', onClick);
+    $('.fm-side input').addEventListener('input', drawSide);
   }
   // Takes the map off the screen. It keeps its place for the next time.
   function close() {
     if (!isFull()) return;
-    goLater = null; endWalk(); stopPlacing(); stopEdit(); toggleList(false);
+    goLater = null; endWalk(); stopPlacing(); stopEdit();
     root.remove(); document.documentElement.classList.remove('fm-lock');
     host.layers();
   }
@@ -178,13 +190,16 @@
         },
         style: {
           version: 8,
-          sky: { 'sky-color': '#8dbbe4', 'horizon-color': '#dce8f1', 'sky-horizon-blend': 0.7 },
+          // Over the shape of the land, MapLibre keeps what it drew at the start of a colour change: so there are no gradual ones.
+          transition: { duration: 0, delay: 0 },
+          sky: { 'sky-color': '#cfe0ee', 'horizon-color': '#f1f5f8', 'sky-horizon-blend': 0.7 },
           sources: {
             osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' },
             // blankTile=false: where there is no closer photo, the last one there is stays (and not a grey "no data" tile).
             sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false'], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
             dem: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a>' },
             shade: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+            veil: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 18, tolerance: 0.1 },
             bld: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
           },
           terrain: { source: 'dem', exaggeration: 1 },
@@ -193,7 +208,8 @@
             { id: 'osm', type: 'raster', source: 'osm' },
             { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.35 } },
             { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } },
-            { id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'building', minzoom: 14.5, filter: BLD, paint: { 'fill-extrusion-color': '#e9e4da', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.88 } },
+            { id: 'veil', type: 'fill', source: 'veil', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0, 'fill-antialias': false } },
+            { id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'building', minzoom: 14.5, filter: BLD, paint: { 'fill-extrusion-color': '#f3f1ec', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.88 } },
           ],
         },
       });
@@ -214,7 +230,7 @@
       ready = true; $('.fm-load').hidden = true; setBase();
       map.addLayer(modelLayer());
       drawPins(); near();
-      if (goLater) { const g = goLater; goLater = null; g(); }
+      drawSide(); if (goLater) { const g = goLater; goLater = null; g(); }
     });
   }
   const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -239,12 +255,48 @@
     list.forEach((p) => {
       const m = p.map, v = m.model && !m.model.hide && models.get(modelKey(m.model));
       if (m.plan && !m.plan.hide) boxes.push(corners(m.plan));
-      if (v && v.size) { const s = m.model.s || 1, w = v.size[0] * s / 2, h = v.size[2] * s / 2; boxes.push([[-w, h], [w, h], [w, -h], [-w, -h]].map(([x, y]) => local(m.model.c, m.model.rot || 0, x, y))); }
+      if (v && v.size) boxes.push(modelCorners(m.model, v));
+      else if (floorOf(p)) boxes.push(corners(floorOf(p)));
     });
     const sig = JSON.stringify(boxes); if (sig === bldSig) return; bldSig = sig;
     clearTimeout(bldT);
     bldT = setTimeout(() => map.setFilter('bld', ['all', BLD].concat(boxes.map((b) => ['>', ['distance', { type: 'Polygon', coordinates: [b.concat([b[0]])] }], 0]))), 250);
   }
+  const modelCorners = (m, v) => { const s = m.s || 1, w = v.size[0] * s / 2, h = v.size[2] * s / 2; return [[-w, h], [w, h], [w, -h], [-w, -h]].map(([x, y]) => local(m.c, m.rot || 0, x, y)); };
+
+  // ---------- The pale map ----------
+  // A white veil lies over the whole map, with a hole over the project the map is at: only it is in full colour.
+  // The veil is made of a few thin ones, each with a slightly wider hole, so that its edge is soft.
+  const VEILS = 5;
+  let veilSig = '';
+  // The outline around points, in order (convex hull).
+  function hull(pts) {
+    const a = pts.slice().sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const half = (l) => { const h = []; l.forEach((p) => { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); }); h.pop(); return h; };
+    return half(a).concat(half(a.reverse()));
+  }
+  function siteOutline(p) {
+    const m = p.map, v = m.model && !m.model.hide && models.get(modelKey(m.model)), f = floorOf(p); let pts = [];
+    if (m.plan && !m.plan.hide) pts = pts.concat(corners(m.plan));
+    if (v && v.size) pts = pts.concat(modelCorners(m.model, v));
+    if (f) pts = pts.concat(corners(f));
+    if (pts.length) return hull(pts);
+    return Array.from({ length: 36 }, (_, i) => local(at(p), i * 10, 0, 30)).reverse();
+  }
+  function pale() {
+    const p = active && !placing && proj(active), out = p && at(p) ? siteOutline(p) : null;
+    const strength = placing ? 0.15 : edit ? 0.3 : 0.56; // less while the ground has to be seen well
+    const sig = JSON.stringify([out, strength]); if (sig === veilSig) return; veilSig = sig;
+    const box = [[25, 24], [45, 24], [45, 39], [25, 39], [25, 24]];
+    const hole = (k) => {
+      const c = [0, 1].map((i) => out.reduce((s, q) => s + q[i], 0) / out.length), size = Math.max(...out.map((q) => Math.hypot(...metersBetween(c, q))));
+      const ring = out.map((q) => { const d = metersBetween(c, q), l = Math.hypot(...d) || 1, g = size * (0.06 + 0.045 * k) / l; return move(q, d[0] * g, d[1] * g); });
+      return ring.concat([ring[0]]).reverse();
+    };
+    map.getSource('veil').setData({ type: 'FeatureCollection', features: Array.from({ length: VEILS }, (_, k) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: out ? [box, hole(k)] : [box] } })) });
+    map.setPaintProperty('veil', 'fill-opacity', 1 - Math.pow(1 - strength, 1 / VEILS));
+  }
+
   let goLater = null;
   const whenReady = (fn) => { if (ready) fn(); else goLater = fn; };
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -263,10 +315,11 @@
   function drawPins() {
     if (!ready) return;
     markers.forEach((m) => m.remove()); markers = [];
+    root.classList.toggle('at', !!active);
     if (walk) return;
-    const list = shown.filter(at).map((p) => ({ p, c: at(p), xy: map.project(at(p)) }));
+    const list = shown.filter((p) => at(p) && !floorOf(p)).map((p) => ({ p, c: at(p), xy: map.project(at(p)) }));
     const act = active && proj(active);
-    if (act && at(act) && !list.some((x) => x.p === act)) list.push({ p: act, c: at(act), xy: map.project(at(act)) });
+    if (act && at(act) && !floorOf(act) && !list.some((x) => x.p === act)) list.push({ p: act, c: at(act), xy: map.project(at(act)) });
     const groups = [], z = map.getZoom();
     list.forEach((x) => {
       const g = z < 15 && groups.find((q) => Math.hypot(q.xy.x - x.xy.x, q.xy.y - x.xy.y) < 34);
@@ -302,29 +355,34 @@
       const o = models.get(modelKey(m.model)), r = (o && o.size ? Math.hypot(o.size[0], o.size[2]) / 2 : 30) * (m.model.s || 1);
       [[-r, -r], [r, r]].forEach(([x, y]) => b.extend(move(m.model.c, x, y)));
     }
+    if (floorOf(p)) corners(floorOf(p)).forEach((c) => b.extend(c));
     return b;
   }
   function go(id, opts) {
     const p = proj(id), c = at(p); if (!c) return;
-    endWalk(); active = id;
-    const has3 = p.map.model && !p.map.model.hide, any = has3 || (p.map.plan && !p.map.plan.hide);
+    endWalk(); setActive(id);
+    if (!floor && !edit && !p.map.model && !p.map.plan && floors(p).length) floor = floors(p)[0].id; // there is nothing else to see
+    const has3 = p.map.model && !p.map.model.hide, any = has3 || (p.map.plan && !p.map.plan.hide) || floorOf(p);
     const flat = opts && opts.flat;
-    const pad = { top: 80, bottom: 110, left: 40, right: edit && root.clientWidth > 700 ? 340 : 40 };
+    const pad = { top: 80, bottom: edit && !wide() ? root.clientHeight * 0.48 : 110, left: 40, right: edit && wide() ? 340 : 40 };
     const cam = any && map.cameraForBounds(reach(p), { padding: pad, maxZoom: 19.5 });
     map.flyTo(Object.assign({ center: c, zoom: 17 }, cam ? { center: cam.center, zoom: cam.zoom } : {}, { pitch: flat || !d3 && !has3 ? 0 : has3 ? 60 : 50, bearing: flat ? 0 : has3 ? -20 : 0, animate: !calm(), speed: 1.6, maxDuration: 3500 }));
-    drawPins(); bar(); overlays();
+    drawPins(); bar(); overlays(); drawSide();
   }
+  // Opens one floor of the project ('' = back outside): its plan, with the model cut above it.
+  function openFloor(id) { floor = id; drawPins(); bar(); overlays(); }
   // The project the map came close to becomes the active one.
   function near() {
     if (!ready || edit || placing) { overlays(); return; }
-    if (map.getZoom() < NEAR) active = '';
+    const was = active;
+    if (map.getZoom() < NEAR) setActive('');
     else {
       const c = map.getCenter(); let best = '', bd = 1200;
       const act = active && proj(active);
       (act && !shown.includes(act) ? shown.concat([act]) : shown).filter(at).forEach((p) => { const d = Math.hypot(...metersBetween([c.lng, c.lat], at(p))); if (d < bd) { bd = d; best = p.id; } });
-      active = best;
+      setActive(best);
     }
-    bar(); overlays();
+    bar(); overlays(); if (was !== active) drawSide();
   }
 
   // The strip of the project the map is at.
@@ -334,12 +392,14 @@
     const m = p.map, st = host.status(p);
     const mo = m.model && models.get(modelKey(m.model));
     const tgl = (k, label) => (m[k] ? `<button type="button" class="fm-b tg${m[k].hide ? '' : ' on'}" data-show="${k}" aria-pressed="${!m[k].hide}">${label}</button>` : '');
+    const fl = floors(p);
     const html = `<div class="fm-name"><b>${esc(p.name)}</b><small>${esc([p.client, st.label].filter(Boolean).join(' · '))}</small></div>
       <div class="fm-acts">${tgl('plan', '📐 תכנית')}${tgl('model', '🏢 תלת מימד')}
         ${m.plan && !m.plan.hide ? `<label class="fm-op" title="שקיפות התכנית">שקיפות<input type="range" min="0.1" max="1" step="0.05" value="${m.plan.op || 0.85}" data-op></label>` : ''}
         <button type="button" class="fm-b" data-f="walk" title="הליכה בגובה העיניים בתוך הפרויקט">🚶 הליכה</button>
-        <button type="button" class="fm-b" data-f="edit">✏️ ${m.plan || m.model ? 'עריכה' : 'הוספת תכנית / מודל'}</button>
+        <button type="button" class="fm-b" data-f="edit">✏️ ${m.plan || m.model || fl.length ? 'עריכה' : 'הוספת תכנית / מודל'}</button>
         <button type="button" class="fm-b pri" data-f="open">לדף הפרויקט</button></div>
+      ${fl.length ? `<div class="fm-fl" role="group" aria-label="תכניות פנים"><span>🏠 פנים:</span><button type="button" class="fm-ch${floorOf(p) ? '' : ' on'}" data-floor="">מבחוץ</button>${fl.map((f) => `<button type="button" class="fm-ch${f.id === floor ? ' on' : ''}" data-floor="${esc(f.id)}">${esc(f.name)}</button>`).join('')}</div>` : ''}
       ${mo && mo.busy ? '<div class="fm-note">טוען את המודל...</div>' : mo && mo.err ? `<div class="fm-note bad">המודל לא נטען: ${esc(mo.err)} <button type="button" class="fm-link" data-f="retry">ניסיון נוסף</button></div>` : ''}`;
     el.hidden = false;
     if (el.contains(document.activeElement) && document.activeElement.matches('[data-op]')) return; // its slider is being moved
@@ -373,7 +433,7 @@
     if (!ready) return;
     const z = map.getZoom(), vb = map.getBounds(), want = new Set();
     host.projects().concat(shown).forEach((p) => {
-      if (!at(p) || !(p.map.plan || p.map.model) || want.has(p)) return;
+      if (!at(p) || !(p.map.plan || p.map.model || floors(p).length) || want.has(p)) return;
       const mine = p.id === active || (edit && edit.pid === p.id);
       if (!mine && !shown.includes(p)) return;
       if (!mine && !walk && (z < NEAR || !vb.intersects(reach(p)))) return;
@@ -385,10 +445,12 @@
       const pl = p.map.plan; if (pl && !pl.hide) drawPlan(p.id, pl);
       const m = p.map.model; if (m && !m.hide) needModel(m);
     });
-    clearSite(want);
-    standing = Array.from(want).filter((p) => p.map.model && !p.map.model.hide).map((p) => p.map.model);
+    clearSite(want); pale();
+    standing = Array.from(want).map((p) => ({ m: p.map.model && !p.map.model.hide ? p.map.model : null, f: floorOf(p) }));
+    const fk = new Set(standing.filter((x) => x.f).map((x) => { needFloor(x.f); return floorKey(x.f); }));
+    if (sheets.size > 3) sheets.forEach((v, k) => { if (!v.busy && !fk.has(k)) { if (v.tex) v.tex.dispose(); sheets.delete(k); } });
     // A model that is not in view stays a while; beyond four, the memory is freed.
-    if (models.size > 4) models.forEach((v, k) => { if (!v.busy && !standing.some((m) => modelKey(m) === k)) { dropModel(v); models.delete(k); } });
+    if (models.size > 4) models.forEach((v, k) => { if (!v.busy && !standing.some((x) => x.m && modelKey(x.m) === k)) { dropModel(v); models.delete(k); } });
     map.triggerRepaint();
   }
   function dropPlan(id) {
@@ -414,7 +476,7 @@
   }
 
   // ---------- The 3D models on the ground ----------
-  let standing = []; // the models drawn now
+  let standing = [];         // what is drawn now: { m: a model or null, f: the open floor or null }
   function needModel(m) {
     const k = modelKey(m); let v = models.get(k);
     if (v) return v.promise;
@@ -426,12 +488,47 @@
       .then(() => { overlays(); bar(); if (edit) editPanel(); });
     return v.promise;
   }
+  // The interior plans: an image lying flat at the height of its floor.
+  const sheets = new Map(); // floor key -> { tex, busy }
+  const floorKey = (f) => f.img + (f.clear ? '|c' : '');
+  function needFloor(f) {
+    const k = floorKey(f); if (sheets.has(k)) return;
+    const v = { busy: true }; sheets.set(k, v);
+    (async () => {
+      await loadThree();
+      const url = await planImage(f), im = new Image(); im.src = url; await im.decode();
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      v.tex = new T3.Texture(im); v.tex.colorSpace = T3.SRGBColorSpace; v.tex.anisotropy = 8; v.tex.needsUpdate = true;
+    })().then(() => { v.busy = false; map.triggerRepaint(); }, (e) => { console.warn('floor', e); setTimeout(() => sheets.delete(k), 20000); });
+  }
+  // The height to lay the plan at: just over the floor of the model itself, which it would otherwise be hidden in.
+  // Looks down into the model at points across the plan; the height most of them meet is the floor.
+  function onSlab(f, m, v) {
+    const alt = f.alt || 0; if (!v) return alt + 0.06;
+    const sig = [f.c, f.w, f.rot, alt, m.c, m.rot, m.s, m.alt, modelKey(m)].join();
+    const had = v.slabs && v.slabs[f.id];
+    if (had && had.sig === sig) return had.h;
+    if (had && edit && edit.drag) return alt + had.up; // measured again when the dragging ends
+    const k = m.s || 1, ray = new T3.Raycaster(), down = new T3.Vector3(0, -1, 0), hits = [];
+    ray.far = 1.8 / k;
+    for (let i = 0; i < 25; i++) {
+      const q = metersBetween(m.c, local(f.c, f.rot || 0, ((i % 5) - 2) * f.w * 0.19, (Math.floor(i / 5) - 2) * f.w * f.ih / f.iw * 0.19)), a = rad(m.rot || 0);
+      const x = q[0] * Math.cos(a) - q[1] * Math.sin(a), y = q[0] * Math.sin(a) + q[1] * Math.cos(a);
+      ray.set(new T3.Vector3(x / k, (alt + 1.2 - (m.alt || 0)) / k, -y / k), down);
+      const h = ray.intersectObject(v.base, true)[0]; if (h) hits.push(h.point.y * k + (m.alt || 0));
+    }
+    hits.sort((a, b) => a - b);
+    const h = (hits.length > 4 ? hits[hits.length >> 1] : alt) + 0.05;
+    (v.slabs = v.slabs || {})[f.id] = { sig, h, up: h - alt }; return h;
+  }
+  const CUT = 1.2; // meters above an open floor, where the model is cut so that its rooms are seen from above
   function modelLayer() {
-    let ren = null, scene = null, cam = null;
+    let ren = null, scene = null, cam = null, sheet = null, knife = null;
     return {
       id: 'models', type: 'custom', renderingMode: '3d',
       render(gl, args) {
-        const list = standing.map((m) => [m, models.get(modelKey(m))]).filter(([, v]) => v && v.base);
+        const list = standing.map(({ m, f }) => ({ m, f, v: m && models.get(modelKey(m)), s: f && sheets.get(floorKey(f)) }))
+          .map((x) => Object.assign(x, { v: x.v && x.v.base ? x.v : null, s: x.s && x.s.tex ? x.s : null })).filter((x) => x.v || x.s);
         if (!list.length || !T3) return;
         const t = T3;
         if (!ren) {
@@ -439,15 +536,32 @@
           scene = new t.Scene(); cam = new t.Camera();
           scene.add(new t.HemisphereLight(0xffffff, 0x9a9488, 1.7));
           const sun = new t.DirectionalLight(0xffffff, 1.6); sun.position.set(-60, 100, 70); scene.add(sun); // the sun is in the south
+          // The open floor covers what was drawn before it; the model is drawn after it, so its walls stand on the plan.
+          sheet = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, depthFunc: t.AlwaysDepth, side: t.DoubleSide }));
+          knife = new t.Plane(new t.Vector3(0, -1, 0), 0);
         }
         const view = new t.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
         ren.resetState();
-        list.forEach(([m, v]) => {
-          const o = L.MercatorCoordinate.fromLngLat(m.c, land(m.c) + (m.alt || 0)), s = o.meterInMercatorCoordinateUnits() * (m.s || 1);
+        const put = (c, h, k, rot, obj) => {
+          const o = L.MercatorCoordinate.fromLngLat(c, h), s = o.meterInMercatorCoordinateUnits() * k;
           cam.projectionMatrix = view.clone().multiply(new t.Matrix4().makeTranslation(o.x, o.y, o.z)).multiply(new t.Matrix4().makeScale(s, -s, s))
-            .multiply(new t.Matrix4().makeRotationX(Math.PI / 2)).multiply(new t.Matrix4().makeRotationY(-rad(m.rot || 0)));
+            .multiply(new t.Matrix4().makeRotationX(Math.PI / 2)).multiply(new t.Matrix4().makeRotationY(-rad(rot || 0)));
           cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-          scene.add(v.base); ren.render(scene, cam); scene.remove(v.base);
+          scene.add(obj); ren.render(scene, cam); scene.remove(obj);
+        };
+        list.forEach(({ m, f, v, s }) => {
+          // While a floor is set in its place it is drawn on the ground itself, where its handles are.
+          const g = land((m || f).c) - (f && edit ? f.alt || 0 : 0);
+          if (s) {
+            sheet.material.map = s.tex; sheet.material.opacity = align ? 0.6 : 1; sheet.material.needsUpdate = true;
+            sheet.scale.set(f.w, 1, f.w * f.ih / f.iw); put(f.c, g + onSlab(f, m, v), 1, f.rot, sheet);
+          }
+          if (!v) return;
+          const cut = f && !walk;
+          if (cut) knife.constant = (onSlab(f, m, v) + CUT - (m.alt || 0)) / (m.s || 1);
+          ren.clippingPlanes = cut ? [knife] : [];
+          put(m.c, g + (m.alt || 0), m.s || 1, m.rot, v.base);
+          ren.clippingPlanes = [];
         });
         ren.resetState();
       },
@@ -457,17 +571,17 @@
   // ---------- Walking inside the project ----------
   function startWalk() {
     const p = proj(active); if (!p || !at(p)) return;
-    stopEdit();
+    stopEdit(); const f = floorOf(p);
     // It starts a little south of the project, looking at it.
     const m = p.map, mo = m.model && !m.model.hide && models.get(modelKey(m.model)), c = mo && mo.size ? m.model.c : m.plan && !m.plan.hide ? m.plan.c : at(p);
     const back = mo && mo.size ? Math.hypot(mo.size[0], mo.size[2]) / 2 * (m.model.s || 1) + clamp(mo.size[1] * (m.model.s || 1) * 1.2, 8, 60) : 25;
     map.stop();
-    const s = local(c, 0, 0, -back);
-    walk = { lng: s[0], lat: s[1], alt: 1.7, ground: (mo && mo.size && m.model.alt) || 0, bearing: 0, pitch: 88, keys: new Set(), last: 0 };
+    const s = f ? f.c : local(c, 0, 0, -back); // on an open floor: in the middle of it
+    walk = { lng: s[0], lat: s[1], alt: 1.7, ground: f ? onSlab(f, m.model, mo && mo.base ? mo : null) : (mo && mo.size && m.model.alt) || 0, bearing: f ? f.rot || 0 : 0, pitch: f ? 74 : 88, keys: new Set(), last: 0 };
     ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard', 'boxZoom'].forEach((h) => map[h].disable());
     map.setMaxPitch(130); map.setMaxZoom(26); map.setCenterClampedToGround(false);
     setLand(); root.classList.add('walking'); $('.fm-walk').hidden = false;
-    drawPins(); bar(); look();
+    drawPins(); bar(); overlays(); look();
     msg(matchMedia('(pointer: coarse)').matches ? 'החצים להליכה, גרירה על המסך להסתכלות, ⬆ ⬇ לשינוי גובה' : 'חצים או WASD להליכה, גרירה בעכבר להסתכלות, גלגלת לקדימה ואחורה, Q / E לשינוי גובה', 6000);
   }
   const AHEAD = 20;
@@ -529,25 +643,67 @@
   // ---------- Marking a project on the map ----------
   let msgT = null;
   function msg(html, ms) { const el = $('.fm-msg'); clearTimeout(msgT); el.innerHTML = html ? `<span>${html}</span>` : ''; el.hidden = !html; if (html && ms) msgT = setTimeout(() => msg(''), ms); }
-  function toggleList(open) {
-    const el = $('.fm-list'); el.hidden = open === undefined ? !el.hidden : !open; if (el.hidden) return;
-    const draw = (q) => {
-      const all = host.projects().filter((p) => !q || [p.name, p.client, p.location].join(' ').toLowerCase().includes(q));
-      const row = (p) => `<button type="button" data-pick="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc([p.client, p.location].filter(Boolean).join(' · '))}</small></button>`;
-      const no = all.filter((p) => !at(p)), yes = all.filter(at);
-      el.querySelector('.fm-items').innerHTML = (no.length ? `<h4>עוד לא על המפה (${no.length})</h4>${no.map(row).join('')}` : '') + (yes.length ? `<h4>על המפה (${yes.length})</h4>${yes.map(row).join('')}` : '') || '<div class="fm-none">לא נמצאו פרויקטים</div>';
+  // The list of the projects, beside the map: by city or by client.
+  const wide = () => innerWidth > 800;
+  let by = 'city'; try { if (localStorage.getItem('femy-map-by') === 'client') by = 'client'; } catch (e) { /* private window */ }
+  const folded = new Set();
+  function toggleSide(open) {
+    const on = open === undefined ? $('.fm-side').hidden : open;
+    $('.fm-side').hidden = !on; root.classList.toggle('side', on); $('.fm-top [data-f="side"]').setAttribute('aria-expanded', on);
+    if (on) drawSide(); if (map) map.resize();
+  }
+  // Where the cities are: a project that is not marked yet opens at its city.
+  const CITIES = {
+    'אופקים': [34.62, 31.314], 'אור יהודה': [34.852, 32.03], 'אילת': [34.952, 29.557], 'אלעד': [34.951, 32.052], 'אריאל': [35.172, 32.105], 'אשדוד': [34.65, 31.801], 'אשקלון': [34.571, 31.669],
+    'באר שבע': [34.791, 31.252], 'באר יעקב': [34.835, 31.943], 'בית שאן': [35.499, 32.497], 'בית שמש': [34.988, 31.747], 'ביתר עילית': [35.116, 31.698], 'בני ברק': [34.834, 32.084], 'בת ים': [34.751, 32.017],
+    'גבעת שמואל': [34.849, 32.078], 'גבעתיים': [34.812, 32.071], 'גדרה': [34.779, 31.814], 'דימונה': [35.033, 31.07], 'הוד השרון': [34.893, 32.156], 'הרצליה': [34.844, 32.164], 'חדרה': [34.919, 32.434], 'חולון': [34.779, 32.016],
+    'חיפה': [34.989, 32.794], 'חריש': [35.044, 32.463], 'טבריה': [35.531, 32.793], 'יבנה': [34.739, 31.878], 'יהוד': [34.888, 32.033], 'יקנעם': [35.108, 32.659], 'ירושלים': [35.217, 31.777], 'כפר סבא': [34.907, 32.176], 'כרמיאל': [35.296, 32.915],
+    'לוד': [34.895, 31.951], 'מגדל העמק': [35.24, 32.676], 'מודיעין עילית': [35.041, 31.931], 'מודיעין': [35.01, 31.899], 'מעלה אדומים': [35.298, 31.777], 'נהריה': [35.095, 33.006], 'נופי בן שמן': [34.915, 31.953], 'נס ציונה': [34.799, 31.93],
+    'נצרת': [35.302, 32.7], 'נשר': [35.04, 32.767], 'נתיבות': [34.588, 31.421], 'נתניה': [34.857, 32.329], 'עכו': [35.078, 32.928], 'עפולה': [35.289, 32.608], 'ערד': [35.213, 31.259], 'פתח תקווה': [34.887, 32.087], 'צפת': [35.496, 32.965],
+    'קריית אונו': [34.855, 32.064], 'קריית אתא': [35.106, 32.811], 'קריית ביאליק': [35.086, 32.828], 'קריית גת': [34.764, 31.61], 'קריית ים': [35.069, 32.85], 'קריית מוצקין': [35.076, 32.837], 'קריית מלאכי': [34.746, 31.73], 'קריית שמונה': [35.57, 33.207],
+    'ראש העין': [34.957, 32.096], 'ראשון לציון': [34.789, 31.973], 'רחובות': [34.811, 31.894], 'רמלה': [34.863, 31.929], 'רמת גן': [34.824, 32.082], 'רמת השרון': [34.839, 32.146], 'רעננה': [34.871, 32.184], 'שדרות': [34.596, 31.525], 'תל אביב': [34.781, 32.08],
+  };
+  const CITY_RE = Object.keys(CITIES).sort((a, b) => b.length - a.length).map((n) => [n, new RegExp('(^|[^א-ת])[בלמ]?' + n.replace(/^קריית/, 'קריי?ת').replace('תקווה', 'תקוו?ה') + '(?![א-ת])')]);
+  function cityOf(p) {
+    for (const t of [p.location, p.client, p.name]) { const c = t && CITY_RE.find(([, re]) => re.test(t)); if (c) return c[0]; }
+    return String(p.location || '').split(',').pop().trim();
+  }
+  function drawSide() {
+    const el = $('.fm-side'); if (el.hidden) return;
+    const q = el.querySelector('input').value.trim().toLowerCase(), none = by === 'city' ? 'ללא עיר' : 'ללא לקוח', groups = new Map();
+    host.projects().forEach((p) => {
+      const c = cityOf(p); if (q && ![p.name, p.client, p.location, c].join(' ').toLowerCase().includes(q)) return;
+      const k = (by === 'city' ? c : String(p.client || '').trim()) || none; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p);
+    });
+    const names = Array.from(groups.keys()).sort((a, b) => (a === none) - (b === none) || a.localeCompare(b, 'he'));
+    const row = (p) => {
+      const st = host.status(p), m = p.map || {}, has = [m.plan && '📐', m.model && '🏢', floors(p).length && '🏠'].filter(Boolean).join('');
+      return `<button type="button" class="fm-pr${p.id === active || p.id === placing ? ' on' : ''}" data-go="${esc(p.id)}" title="${esc(st.label)}"><i class="${st.color}"></i><span><b>${esc(p.name)}</b><small>${at(p) ? esc((by === 'city' ? p.client : p.location) || '') : '📍 עוד לא סומן על המפה'}</small></span>${has ? `<em>${has}</em>` : ''}</button>`;
     };
-    el.innerHTML = '<input type="search" class="input" placeholder="איזה פרויקט?" aria-label="חיפוש פרויקט"><div class="fm-items"></div>'; draw('');
-    const q = el.querySelector('input'); q.addEventListener('input', () => draw(q.value.trim().toLowerCase()));
-    if (matchMedia('(pointer: fine)').matches) q.focus();
+    const html = names.map((n) => {
+      const l = groups.get(n).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true })), shut = !q && folded.has(by + n);
+      return `<button type="button" class="fm-g" data-fold="${esc(by + n)}" aria-expanded="${!shut}"><span>${shut ? '◂' : '▾'}</span><b>${esc(n)}</b><small>${l.length}</small></button>${shut ? '' : l.map(row).join('')}`;
+    }).join('') || '<div class="fm-none">לא נמצאו פרויקטים</div>';
+    el.querySelectorAll('[data-by]').forEach((b) => b.classList.toggle('on', b.dataset.by === by));
+    const box = el.querySelector('.fm-items'); if (box._html === html) return; box._html = html;
+    const y = box.scrollTop; box.innerHTML = html; box.scrollTop = y;
+    const on = box.querySelector('.fm-pr.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+  // A project of the list: straight to its place, or to its city to mark it there.
+  function pickProject(id) {
+    const p = proj(id); if (!p || !ready) return;
+    if (!wide()) toggleSide(false);
+    if (at(p)) { stopPlacing(); stopEdit(); go(id); return; }
+    startPlacing(id); drawSide();
+    const c = CITIES[cityOf(p)]; if (c) map.flyTo({ center: c, zoom: 14.5, pitch: 0, bearing: 0, animate: !calm(), speed: 1.6, maxDuration: 3000 });
   }
   function startPlacing(id) {
     const p = proj(id); if (!p) return;
-    endWalk(); stopEdit(); toggleList(false); placing = id; root.classList.add('placing'); bar();
+    endWalk(); stopEdit(); setActive(''); placing = id; root.classList.add('placing'); bar(); overlays();
     msg(`<b>לחצו על המפה במקום של "${esc(p.name)}"</b><form class="fm-find"><input class="input" type="search" placeholder="כתובת, נ״צ או קישור מ-Google Maps" aria-label="חיפוש מקום" value="${esc(at(p) ? '' : p.location || '')}"><button type="submit" class="fm-b pri">חיפוש</button><button type="button" class="fm-b" data-f="unplace">ביטול</button></form><small class="fm-found"></small>`);
     const f = $('.fm-find'); f.addEventListener('submit', (e) => { e.preventDefault(); find(f.querySelector('input').value, id); });
   }
-  function stopPlacing() { if (!placing) return; placing = ''; root.classList.remove('placing'); msg(''); }
+  function stopPlacing() { editAfter = ''; if (!placing) return; placing = ''; root.classList.remove('placing'); msg(''); drawSide(); }
   async function find(txt, id) {
     const out = $('.fm-found'), q = txt.trim(); if (!q) return;
     const c = parsePlace(q);
@@ -569,8 +725,8 @@
     const p = proj(id); if (!p) return;
     const first = !at(p), old = at(p); p.map = Object.assign({}, p.map, { lng: round(c[0], 7), lat: round(c[1], 7) });
     // What is on the ground moves with the pin.
-    if (old) ['plan', 'model'].forEach((k) => { const o = p.map[k]; if (o) { const d = metersBetween(old, o.c); o.c = move(c, d[0], d[1]); } });
-    stopPlacing(); host.save(); go(id); host.toast(first ? 'הפרויקט סומן על המפה' : 'מיקום הפרויקט עודכן');
+    if (old) [p.map.plan, p.map.model].concat(floors(p)).forEach((o) => { if (o) { const d = metersBetween(old, o.c); o.c = move(c, d[0], d[1]); } });
+    const tab = editAfter; stopPlacing(); host.save(); if (tab) startEdit(id, tab); else go(id); host.toast(first ? 'הפרויקט סומן על המפה' : 'מיקום הפרויקט עודכן');
   }
   function mapClick(c) {
     if (walk) return;
@@ -581,20 +737,24 @@
   // ---------- Setting the plan and the model ----------
   function startEdit(id, tab) {
     const p = proj(id); if (!p || !at(p)) return;
-    endWalk(); stopPlacing(); active = id;
-    edit = { pid: id, tab: tab || (edit && edit.pid === id && edit.tab) || (p.map.plan || !p.map.model ? 'plan' : 'model'), marks: [] };
-    bar(); editPanel(); overlays(); go(id, { flat: edit.tab === 'plan' });
+    endWalk(); stopPlacing(); if (edit) stopEdit(); setActive(id);
+    edit = { pid: id, tab: tab || (edit && edit.pid === id && edit.tab) || (floor ? 'inner' : p.map.plan || !p.map.model ? 'plan' : 'model'), marks: [] };
+    if (edit.tab === 'inner') pickFloor(p); else floor = '';
+    bar(); editPanel(); overlays(); go(id, { flat: edit.tab !== 'model' });
   }
+  const pickFloor = (p) => { if (!floorOf(p)) floor = floors(p).length ? floors(p)[0].id : ''; };
+  // What the open tab sets: the plan, the model, or the open floor.
+  const target = () => { const p = edit && proj(edit.pid); return (p && p.map && (edit.tab === 'inner' ? floorOf(p) : p.map[edit.tab])) || null; };
   function stopEdit() {
     if (!edit) return;
     edit.marks.forEach((m) => m.remove()); edit = null; align = null; root.classList.remove('placing'); msg('');
-    $('.fm-edit').hidden = true; $('.fm-edit').innerHTML = ''; bar(); overlays();
+    $('.fm-edit').hidden = true; $('.fm-edit').innerHTML = ''; drawPins(); bar(); overlays();
   }
   const num = (name, label, v, stepBy, unit) => `<label class="fm-f"><span>${label}</span><input class="input" type="number" name="${name}" step="${stepBy}" value="${v}" dir="ltr">${unit ? `<i>${unit}</i>` : ''}</label>`;
   function editPanel() {
     const p = edit && proj(edit.pid); if (!p || !p.map) return;
     const el = $('.fm-edit'), pl = p.map.plan, m = p.map.model, t = edit.tab;
-    if (el.contains(document.activeElement) && document.activeElement.matches('input[type=number]')) { fillPanel(p); handles(); return; }
+    if (el.contains(document.activeElement) && document.activeElement.matches('input[type=number], input[name=name]')) { fillPanel(p); handles(); return; }
     let body;
     if (t === 'plan') {
       body = !pl ? `<p>תכנית העמדה תונח על השטח, בקנה המידה שלה. אפשר לבחור PDF או תמונה.</p><button type="button" class="fm-b pri" data-f="pickplan">📐 בחירת תכנית</button>`
@@ -605,6 +765,17 @@
           <label class="fm-f"><span>שקיפות</span><input type="range" name="op" min="0.1" max="1" step="0.05"></label>
           <label class="fm-c"><input type="checkbox" name="clear"> הרקע הלבן שקוף</label>
           <div class="fm-row"><button type="button" class="fm-b" data-f="pickplan">החלפה</button><button type="button" class="fm-b bad" data-del="plan">הסרה</button></div>`;
+    } else if (t === 'inner') {
+      const fl = floors(p), f = floorOf(p);
+      body = `${fl.length ? `<div class="fm-fl">${fl.map((x) => `<button type="button" class="fm-ch${x === f ? ' on' : ''}" data-floor="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : '<p>תכנית לכל קומה, שתונח בתוך הבניין בגובה שלה. במפה בוחרים קומה, והמודל נחתך מעליה כדי לראות את החדרים. אפשר לבחור PDF או תמונה.</p>'}
+        <button type="button" class="fm-b${f ? '' : ' pri'}" data-f="addfloor">🏠 הוספת ${fl.length ? 'קומה' : 'תכנית פנים'}</button>
+        ${f ? `<label class="fm-f"><span>שם</span><input class="input wide" name="name" maxlength="40"></label>${num('alt', 'גובה הרצפה מהקרקע', '', 0.1, 'מ׳')}
+          <p>גררו את <b>✥</b> כדי להזיז, ואת <b>⟳</b> כדי לסובב ולהגדיל.</p>
+          <button type="button" class="fm-b" data-f="align">🎯 יישור מדויק לפי 2 נקודות</button>
+          ${f.pw ? num('scale', 'קנה מידה 1:', '', 1) : ''}${num('w', 'רוחב בשטח', '', 0.5, 'מ׳')}${num('rot', 'סיבוב', '', 0.5, '°')}
+          <label class="fm-c"><input type="checkbox" name="clear"> הרקע הלבן שקוף</label>
+          ${fl.length > 1 ? '<button type="button" class="fm-b" data-f="allfloors" title="אותו מיקום, רוחב וסיבוב לכל הקומות">להחיל את המיקום על כל הקומות</button>' : ''}
+          <div class="fm-row"><button type="button" class="fm-b" data-f="swapfloor">החלפה</button><button type="button" class="fm-b bad" data-del="inner">הסרה</button></div>` : ''}`;
     } else {
       const v = m && models.get(modelKey(m));
       body = !m ? `<p>מודל תלת מימד יעמוד על השטח, ואפשר יהיה להסתובב סביבו וללכת בתוכו.</p><p>קבצים: ${MODEL_EXT.map((x) => x.toUpperCase()).join(', ')}. מ-Revit, SketchUp או ArchiCAD הכי טוב לייצא GLB.</p><button type="button" class="fm-b pri" data-f="pickmodel">🏢 בחירת מודל</button>`
@@ -618,9 +789,9 @@
     }
     el.hidden = false;
     el.innerHTML = `<div class="fm-eh"><b>${esc(p.name)}</b><button type="button" class="fm-b pri" data-f="done">✓ סיום</button></div>
-      <div class="fm-seg wide"><button type="button" data-tab="plan" class="${t === 'plan' ? 'on' : ''}">תכנית העמדה</button><button type="button" data-tab="model" class="${t === 'model' ? 'on' : ''}">מודל תלת מימד</button></div>
+      <div class="fm-seg wide"><button type="button" data-tab="plan" class="${t === 'plan' ? 'on' : ''}">העמדה</button><button type="button" data-tab="model" class="${t === 'model' ? 'on' : ''}">תלת מימד</button><button type="button" data-tab="inner" class="${t === 'inner' ? 'on' : ''}">תכניות פנים</button></div>
       ${body}<button type="button" class="fm-link" data-f="replace">📍 שינוי המיקום של הפרויקט</button>`;
-    el.querySelectorAll('input').forEach((i) => { i.addEventListener('input', () => fromPanel(i)); i.addEventListener('change', () => { host.save(); fillPanel(proj(edit.pid)); }); });
+    el.querySelectorAll('input').forEach((i) => { i.addEventListener('input', () => fromPanel(i)); i.addEventListener('change', () => { host.save(); if (edit) fillPanel(proj(edit.pid)); }); });
     fillPanel(p); handles();
   }
   // The numbers in the panel follow what is dragged on the map.
@@ -628,6 +799,8 @@
     const el = $('.fm-edit'), pl = p.map.plan, m = p.map.model;
     const set = (n, v) => { const i = el.querySelector(`[name="${n}"]`); if (i && i !== document.activeElement) { if (i.type === 'checkbox') i.checked = !!v; else i.value = v; } };
     if (edit.tab === 'plan' && pl) { set('w', round(pl.w, 2)); set('rot', round(pl.rot || 0, 2)); set('op', pl.op || 0.85); set('clear', pl.clear); if (pl.pw) set('scale', Math.round(pl.w / pl.pw)); }
+    const f = edit.tab === 'inner' && floorOf(p);
+    if (f) { set('name', f.name); set('alt', f.alt || 0); set('w', round(f.w, 2)); set('rot', round(f.rot || 0, 2)); set('clear', f.clear); if (f.pw) set('scale', Math.round(f.w / f.pw)); }
     if (edit.tab === 'model' && m) {
       set('rot', round(m.rot || 0, 2)); set('alt', m.alt || 0); set('s', round(m.s || 1, 5)); set('z', m.z);
       const v = models.get(modelKey(m)), s = m.s || 1;
@@ -636,9 +809,10 @@
   }
   function fromPanel(i) {
     const p = proj(edit.pid); if (!p) return;
-    const o = p.map[edit.tab]; if (!o) return;
+    const o = target(); if (!o) return;
     const v = Number(i.value);
-    if (i.name === 'clear' || i.name === 'z') o[i.name] = i.checked;
+    if (i.name === 'name') { if (i.value.trim()) { o.name = i.value.trim(); $(`.fm-edit [data-floor="${o.id}"]`).textContent = o.name; } }
+    else if (i.name === 'clear' || i.name === 'z') o[i.name] = i.checked;
     else if (i.value === '' || !isFinite(v)) return;
     else if (i.name === 'w' || i.name === 's') { if (!(v > 0)) return; o[i.name] = v; }
     else if (i.name === 'scale') { if (!(v > 0)) return; o.w = v * o.pw; }
@@ -648,13 +822,13 @@
   }
   // The two handles on the map: the middle moves, the corner turns (and, for a plan, sizes).
   function handleAt(kind, o) {
-    if (kind === 'plan') return corners(o)[1];
+    if (kind !== 'model') return corners(o)[1];
     const v = models.get(modelKey(o)), r = Math.max(8, (v && v.size ? v.size[0] / 2 : 15) * (o.s || 1) + 6);
     return local(o.c, o.rot || 0, r, 0);
   }
   function handles() {
     if (!edit) return;
-    const p = proj(edit.pid), o = p && p.map[edit.tab];
+    const o = target();
     if (!o || align) { edit.marks.forEach((m) => m.remove()); edit.marks = []; edit.on = ''; return; }
     if (edit.on !== edit.tab) {
       edit.marks.forEach((m) => m.remove()); edit.on = edit.tab;
@@ -662,16 +836,16 @@
       const mk = (cls, txt, title, fn) => {
         const el = document.createElement('div'); el.className = 'fm-h ' + cls; el.textContent = txt; el.title = title;
         const m = new L.Marker({ element: el, draggable: true, anchor: 'center' }).setLngLat([0, 0]).addTo(map);
-        const cur = () => { const q = edit && proj(edit.pid); return q && q.map[kind]; };
-        m.on('drag', () => { const x = cur(); if (!x) return; const c = m.getLngLat(); fn(x, [c.lng, c.lat]); edit.marks.forEach((k, n) => { if (k !== m) k.setLngLat(n ? handleAt(kind, x) : x.c); }); fillPanel(proj(edit.pid)); overlays(); });
-        m.on('dragend', () => { host.save(); handles(); });
+        const cur = target;
+        m.on('drag', () => { const x = cur(); if (!x) return; edit.drag = true; const c = m.getLngLat(); fn(x, [c.lng, c.lat]); edit.marks.forEach((k, n) => { if (k !== m) k.setLngLat(n ? handleAt(kind, x) : x.c); }); fillPanel(proj(edit.pid)); overlays(); });
+        m.on('dragend', () => { if (edit) edit.drag = false; host.save(); handles(); overlays(); });
         return m;
       };
       edit.marks = [
         mk('mv', '✥', 'גרירה: הזזה', (x, c) => { x.c = c; }),
-        mk('rt', '⟳', kind === 'plan' ? 'גרירה: סיבוב והגדלה' : 'גרירה: סיבוב', (x, c) => {
+        mk('rt', '⟳', kind !== 'model' ? 'גרירה: סיבוב והגדלה' : 'גרירה: סיבוב', (x, c) => {
           const [e, n] = metersBetween(x.c, c), dir = deg(Math.atan2(e, n)); // clockwise from the north
-          if (kind === 'plan') { const r = x.ih / x.iw; x.w = Math.max(1, 2 * Math.hypot(e, n) / Math.sqrt(1 + r * r)); x.rot = norm360(dir - deg(Math.atan2(1, r))); }
+          if (kind !== 'model') { const r = x.ih / x.iw; x.w = Math.max(1, 2 * Math.hypot(e, n) / Math.sqrt(1 + r * r)); x.rot = norm360(dir - deg(Math.atan2(1, r))); }
           else x.rot = norm360(dir - 90);
         }),
       ];
@@ -689,7 +863,7 @@
     align.marks.push(new L.Marker({ element: el, anchor: 'center' }).setLngLat(c).addTo(map));
     align.pts.push(c);
     if (align.pts.length < 4) { alignMsg(); return; }
-    const [a, A, b, B] = align.pts, pl = proj(edit.pid).map.plan;
+    const [a, A, b, B] = align.pts, pl = target();
     const u = metersBetween(a, b), v = metersBetween(A, B), lu = Math.hypot(...u), lv = Math.hypot(...v);
     if (lu < 0.5 || lv < 0.5) { stopAlign(); host.toast('הנקודות קרובות מדי. בחרו שתי נקודות רחוקות זו מזו.'); return; }
     const k = lv / lu, turn = deg(Math.atan2(v[0], v[1]) - Math.atan2(u[0], u[1])), d = metersBetween(a, pl.c), r = rad(turn);
@@ -706,6 +880,21 @@
     if (r.pw) p.map.plan.pw = r.pw;
     host.save(); if (edit && edit.pid === id) { edit.tab = 'plan'; editPanel(); go(id, { flat: true }); }
     host.toast(r.pw ? (r.scale ? `התכנית הונחה בקנה מידה 1:${r.scale}, כפי שכתוב בה` : 'התכנית הונחה בקנה מידה 1:500. אפשר לשנות בצד') : 'התכנית הונחה. קבעו את הרוחב שלה או יישרו לפי 2 נקודות');
+  }
+  // Adds a floor, or changes the image of the open one (swap).
+  async function pickInner(swap) {
+    const id = edit.pid, r = await host.pickPlan(proj(id), true), p = proj(id);
+    if (!r || !p || !at(p)) return;
+    const all = floors(p), old = swap ? floorOf(p) : null, top = all[all.length - 1], near = old || top, m = p.map.model, v = m && models.get(modelKey(m));
+    const same = near && Math.abs(near.ih / near.iw - r.ih / r.iw) < 0.02; // the same sheet, so the same place
+    const w = same ? near.w : r.pw ? r.pw * (r.scale || 100) : near ? near.w : v && v.size ? Math.max(1, v.size[0] * (m.s || 1)) : 30;
+    const from = near || (m && { c: m.c, rot: m.rot }) || p.map.plan || { c: at(p), rot: 0 };
+    const f = { id: old ? old.id : 'f' + Date.now().toString(36), name: old ? old.name : all.length ? 'קומה ' + all.length : 'קומת קרקע', img: r.img, iw: r.iw, ih: r.ih, c: from.c.slice(), w, rot: from.rot || 0, alt: old ? old.alt : top ? round((top.alt || 0) + 3.2, 2) : 0 };
+    if (r.pw) f.pw = r.pw; if (old && old.clear) f.clear = true;
+    p.map.inner = (p.map.inner || []).filter((x) => x.id !== f.id).concat([f]);
+    host.save(); setActive(id); floor = f.id;
+    if (edit && edit.pid === id) { edit.tab = 'inner'; edit.on = ''; editPanel(); go(id, { flat: true }); } else { overlays(); bar(); }
+    host.toast(same ? 'התכנית הונחה באותו מקום של הקומה הקודמת' : r.scale ? `התכנית הונחה בקנה מידה 1:${r.scale}, כפי שכתוב בה` : 'התכנית הונחה. קבעו את הרוחב שלה או יישרו לפי 2 נקודות');
   }
   async function pickModel() {
     const id = edit.pid, r = await host.pickModel(proj(id), MODEL_EXT); const p = proj(id);
@@ -725,17 +914,22 @@
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return;
     const d = b.dataset, p = active && proj(active);
     if (d.base) { base = d.base; setBase(); return; }
-    if (d.pick) { startPlacing(d.pick); return; }
-    if (d.tab && edit) { stopAlign(); edit.tab = d.tab; editPanel(); overlays(); return; }
+    if (d.go) { pickProject(d.go); return; }
+    if (d.by) { by = d.by; try { localStorage.setItem('femy-map-by', by); } catch (x) { /* private window */ } drawSide(); return; }
+    if (d.fold) { if (folded.has(d.fold)) folded.delete(d.fold); else folded.add(d.fold); drawSide(); return; }
+    if (d.floor !== undefined) { if (edit) { stopAlign(); edit.on = ''; openFloor(d.floor); editPanel(); } else openFloor(d.floor); return; }
+    if (d.tab && edit) { stopAlign(); edit.tab = d.tab; if (d.tab === 'inner') pickFloor(proj(edit.pid)); else floor = ''; drawPins(); editPanel(); overlays(); return; }
     if (d.show && p) { const o = p.map[d.show]; if (o.hide) delete o.hide; else o.hide = true; host.save(); bar(); overlays(); return; }
     if (d.del && edit) {
-      const q = proj(edit.pid); if (!confirm(d.del === 'plan' ? 'להסיר את התכנית מהמפה?' : 'להסיר את המודל מהמפה? הקובץ עצמו יישאר ב-Drive.')) return;
-      stopAlign(); delete q.map[d.del]; host.save(); editPanel(); overlays(); return;
+      const q = proj(edit.pid); if (!confirm(d.del === 'inner' ? 'להסיר את תכנית הקומה?' : d.del === 'plan' ? 'להסיר את התכנית מהמפה?' : 'להסיר את המודל מהמפה? הקובץ עצמו יישאר ב-Drive.')) return;
+      stopAlign();
+      if (d.del === 'inner') { q.map.inner = q.map.inner.filter((f) => f.id !== floor); if (!q.map.inner.length) delete q.map.inner; pickFloor(q); edit.on = ''; } else delete q.map[d.del];
+      host.save(); drawSide(); editPanel(); overlays(); return;
     }
     switch (d.f) {
-      case 'place': if (ready) { stopPlacing(); toggleList(); } break;
+      case 'side': toggleSide(); break;
       case 'unplace': stopPlacing(); near(); break;
-      case 'israel': endWalk(); stopEdit(); stopPlacing(); if (ready) { active = ''; bar(); map.fitBounds(ISRAEL, { padding: 12, pitch: d3 ? 30 : 0, bearing: 0, animate: !calm() }); } break;
+      case 'israel': endWalk(); stopEdit(); stopPlacing(); if (ready) { setActive(''); bar(); drawSide(); map.fitBounds(ISRAEL, { padding: 12, pitch: d3 ? 30 : 0, bearing: 0, animate: !calm() }); } break;
       case 'close': close(); break;
       case 'd3': if (ready) toggle3d(); break;
       case 'walk': startWalk(); break;
@@ -747,6 +941,9 @@
       case 'unalign': stopAlign(); break;
       case 'pickplan': stopAlign(); pickPlan(); break;
       case 'pickmodel': pickModel(); break;
+      case 'addfloor': stopAlign(); pickInner(false); break;
+      case 'swapfloor': stopAlign(); pickInner(true); break;
+      case 'allfloors': { const o = target(); if (!o) break; floors(proj(edit.pid)).forEach((f) => { f.c = o.c.slice(); f.w = o.w; f.rot = o.rot; }); host.save(); host.toast('כל הקומות הונחו באותו מקום'); break; }
       case 'replace': startPlacing(edit.pid); break;
       case 'retry': { const q = proj(edit ? edit.pid : active); if (q && q.map.model) { models.delete(modelKey(q.map.model)); needModel(q.map.model); bar(); if (edit) editPanel(); } break; }
       default:
@@ -756,19 +953,20 @@
   window.FemyMap = {
     init(h) { host = h; },
     // Puts the map on the screen, or draws it again after the data changed. id: comes to this project, or starts
-    // marking it when it is not on the map yet.
-    show(id) {
-      if (!root) { build(); walkEvents(); }
+    // marking it when it is not on the map yet. tab: opens this part of it for editing.
+    show(id, tab) {
+      const first = !root; if (first) { build(); walkEvents(); }
       shown = host.projects();
-      if (!root.isConnected) { document.body.appendChild(root); document.documentElement.classList.add('fm-lock'); if (map) map.resize(); host.layers(); }
+      if (!root.isConnected) { document.body.appendChild(root); document.documentElement.classList.add('fm-lock'); if (map) map.resize(); host.layers(); if (first ? wide() : !wide()) toggleSide(first && wide()); }
+      drawSide();
       if (!map && !libP) start();
       if (ready) {
-        if (active && !proj(active)) { endWalk(); stopEdit(); active = ''; }
+        if (active && !proj(active)) { endWalk(); stopEdit(); setActive(''); }
         if (edit && !(proj(edit.pid) && at(proj(edit.pid)))) stopEdit();
         if (placing && !proj(placing)) stopPlacing();
         drawPins(); bar(); overlays(); if (edit) editPanel();
       }
-      if (id) whenReady(() => { if (at(proj(id))) go(id); else startPlacing(id); });
+      if (id) whenReady(() => { if (!at(proj(id))) { pickProject(id); editAfter = tab || ''; } else if (tab) startEdit(id, tab); else { stopPlacing(); stopEdit(); go(id); } });
     },
     // all: also from the middle of a walk, which otherwise only ends.
     isFull, exitFull(all) { if (walk && !all) { endWalk(); near(); return; } close(); }, el: () => root, parsePlace, fromItm,
