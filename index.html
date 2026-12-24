@@ -1197,6 +1197,10 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pi-ph .pi-phmk { inset-inline-end: auto; inset-inline-start: -6px; background: #1e88e5; }
 .pi-ph button { position: absolute; top: -6px; inset-inline-end: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #ef4444; color: #fff; font-size: 11px; cursor: pointer; line-height: 20px; padding: 0; }
 .pi-phadd { cursor: pointer; }
+.pi-ph.cur img { outline: 3px solid var(--primary); outline-offset: 1px; }
+.pi-ph .pi-phwhere { top: auto; bottom: 3px; inset-inline-end: 3px; width: auto; min-width: 24px; height: 20px; line-height: 20px; font-size: 12px; border-radius: 6px; padding: 0 5px; background: rgba(15, 23, 42, .78); }
+.pi-ph.cur .pi-phwhere { background: var(--primary); }
+.pi-phnav b { min-width: 74px; text-align: center; color: var(--text); }
 #docQueueBar { position: fixed; bottom: 14px; inset-inline: 14px; z-index: 2000; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff7e6; border: 1px solid #f3c77a; color: #7a4a00; border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 14px; }
 #docQueueBar span { flex: 1 1 220px; }
 .pi-docpick { flex-basis: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--gray-soft); }
@@ -10217,8 +10221,50 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const sideShare = (side) => Math.min(0.7, 0.42 * Math.max(1, ...side.map((l) => l.sc || 1)));
   // The size of a topic's photos in the document, in percent of the usual size (photoScale, 20 to 150).
   const photoScaleOf = (it) => { const n = parseInt(it && it.photoScale, 10); return n >= 20 && n <= 150 ? n : 100; };
-  // photoPos "left": the photos beside the text, at its left (the text keeps the right side). Otherwise under it.
-  const photoLines = (it) => photoIds(it.photos).map((id) => ({ img: id, t: '(תמונה)', side: it.photoPos === 'left', sc: photoScaleOf(it) / 100 }));
+  // photoPos: where each photo of a topic is. "left": all of them beside the text, at its left (the text keeps the right
+  // side); a list of photo ids: only these are beside the text; empty: all of them under it.
+  const photoLeft = (photos, pos) => { const ids = photoIds(photos); if (pos === 'left') return ids; const l = photoIds(pos); return ids.filter((id) => l.includes(id)); };
+  const photoPosOf = (photos, left) => { const ids = photoIds(photos), l = ids.filter((id) => left.includes(id)); return l.length && l.length === ids.length ? 'left' : l.join(','); };
+  // Two groups of photos as one, each photo where it was.
+  const photoJoin = (p1, pos1, p2, pos2) => {
+    const photos = Array.from(new Set(photoIds(p1).concat(photoIds(p2)))).join(',');
+    return { photos, photoPos: photoPosOf(photos, photoLeft(p1, pos1).concat(photoLeft(p2, pos2))) };
+  };
+  const photoLines = (it) => { const left = photoLeft(it.photos, it.photoPos); return photoIds(it.photos).map((id) => ({ img: id, t: '(תמונה)', side: left.includes(id), sc: photoScaleOf(it) / 100 })); };
+  // The photos in the form: with two or more, one of them is the chosen one (arrows, or its ⬇ / ⬅ mark), and the
+  // place buttons are for it alone. photoCur: the chosen photos (ids), so the choice stays when the rows are redrawn.
+  const photoCur = new Set();
+  const photoCurOf = (ids) => ids.find((id) => photoCur.has(id)) || ids[0];
+  const photoCurSet = (ids, id) => { ids.forEach((x) => photoCur.delete(x)); photoCur.add(id); };
+  const photoThumbs = (photos, pos) => {
+    const ids = photoIds(photos), left = photoLeft(photos, pos), cur = photoCurOf(ids), many = ids.length > 1;
+    return ids.map((id) => `<span class="pi-ph${many && id === cur ? ' cur' : ''}">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). המסומנת מחליפה אותה בדוח">✏️</button>${many ? `<button type="button" class="pi-phwhere" data-phcur="${esc(id)}" title="${left.includes(id) ? 'משמאל למלל' : 'מתחת למלל'}. לחיצה בוחרת את התמונה כדי לשנות את מיקומה">${left.includes(id) ? '⬅' : '⬇'}</button>` : ''}</span>`).join('');
+  };
+  const photoPosBar = (photos, pos, below) => {
+    const ids = photoIds(photos); if (!ids.length) return '';
+    const left = photoLeft(photos, pos), cur = photoCurOf(ids), isL = left.includes(cur), many = ids.length > 1;
+    const same = left.length === (isL ? ids.length : 0);
+    return (many ? `<span class="pi-phpos pi-phnav"><button type="button" class="btn sm" data-phnav="-1" title="התמונה הקודמת">›</button><b>תמונה ${ids.indexOf(cur) + 1} מתוך ${ids.length}</b><button type="button" class="btn sm" data-phnav="1" title="התמונה הבאה">‹</button></span>` : '')
+      + `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${isL ? '' : ' primary'}" data-phpos="">⬇ ${below}</button><button type="button" class="btn sm${isL ? ' primary' : ''}" data-phpos="left">⬅ משמאל למלל</button>${many && !same ? '<button type="button" class="btn sm" data-phposall title="המיקום של התמונה הזו לכל התמונות כאן">לכל התמונות</button>' : ''}</span>`;
+  };
+  // redraw: shows another chosen photo; setPos: the new photoPos.
+  const bindPhotoPos = (root, photos, pos, redraw, setPos) => {
+    const ids = photoIds(photos); if (!ids.length) return;
+    const left = photoLeft(photos, pos), cur = photoCurOf(ids);
+    const pick = (id) => { photoCurSet(ids, id); redraw(); };
+    $$('[data-phcur]', root).forEach((b) => b.addEventListener('click', () => pick(b.dataset.phcur)));
+    $$('[data-phnav]', root).forEach((b) => b.addEventListener('click', () => pick(ids[(ids.indexOf(cur) + Number(b.dataset.phnav) + ids.length) % ids.length])));
+    $$('[data-phpos]', root).forEach((b) => b.addEventListener('click', () => { photoCurSet(ids, cur); setPos(photoPosOf(photos, left.filter((x) => x !== cur).concat(b.dataset.phpos ? [cur] : []))); }));
+    $$('[data-phposall]', root).forEach((b) => b.addEventListener('click', () => setPos(left.includes(cur) ? 'left' : '')));
+  };
+  // The photos of a topic changed (added, removed, or one replaced by its marked copy: swap [old, new]): the new
+  // photoPos, each photo where it was. The first new photo becomes the chosen one.
+  const photoPosAfter = (photos, pos, next, swap) => {
+    const was = photoIds(photos), fresh = next.filter((id) => !was.includes(id));
+    if (fresh.length) photoCurSet(was.concat(next), fresh[0]);
+    if (pos === 'left') return next.length ? 'left' : '';
+    return photoPosOf(next.join(','), photoLeft(photos, pos).map((id) => (swap && id === swap[0] ? swap[1] : id)));
+  };
 
   // The document model every output (card, PDF, Word, email) is drawn from.
   // A cell is a list of lines: [{ t: text, b: bold }].
@@ -10393,9 +10439,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   document.head.insertAdjacentHTML('beforeend', '<style>' + PROTO_DOC_CSS + '</style>');
 
   // HTML for the card and for the PDF print view.
+  // Photos beside the text sit with it; the photos under it come below both, across the whole cell.
   const cellHtml = (cell) => {
     const side = cell.filter((l) => l.img && l.side);
-    if (side.length) { const sh = sideShare(side); return `<div class="pd-split"><div class="pd-split-t">${cellHtml(cell.filter((l) => !(l.img && l.side)))}</div><div class="pd-split-i"${sh > 0.42 ? ` style="flex-basis:${Math.round(sh * 100)}%"` : ''}>${side.map((l) => photoImg(l.img, 'pd-img', l.sc)).join('')}</div></div>`; }
+    if (side.length) { const sh = sideShare(side); return `<div class="pd-split"><div class="pd-split-t">${cellLinesHtml(cell.filter((l) => !l.img))}</div><div class="pd-split-i"${sh > 0.42 ? ` style="flex-basis:${Math.round(sh * 100)}%"` : ''}>${side.map((l) => photoImg(l.img, 'pd-img', l.sc)).join('')}</div></div>${cellLinesHtml(cell.filter((l) => l.img && !l.side))}`; }
     return cellLinesHtml(cell);
   };
   const cellLinesHtml = (cell) => cell.map((l) => {
@@ -11284,18 +11331,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (relsF) Array.from(new DOMParser().parseFromString(await relsF.async('string'), 'application/xml').getElementsByTagName('Relationship'))
       .forEach((r) => { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
     const rowPhotos = [];
+    // A photo in a table nested in the row's cell: beside the text.
+    const nested = (n, tr) => { for (let x = n.parentNode; x && x !== tr; x = x.parentNode) if (x.nodeName === 'w:tbl') return true; return false; };
     const trs = kids(tbl, 'w:tr');
     for (let i = 0; i < trs.length; i++) {
-      const ids = [];
+      const ids = [], left = [];
       // By namespace, not by prefix: a document exported from Google Docs may name the prefixes differently.
       const blips = Array.from(trs[i].getElementsByTagNameNS('*', 'blip')).concat(Array.from(trs[i].getElementsByTagNameNS('*', 'imagedata')));
       for (const b of blips) {
         const t = rels[b.getAttributeNS(REL_NS, 'embed') || b.getAttributeNS(REL_NS, 'id') || b.getAttribute('r:embed') || b.getAttribute('r:id')]; if (!t) continue;
         const f = zip.file(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, '')); if (!f) continue;
-        try { const blob = await f.async('blob'); ids.push(await makePhoto(new File([blob], t.split('/').pop(), { type: /\.png$/i.test(t) ? 'image/png' : 'image/jpeg' }), true)); } catch (e) { /* not an image the browser can read */ }
+        try { const blob = await f.async('blob'); const id = await makePhoto(new File([blob], t.split('/').pop(), { type: /\.png$/i.test(t) ? 'image/png' : 'image/jpeg' }), true); ids.push(id); if (nested(b, trs[i])) left.push(id); } catch (e) { /* not an image the browser can read */ }
       }
       rowPhotos.push(ids);
-      ids.left = Array.from(trs[i].getElementsByTagName('w:tbl')).some((t) => t.getElementsByTagNameNS('*', 'blip').length);
+      ids.pos = photoPosOf(ids.join(','), left);
     }
     // No pictures in the Word file: from the Google Doc itself, row by row.
     if (extRows && !rowPhotos.some((x) => x.length)) {
@@ -11307,7 +11356,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         }
       }
     }
-    const addPhotos = (it, ids) => { if (it && ids.length) { it.photos = photoIds(it.photos).concat(ids).join(','); if (ids.left) it.photoPos = 'left'; } };
+    const addPhotos = (it, ids) => { if (it && ids.length) { const j = photoJoin(it.photos, it.photoPos, ids.join(','), ids.pos); it.photos = j.photos; if (j.photoPos) it.photoPos = j.photoPos; else delete it.photoPos; } };
     const hi = rows.findIndex((r) => r.some((c) => TOPIC_H.test(c.text)));
     const keyOf = (h) => (TOPIC_H.test(h) ? 'topic' : /פירוט|סיכום|החלטות|תיאור/.test(h) ? 'details' : /הנחיות/.test(h) ? 'instructions'
       : /לוח זמנים|לו"ז|מועד|יעד/.test(h) ? 'due' : /באחריות|אחראי|מטפל/.test(h) ? 'owner' : /משימות|המשך/.test(h) ? 'tasks' : '');
@@ -11339,7 +11388,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const all = noRed(r.map((c) => c.text).join('\n'));
       if (/עבודות שבוצעו|הספקים לשבוע/.test(all)) {
         // The general status is kept whole, as it was written: only the "סטטוס כללי" title cell is left out.
-        if (phs.length) { out.genPhotos = phs.join(','); if (phs.left) out.genPhotoPos = 'left'; }
+        if (phs.length) { out.genPhotos = phs.join(','); if (phs.pos) out.genPhotoPos = phs.pos; }
         out.generalStatus = r.filter((c) => c.text && !/^סטטוס כללי\s*:?$/.test(c.text.trim())).map((c) => c.text).join('\n').replace(/^סטטוס כללי\s*:?\s*/, '').trim();
         return;
       }
@@ -11737,7 +11786,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (staleSnap) {
         const pk = protoTopicKeys(dp.items || []), pm = new Map(pk.map((k, n) => [k, dp.items[n]])), ck = protoTopicKeys(cur);
         cur = cur.map((it, n) => { const pv = pm.get(ck[n]); const t = (it.details || '').trim();
-          return pv && pv.photos && !photoIds(it.photos).length && t && t === (pv.details || '').trim() ? Object.assign({}, it, { photos: pv.photos }) : it; });
+          return pv && pv.photos && !photoIds(it.photos).length && t && t === (pv.details || '').trim() ? Object.assign({}, it, { photos: pv.photos }, pv.photoPos ? { photoPos: pv.photoPos } : {}) : it; });
       }
       drawProtoItems(curTpl, protoAskSetup(curTpl, prev, cur, askDone0));
       if (!proto) ['participants', 'location', 'status', 'copies'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && prev[k] && (!f.value.trim() || (k === 'copies' && ['משתתפים', 'המזמין, הקבלן וניהול הפרויקט'].includes(f.value.trim())))) f.value = prev[k]; });
@@ -12054,19 +12103,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const pos = $('[name="genPhotoPos"]', body), scl = $('[name="genPhotoScale"]', body);
       const ids = photoIds(inp.value);
       if (!ids.length) { pos.value = ''; scl.value = ''; }
-      const left = pos.value === 'left', sz = photoScaleOf({ photoScale: scl.value });
-      box.innerHTML = ids.map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). המסומנת מחליפה אותה בדוח">✏️</button></span>`).join('')
-        + (ids.length ? `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${left ? '' : ' primary'}" data-genpos="">⬇ מתחת למלל</button><button type="button" class="btn sm${left ? ' primary' : ''}" data-genpos="left">⬅ משמאל למלל</button></span>
+      const sz = photoScaleOf({ photoScale: scl.value });
+      box.innerHTML = photoThumbs(inp.value, pos.value)
+        + (ids.length ? `${photoPosBar(inp.value, pos.value, 'מתחת למלל')}
           <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-gensz="-10" title="הקטנה">−</button><b>${sz}%</b><button type="button" class="btn sm" data-gensz="10" title="הגדלה">+</button></span>` : '')
         + `<label class="btn sm pi-phadd" title="צילום במצלמה, לתוך הסטטוס הכללי">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phin></label>`
         + `<label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב, לתוך הסטטוס הכללי">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phin></label>`
         + `<button type="button" class="btn sm" data-gendoc title="בחירה מתמונות התיעוד של הפרויקט ב-Drive, לתוך הסטטוס הכללי">🗂 מתמונות הפרויקט</button>`;
       fillPhotos(box);
-      const setIds = (list) => { inp.value = list.join(','); drawGenPhotos(); inp.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
+      const setIds = (list, swap) => { pos.value = photoPosAfter(inp.value, pos.value, list, swap); inp.value = list.join(','); drawGenPhotos(); inp.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
       $$('[data-phdel]', box).forEach((b) => b.addEventListener('click', () => setIds(photoIds(inp.value).filter((x) => x !== b.dataset.phdel))));
-      $$('[data-phmk]', box).forEach((b) => b.addEventListener('click', async () => { const nid = await markSavedPhoto(b.dataset.phmk); if (nid) setIds(photoIds(inp.value).map((x) => (x === b.dataset.phmk ? nid : x))); }));
+      $$('[data-phmk]', box).forEach((b) => b.addEventListener('click', async () => { const nid = await markSavedPhoto(b.dataset.phmk); if (nid) setIds(photoIds(inp.value).map((x) => (x === b.dataset.phmk ? nid : x)), [b.dataset.phmk, nid]); }));
       const setOpt = (f, v) => { f.value = v; drawGenPhotos(); f.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview(); };
-      $$('[data-genpos]', box).forEach((b) => b.addEventListener('click', () => setOpt(pos, b.dataset.genpos)));
+      bindPhotoPos(box, inp.value, pos.value, drawGenPhotos, (v) => setOpt(pos, v));
       $$('[data-gensz]', box).forEach((b) => b.addEventListener('click', () => { const v = Math.max(20, Math.min(150, sz + Number(b.dataset.gensz))); setOpt(scl, v === 100 ? '' : String(v)); }));
       $$('[data-phin]', box).forEach((fi) => fi.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
@@ -12090,8 +12139,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         $('[data-copy]', box).addEventListener('click', () => {
           f.value = pv; fieldDone.add(k);
           // The general status comes with its photos.
-          if (k === 'generalStatus' && photoIds(prev.genPhotos).length) { const g = $('[name="genPhotos"]', body); g.value = photoIds(g.value).concat(photoIds(prev.genPhotos)).join(',');
-            ['genPhotoPos', 'genPhotoScale'].forEach((x) => { const f2 = $(`[name="${x}"]`, body); if (f2 && !f2.value && prev[x]) f2.value = prev[x]; }); drawGenPhotos(); }
+          if (k === 'generalStatus' && photoIds(prev.genPhotos).length) { const g = $('[name="genPhotos"]', body); const gp = $('[name="genPhotoPos"]', body), gs = $('[name="genPhotoScale"]', body);
+            const j = photoJoin(g.value, gp.value, prev.genPhotos, prev.genPhotoPos); g.value = j.photos; gp.value = j.photoPos;
+            if (!gs.value && prev.genPhotoScale) gs.value = prev.genPhotoScale; drawGenPhotos(); }
           drawFieldAsks(); schedulePreview();
         });
         $('[data-skip]', box).addEventListener('click', () => { fieldDone.add(k); drawFieldAsks(); });
@@ -12271,14 +12321,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (copy === 'ph' && !photoIds(prevIt.photos).length) {
         if (cur[n]._fromPrev) { if ((PROTO_TPL[protoAsk.tpl].topics || []).includes((cur[n].topic || '').trim())) delete cur[n]._fromPrev; else drop.add(n); }
       } else if (copy === 'ph') {
-        const ph = Array.from(new Set(photoIds(prevIt.photos).concat(photoIds(cur[n].photos))));
-        cur[n] = Object.assign({}, cur[n], { photos: ph.join(',') });
-        ['photoPos', 'photoScale'].forEach((k) => { if (prevIt[k] && !cur[n][k]) cur[n][k] = prevIt[k]; });
+        cur[n] = Object.assign({}, cur[n], photoJoin(prevIt.photos, prevIt.photoPos, cur[n].photos, cur[n].photoPos));
+        if (!cur[n].photoPos) delete cur[n].photoPos;
+        if (prevIt.photoScale && !cur[n].photoScale) cur[n].photoScale = prevIt.photoScale;
         delete cur[n]._fromPrev;
       } else if (copy) {
-        const ph = Array.from(new Set(photoIds(prevIt.photos).concat(photoIds(cur[n].photos))));
-        cur[n] = Object.assign({}, prevIt);
-        if (ph.length) cur[n].photos = ph.join(','); else { delete cur[n].photos; delete cur[n].photoPos; delete cur[n].photoScale; }
+        const j = photoJoin(prevIt.photos, prevIt.photoPos, cur[n].photos, cur[n].photoPos);
+        cur[n] = Object.assign({}, prevIt, j);
+        if (!j.photos) { delete cur[n].photos; delete cur[n].photoScale; }
+        if (!j.photoPos) delete cur[n].photoPos;
         delete cur[n]._fromPrev;
       }
       else if (cur[n]._fromPrev) { if ((PROTO_TPL[protoAsk.tpl].topics || []).includes((cur[n].topic || '').trim())) delete cur[n]._fromPrev; else drop.add(n); }
@@ -12458,11 +12509,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="pi-fields pi-${tpl}"${isHd(n) ? ' hidden' : ''}>${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
         ? `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><textarea class="input" data-k="${c[0]}" rows="${tpl === 'tour' ? 4 : 2}">${esc(it[c[0]])}</textarea></label>`
         : `<label class="pi-f pi-${c[0]}"><span>${esc(c[1])}</span><input class="input" data-k="${c[0]}" value="${esc(it[c[0]])}"></label>`)).join('')}</div>
-      <div class="pi-photos"${isHd(n) ? ' hidden' : ''}>${photoIds(it.photos).map((id) => `<span class="pi-ph">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). המסומנת מחליפה אותה בדוח">✏️</button></span>`).join('')}
+      <div class="pi-photos"${isHd(n) ? ' hidden' : ''}>${photoThumbs(it.photos, it.photoPos)}
         <label class="btn sm pi-phadd" title="צילום במצלמה. התמונה נכנסת לסעיף ונשמרת גם ב-Drive בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט, לפי תאריך הדוח">📷 צילום<input type="file" accept="image/*" capture="environment" hidden data-phcam></label>
         <label class="btn sm pi-phadd" title="תמונה מהגלריה או מהמחשב">🖼 מהגלריה<input type="file" accept="image/*" multiple hidden data-phadd></label>
         <button type="button" class="btn sm" data-phdoc title="בחירה מהתמונות האחרונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>
-        ${photoIds(it.photos).length ? `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${it.photoPos === 'left' ? '' : ' primary'}" data-phpos="">⬇ בתחתית הסעיף</button><button type="button" class="btn sm${it.photoPos === 'left' ? ' primary' : ''}" data-phpos="left">⬅ משמאל למלל</button></span>
+        ${photoIds(it.photos).length ? `${photoPosBar(it.photos, it.photoPos, 'בתחתית הסעיף')}
           <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-phsz="-10" title="הקטנה">−</button><b>${photoScaleOf(it)}%</b><button type="button" class="btn sm" data-phsz="10" title="הגדלה">+</button></span>` : ''}
         <input type="hidden" data-k="photos" value="${esc(it.photos || '')}"><input type="hidden" data-k="photoPos" value="${esc(it.photos && it.photoPos ? it.photoPos : '')}"><input type="hidden" data-k="photoScale" value="${it.photos && photoScaleOf(it) !== 100 ? photoScaleOf(it) : ''}"></div>
       ${Object.keys(it).filter((k) => k !== 'topic' && k !== 'split' && k !== 'photos' && k !== 'photoPos' && k !== 'photoScale' && !fields.some((c) => c[0] === k) && it[k]).map((k) => `<input type="hidden" data-k="${k}" value="${esc(it[k])}">`).join('')}
@@ -12576,25 +12627,25 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         cur.splice(n, 1); drawProtoItems(tpl, cur);
         box.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      const setPhotos = (fn) => { const cur = readProtoItems(); const ids = fn(photoIds(cur[n].photos)); if (ids.length) cur[n].photos = ids.join(','); else { delete cur[n].photos; delete cur[n].photoPos; delete cur[n].photoScale; } drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true })); };
+      const setPhotos = (fn, swap) => { const cur = readProtoItems(); const ids = fn(photoIds(cur[n].photos)); const pos = photoPosAfter(cur[n].photos, cur[n].photoPos, ids, swap); if (pos) cur[n].photoPos = pos; else delete cur[n].photoPos; if (ids.length) cur[n].photos = ids.join(','); else { delete cur[n].photos; delete cur[n].photoPos; delete cur[n].photoScale; } drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true })); };
       $$('[data-phsz]', row).forEach((b) => b.addEventListener('click', () => {
         const cur = readProtoItems(); const v = Math.max(20, Math.min(150, photoScaleOf(cur[n]) + Number(b.dataset.phsz)));
         if (v === 100) delete cur[n].photoScale; else cur[n].photoScale = String(v);
         drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true }));
       }));
-      $$('[data-phpos]', row).forEach((b) => b.addEventListener('click', () => {
-        const cur = readProtoItems(); if (b.dataset.phpos) cur[n].photoPos = b.dataset.phpos; else delete cur[n].photoPos;
+      bindPhotoPos(row, items[n].photos, items[n].photoPos, () => drawProtoItems(tpl, readProtoItems()), (v) => {
+        const cur = readProtoItems(); if (v) cur[n].photoPos = v; else delete cur[n].photoPos;
         drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true }));
-      }));
+      });
       $('[data-phadd]', row).addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
         toast(files.length > 1 ? 'מעבד ' + files.length + ' תמונות...' : 'מעבד תמונה...');
         const ids = [];
         for (const f of files) { try { ids.push(await makePhoto(f)); } catch (x) { toast('לא ניתן לקרוא את הקובץ ' + f.name); } }
-        if (ids.length) { setPhotos((cur) => cur.concat(ids)); toast('בחרו את מיקום התמונה: בתחתית הסעיף או משמאל למלל'); }
+        if (ids.length) { setPhotos((cur) => cur.concat(ids)); toast(ids.length > 1 ? 'בחרו לכל תמונה מיקום: עוברים ביניהן בחצים' : 'בחרו את מיקום התמונה: בתחתית הסעיף או משמאל למלל'); }
       });
       $$('[data-phdel]', row).forEach((b) => b.addEventListener('click', () => setPhotos((cur) => cur.filter((x) => x !== b.dataset.phdel))));
-      $$('[data-phmk]', row).forEach((b) => b.addEventListener('click', async () => { const nid = await markSavedPhoto(b.dataset.phmk); if (nid) setPhotos((cur) => cur.map((x) => (x === b.dataset.phmk ? nid : x))); }));
+      $$('[data-phmk]', row).forEach((b) => b.addEventListener('click', async () => { const nid = await markSavedPhoto(b.dataset.phmk); if (nid) setPhotos((cur) => cur.map((x) => (x === b.dataset.phmk ? nid : x)), [b.dataset.phmk, nid]); }));
       // Camera: into the section, and into the project's "תיעוד ביצוע" folder in Drive (the report's date).
       $('[data-phcam]', row).addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
@@ -12853,8 +12904,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const wBox = (v) => ['top', 'left', 'bottom', 'right'].map((x) => (v ? `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="${wTheme.border || '000000'}"/>` : `<w:${x} w:val="nil"/>`)).join('');
   function wCell(w, lines, o) {
     o = o || {};
-    const side = (lines || []).filter((l) => l.img && l.side);
-    const paras = side.length ? wSplit(w, lines.filter((l) => !(l.img && l.side)), side, o) : wLines(lines, w, o);
+    const side = (lines || []).filter((l) => l.img && l.side), under = (lines || []).filter((l) => l.img && !l.side);
+    const paras = side.length ? wSplit(w, lines.filter((l) => !l.img), side, o) + (under.length ? wLines(under, w, o) : '') : wLines(lines, w, o);
     return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o.vmerge ? `<w:vMerge${o.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${o.blank || o.boxed ? `<w:tcBorders>${wBox(!o.blank)}</w:tcBorders>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}${o.vcenter ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>${paras}</w:tc>`;
   }
   const wRow = (cells) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
