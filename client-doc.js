@@ -377,7 +377,52 @@
   // A new row for a table: as many empty cells as the row it is added after.
   const newRow = (like) => ({ id: rid(), c: (like ? like.c : [{}]).map(() => ({ x: '', b: '' })) });
 
-  const api = { unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
+  // Undo of one action on the site: what differs between before and after (copies of the blocks around the action)
+  // is put back in the current blocks; everything else stays as it is now. A row that was deleted comes back as a
+  // row to add, without its pictures. -> whether anything was put back
+  function revert(cur, before, after) {
+    let any = false;
+    if (!cur || cur.length !== before.length || before.length !== after.length) return any;
+    cur.forEach((c, i) => {
+      const b = before[i], a = after[i];
+      if (c.t !== b.t || c.t !== a.t) return;
+      if (c.t === 'p') { if (!c.ro && b.x !== a.x) { c.x = b.x; any = true; } return; }
+      if (c.t !== 'tbl') return;
+      const bRows = new Map(b.rows.map((x) => [x.id, x])), aRows = new Map(a.rows.map((x) => [x.id, x]));
+      const head = (ri, ci) => { let k = ri - 1; while (k > 0 && c.rows[k].c[ci] && c.rows[k].c[ci].hid) k--; return k >= 0 ? c.rows[k].c[ci] : null; };
+      // Added by the action: taken out (a split row also leaves the merged topic above it).
+      for (let ri = c.rows.length - 1; ri >= 0; ri--) {
+        const row = c.rows[ri]; if (bRows.has(row.id) || !aRows.has(row.id) || c.rows.length < 2) continue;
+        row.c.forEach((x, ci) => { const h = x.hid && head(ri, ci); if (h && h.rs > 1) h.rs--; });
+        c.rows.splice(ri, 1); any = true;
+      }
+      c.rows.forEach((row) => {
+        const x = bRows.get(row.id), y = aRows.get(row.id); if (!x || !y) return;
+        row.c.forEach((cell, ci) => { if (!cell.ro && x.c[ci] && y.c[ci] && x.c[ci].x !== y.c[ci].x) { cell.x = x.c[ci].x; any = true; } });
+      });
+      // Deleted by the action: back after the row that was before it.
+      b.rows.forEach((row, bi) => {
+        if (aRows.has(row.id) || c.rows.some((x) => x.id === row.id)) return;
+        let at = 0; for (let k = bi - 1; k >= 0; k--) { const j = c.rows.findIndex((x) => x.id === b.rows[k].id); if (j >= 0) { at = j + 1; break; } }
+        // Not yet deleted in the file: the row itself. Else a new row there, merged again under its topic. The id
+        // stays, so earlier actions on the row can be undone too.
+        let nr = JSON.parse(JSON.stringify(row));
+        if (!c.base.includes(row.id)) {
+          nr = Object.assign(newRow(row), { id: row.id }); const up = [];
+          row.c.forEach((x, ci) => {
+            nr.c[ci].x = x.ro ? '' : x.x;
+            const side = row.c.some((y, q) => q < ci && !y.hid && q + (y.sp || 1) > ci); // hidden under the cell beside it
+            if (x.hid && !side && at > 0) { up.push(ci); nr.c[ci].hid = true; }
+          });
+          if (up.length) nr.up = up;
+        }
+        c.rows.splice(at, 0, nr); any = true;
+      });
+    });
+    return any;
+  }
+
+  const api = { revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

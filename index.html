@@ -1005,6 +1005,23 @@ details[open]::details-content { height: auto; opacity: 1; }
 /* Protocols */
 .proto { margin-bottom: 12px; }
 .proto-head { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; }
+/* The delete mark: always at the bottom left of a report / summary. */
+.doc-del { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--red); font-size: 14px; line-height: 1; cursor: pointer; opacity: .65; }
+.doc-del:hover, .doc-del:focus-visible { opacity: 1; background: var(--red-soft); border-color: var(--red); }
+.proto, .dproto, .h-rep-w { position: relative; }
+.proto > .doc-del, .dproto > .doc-del, .h-rep-w > .doc-del { position: absolute; left: 6px; bottom: 6px; }
+.proto > .proto-head { padding-inline-end: 42px; }
+.proto > .proto-body { padding-bottom: 42px; }
+.card.dproto.can-del { padding-inline-end: 30px; }
+.dp-line .doc-del { align-self: flex-end; width: 24px; height: 24px; font-size: 12px; }
+.h-rep-w { display: grid; min-width: 0; }
+.h-rep-w .h-rep .meta:last-child { padding-inline-end: 22px; }
+@media (pointer: coarse) { .doc-del { width: 36px; height: 36px; } .dp-line .doc-del { width: 34px; height: 34px; } .proto > .proto-head { padding-inline-end: 48px; } .proto > .proto-body { padding-bottom: 50px; } .card.dproto.can-del { padding-inline-end: 38px; } }
+.crep-undo { position: sticky; top: 8px; z-index: 4; width: fit-content; margin: 0 0 8px; }
+.crep-undo .btn { box-shadow: var(--shadow); }
+@media (max-width: 900px) { .crep-undo { top: 84px; } }
+.crep-undo .btn:disabled, #modalUndo:disabled { opacity: 1; color: #9aa4b2; cursor: default; }
+
 .proto-date { background: var(--primary-soft); color: var(--primary); border-radius: 8px; padding: 4px 8px; text-align: center; font-weight: 700; font-size: 13px; line-height: 1.3; white-space: nowrap; flex-shrink: 0; direction: ltr; }
 .proto-head .ph-pdf { flex-shrink: 0; }
 .proto-title { font-weight: 700; }
@@ -1038,6 +1055,12 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pv-pane { grid-area: pv; position: sticky; top: -28px; z-index: 3; background: var(--surface); padding: 6px 0; min-width: 0; }
 .pv-pane iframe { width: 100%; height: calc(100vh - 70px); border: 1px solid var(--border); border-radius: 8px; background: #9aa1a8; display: block; }
 .pv-pane [data-preview] { display: none; }
+/* The head of the report form stays in sight, so the undo is at hand anywhere in a long report. */
+@media (min-width: 901px) {
+  .modal.with-pv .modal-head { position: sticky; top: -40px; z-index: 5; background: var(--surface); padding-block: 10px; border-radius: 12px 12px 0 0; }
+  .pv-pane { top: 14px; }
+  .pv-pane iframe { height: calc(100vh - 124px); }
+}
 @media (max-width: 1099px) {
   .modal.with-pv .modal-body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pv" "form"; }
   .pv-pane { position: static; }
@@ -1113,7 +1136,9 @@ details[open]::details-content { height: auto; opacity: 1; }
 .dp-cols h3 { font-size: 15px; margin: 0 0 8px; }
 .dp-line { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .dp-line small { color: var(--muted); white-space: nowrap; }
-.dp-line a { flex: 1; min-width: 0; }
+.dp-line a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cl-reps .dp-line:has(.doc-del) { flex-wrap: wrap; row-gap: 0; }
+.cl-reps .dp-line:has(.doc-del) small { flex-basis: 100%; }
 @media (max-width: 760px) { .dp-cols { grid-template-columns: 1fr; } .dproto { flex-wrap: wrap; } .dproto .proto-head { min-width: 240px; } .dp-acts { padding: 0 14px 10px; flex-wrap: wrap; } }
 .proto-doc { padding-top: 12px; overflow-x: auto; }
 .proto-doc .fdoc { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 14px 12px 2px; min-width: 560px; font-size: 13px; }
@@ -2122,6 +2147,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       <div class="modal-head">
         <h3 id="modalTitle"></h3>
         <span class="spacer" style="flex:1"></span>
+        <button type="button" class="btn sm" id="modalUndo" style="display:none;margin-inline-end:8px" title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button>
         <button type="button" class="btn sm danger" id="modalDelTop" style="display:none;margin-inline-end:8px"></button>
         <button type="button" class="icon-btn" data-close aria-label="סגירה">✕</button>
       </div>
@@ -3214,9 +3240,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         ${recentProto.length ? `<div class="h-reps">${recentProto.map((pr) => {
           const p = byId(db.projects, pr.projectId);
           const kind = protoKind(pr) === 'report' ? 'דוח ביצוע ופיקוח' : 'סיכום פגישה';
-          return `<button type="button" class="h-rep" data-proto="${pr.id}"><span class="meta">${fmtDate(pr.date)}</span>
+          return `<div class="h-rep-w"><button type="button" class="h-rep" data-proto="${pr.id}"><span class="meta">${fmtDate(pr.date)}</span>
             <span class="title">${esc(pr.title || (p && p.name) || kind)}</span>
-            <span class="meta">${pr.title && p ? esc(p.name) : kind}</span></button>`;
+            <span class="meta">${pr.title && p ? esc(p.name) : kind}</span></button>${delMark('s', pr.id, protoKind(pr))}</div>`;
         }).join('')}</div>` : '<div class="h-box"><div class="empty">עדיין אין סיכומים ודוחות</div></div>'}
       </section>
     </div>`;
@@ -5206,8 +5232,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const ph = projPhase(p); const m = phaseModel(p, ph);
     const diff = m.plannedNow == null || p.status === 'done' || p.status === 'paused' ? null : m.cur - m.plannedNow;
     const open = d.open.filter((t) => t.projectId === p.id).sort((a, b) => byId(PRIORITY, a.priority).rank - byId(PRIORITY, b.priority).rank || (a.due || '9999').localeCompare(b.due || '9999'));
-    const docs = db.protocols.filter((pr) => pr.projectId === p.id).map((pr) => ({ date: pr.date || '', title: protoHeading(pr), url: pr.gdocLink || '' }))
-      .concat(d.dpDocs.filter((it) => dpProject(it) === p).map((it) => ({ date: it.date || '', title: it.title, url: dpUrl(it.files[0]) })))
+    const docs = db.protocols.filter((pr) => pr.projectId === p.id).map((pr) => ({ date: pr.date || '', title: protoHeading(pr), url: pr.gdocLink || '', del: delMark('s', pr.id, protoKind(pr)) }))
+      .concat(d.dpDocs.filter((it) => dpProject(it) === p).map((it) => ({ date: it.date || '', title: it.title, url: dpUrl(it.files[0]), del: dpDelMark(it) })))
       .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
     return { ph, m, diff, open, docs };
   }
@@ -5225,7 +5251,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         <div class="hint">${p.start ? 'התחלה ' + fmtDate(p.start) : ''}${p.end ? ' · סיום מתוכנן ' + fmtDate(p.end) : ''}</div>
         <div class="cl-rep-cols">
           <div><h3>✅ משימות פתוחות (${x.open.length})</h3>${x.open.slice(0, 5).map((t) => `<div class="dp-line"><span class="${isOverdueTask(t) ? 'overdue' : ''}">${esc(t.title)}</span>${t.due ? `<small>${fmtDate(t.due)}</small>` : ''}</div>`).join('') || '<div class="hint">אין</div>'}${x.open.length > 5 ? `<div class="hint">ועוד ${x.open.length - 5}</div>` : ''}</div>
-          <div><h3>📝 דוחות אחרונים</h3>${x.docs.map((o) => `<div class="dp-line"><small>${fmtDate(o.date)}</small>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.title)}</a>` : `<span>${esc(o.title)}</span>`}</div>`).join('') || '<div class="hint">אין</div>'}</div>
+          <div><h3>📝 דוחות אחרונים</h3>${x.docs.map((o) => `<div class="dp-line"><small>${fmtDate(o.date)}</small>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.title)}</a>` : `<span style="flex:1;min-width:0">${esc(o.title)}</span>`}${o.del}</div>`).join('') || '<div class="hint">אין</div>'}</div>
         </div></div>`;
     }).join('');
     el.innerHTML = `
@@ -5249,7 +5275,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${gen.length ? `<div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>📂 סטטוסים וסיכומים כלליים מתיקיית הלקוח (${gen.length})</h2><a href="${clientHref(name)}/report">לעריכת דוח הסטטוס ללקוח</a></div>
         <div class="dp-cols cl-dp">${['report', 'meeting'].map((k) => { const l = gen.filter((it) => it.kind === k);
-          return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
+          return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${dpDelMark(it)}</div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
       </div>` : ''}`;
     $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => goProject(tr.dataset.pid, tr)));
     $$('[data-cldoc]', el).forEach((b) => b.addEventListener('click', () => openClientDocForm(name)));
@@ -5428,7 +5454,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     try {
       if (o.interactive) await G.token();
       let live = CDoc.fromDoc(await G.docs.get(id));
-      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; save(); };
+      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; if (st.undo) { st.undo.stack = []; st.undo.before = null; } save(); };
       if (!rep.blocks || o.reload) {
         loadAnew();
         const r0 = cur(); if (r0 && applyNewDates(r0)) { save(); st.again = true; }
@@ -6108,6 +6134,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
+          <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button></div>
           <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. צבע טקסט: מסמנים טקסט ולוחצים על A האדום או A השחור שבצד השורה (הדגשה: ב-⋯ של השורה). טקסט בין {{ }} הוא אדום, וטקסט בין ** ** מודגש. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
@@ -6119,7 +6146,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>📂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)} (${hist.length})</h2></div>
         ${hist.map((it) => { const g = gdocOf(it); const curDoc = g && id && g.id === id;
-          return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}</div>`; }).join('')}
+          return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}${dpDelMark(it)}</div>`; }).join('')}
       </div>` : ''}
     </div>`;
     const page = $('.crep-page', el);
@@ -6162,6 +6189,21 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const box = $('.crep', page);
     if (box) {
       $$('textarea[data-u]', box).forEach(growTa);
+      // Undo: only what the action changed is put back, so what came in from the file meanwhile stays.
+      const undo = editUndo({
+        root: page, st: (st.undo = st.undo || {}), model: true, buttons: () => $$('.crep-page [data-undo]').filter((b) => b.closest('.crep-page').dataset.name === name),
+        take: () => { const c = clientRep(name); if (!c || !c.blocks) return null; const ok = c.review && c.review.ok ? Object.keys(c.review.ok) : []; const blocks = clone(c.blocks);
+          return { docId: c.docId, blocks, ok, sig: JSON.stringify([c.docId, ok, blocks.map((b) => (b.t === 'tbl' ? b.rows.map((x) => [x.id, x.c.map((y) => y.x)]) : b.x))]) }; },
+        apply: (b, a) => {
+          const c = clientRep(name); if (!c || !c.blocks || c.docId !== b.docId) return false;
+          const put = CDoc.revert(c.blocks, b.blocks, a.blocks);
+          if (!put && !(c.review && b.ok.length !== a.ok.length)) return false;
+          if (c.review && c.review.ok) c.review.ok = Object.fromEntries(b.ok.map((k) => [k, true]));
+          save(); const pg = $('.crep-page', el); if (pg) pg.dataset.sig = ''; const y = window.scrollY; renderClientRep(el, name); window.scrollTo(0, y); scheduleRepSync(name, 1500);
+          return true;
+        },
+      });
+      $$('[data-undo]', page).forEach((b) => b.addEventListener('click', undo));
       box.addEventListener('input', (e) => {
         const ta = e.target.closest('textarea[data-u]'); if (!ta) return;
         const cur = clientRep(name); const u = cur && repUnit(cur.blocks, ta.dataset.u); if (!u) return;
@@ -6303,7 +6345,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     const nFold = d.projects.filter((p) => p.driveFolder).length;
     const open = d.open.slice().sort((a, b) => byId(PRIORITY, a.priority).rank - byId(PRIORITY, b.priority).rank || (a.due || '9999').localeCompare(b.due || '9999'));
     const dpCols = ['report', 'meeting'].map((k) => { const l = d.dpDocs.filter((it) => it.kind === k);
-      return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><span class="cl-dp-proj">${esc((dpProject(it) || {}).name || '')}</span></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('');
+      return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><span class="cl-dp-proj">${esc((dpProject(it) || {}).name || '')}</span>${dpDelMark(it)}</div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('');
     el.innerHTML = `
       <a href="#projects" class="back-link">→ כל הפרויקטים</a>
       <div class="card proj-bar">
@@ -7624,7 +7666,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         </div>
         ${dpDocs.length ? `<div class="card card-pad" style="margin-bottom:18px">
           <div class="card-head"><h2>סיכומי פגישות ודוחות מה-Drive (${dpDocs.length})</h2><a href="#protocols" data-dpall>לסיכומים ודוחות</a></div>
-          <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k).sort((x, y) => dpListDate(y).localeCompare(dpListDate(x))); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
+          <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k).sort((x, y) => dpListDate(y).localeCompare(dpListDate(x))); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a>${dpDelMark(it)}</div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
           <div class="dp-status hint" style="margin:10px 0 0">${driveProtoStatusHtml()}</div>
         </div>` : ''}`;
     } else {
@@ -10538,7 +10580,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           ${pr.pdfLink ? `<a class="btn sm" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(pr.pdfId, protoFileName(pr, 'pdf'), pr.pdfLink)} title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
           <button class="btn sm" data-more title="עוד פעולות">⋯</button>
         </div>
-      </div></div>`;
+      </div>${delMark('s', pr.id, protoKind(pr))}</div>`;
   }
   // "25.11.26", "25/11/2026" -> "2026-11-25"
   function parseHeDate(s) {
@@ -10619,7 +10661,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function loadDriveProtos() {
     return fetch('protocols/drive-protocols.json', { cache: 'no-cache' }).then((r) => r.json()).then((d) => {
       dprot.base = d;
-      if (!dprot.at) dprot.items = d.items || [];
+      if (!dprot.at) dprot.items = dpNotGone(d.items || [], 0);
       const v = currentView(); if (['protocols', 'project', 'projects', 'client'].includes(v)) render(); // a refresh can start with any of them open
     }).catch(() => {});
   }
@@ -10643,7 +10685,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           // The server's copy is more than an hour old (its background run is failing): with Google connected
           // here, the folder is read directly instead.
           if (GOOGLE && G.silent() && Date.now() - (d.at || 0) > 60 * 60 * 1000) throw new Error('stale');
-          dprot.items = DP.buildItems(d.files, d.folders || {}, d.root, db.projects);
+          dprot.items = dpNotGone(DP.buildItems(d.files, d.folders || {}, d.root, db.projects), d.at || 0);
           Object.assign(dprot.folders, d.folders || {});
           dprot.at = d.at || Date.now();
           try { localStorage.setItem(DRIVE_PROTO_KEY, JSON.stringify({ at: dprot.at, items: dprot.items, folders: dprot.folders })); } catch (e) {}
@@ -10707,6 +10749,77 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const p = dpProject(it);
     if (p) copyProjectPath(p, sub); else copyPath(sub);
   }, true);
+  // ---------- The delete mark (bottom left) of every report and summary, in every list ----------
+  // kind: 's' a report / summary written on the site (id: its record), 'd' a document in Drive (id: its item).
+  const delMark = (kind, id, docKind) => { const t = 'מחיקת ' + (docKind === 'report' ? 'הדוח' : 'הסיכום'); return `<button type="button" class="doc-del" data-docdel="${kind}:${esc(id)}" title="${t}" aria-label="${t}">🗑</button>`; };
+  // The Docs file that all of a project's summaries are written into is not one report, so it has no mark.
+  const dpFixedDoc = (it) => { const g = gdocOf(it); return !!g && (dpLiving({ drive: it }) || db.protocols.some((x) => x.pathDocId === g.id)
+    || db.projects.some((p) => Object.values(p.kindPath || {}).some((k) => k && k.docId === g.id))); };
+  const dpDelMark = (it) => (GOOGLE && !dpFixedDoc(it) ? delMark('d', it.id, it.kind) : '');
+  // Files moved to the trash from here: the sync server's copy of the folder may still list them for a while.
+  const DP_GONE_KEY = 'femy-drive-gone';
+  const dpGone = () => { try { return JSON.parse(localStorage.getItem(DP_GONE_KEY) || '{}') || {}; } catch (e) { return {}; } };
+  // at: when the list was made. Lists made after the deletion are taken as they are (a file can be restored).
+  function dpNotGone(items, at) {
+    const gone = dpGone();
+    return items.map((it) => { const files = (it.files || []).filter((f) => !(gone[f.id] && gone[f.id] + 120000 > at)); return files.length === (it.files || []).length ? it : files.length ? Object.assign({}, it, { files, id: files[0].id }) : null; }).filter(Boolean);
+  }
+  // Moves Drive files to the trash and takes them off the site's lists. -> { ok: [ids], err }
+  async function dpTrash(ids) {
+    const ok = []; let err = null;
+    try { await G.token(); } catch (e) { return { ok, err: e }; }
+    for (const id of ids) { try { await G.drive.trash(id); ok.push(id); } catch (e) { if (e && e.status === 404) ok.push(id); else err = e; } }
+    if (ok.length) {
+      const gone = dpGone(), now = Date.now();
+      Object.keys(gone).forEach((k) => { if (now - gone[k] > 30 * 864e5) delete gone[k]; });
+      ok.forEach((id) => { gone[id] = now; });
+      try { localStorage.setItem(DP_GONE_KEY, JSON.stringify(gone)); } catch (e) {}
+      dprot.items = dpNotGone(dprot.items, 0);
+      try { if (dprot.at) localStorage.setItem(DRIVE_PROTO_KEY, JSON.stringify({ at: dprot.at, items: dprot.items, folders: dprot.folders })); } catch (e) {}
+    }
+    return { ok, err };
+  }
+  const dpTrashErr = (e) => (e && e.status === 403 ? 'אין לחשבון ה-Google המחובר הרשאה למחוק את הקובץ. רק הבעלים של הקובץ ב-Drive יכול' : gErr(e));
+  async function deleteSiteDoc(id) {
+    const pr = byId(db.protocols, id); if (!pr) return;
+    const noun = protoKind(pr) === 'report' ? 'הדוח' : 'הסיכום';
+    const name = entryTitle({ site: pr }); const lv = liveOf(pr);
+    const pdf = GOOGLE ? pdfIdOf(pr.pdfId, pr.pdfLink) : '';
+    if (!confirm(`למחוק את ${noun} "${name}"${pr.date ? ' מ-' + fmtDate(pr.date) : ''}?\n${lv ? lv.by + ' עורך אותו עכשיו.\n' : ''}הוא יימחק לכל המשתמשים, ואי אפשר לשחזר אותו.${pdf ? ' ה-PDF שלו יעבור לאשפה של Drive.' : ''}${pr.gdocId ? ' קובץ ה-Google Docs לא נמחק.' : ''}`)) return;
+    clearTimeout(gdocTimers.get(pr.id));
+    db.protocols = db.protocols.filter((x) => x.id !== pr.id);
+    if (ui.openProto === pr.id) ui.openProto = null;
+    save(); render(); toast(noun + ' נמחק');
+    if (!pdf) return;
+    const t = await dpTrash([pdf]);
+    if (t.ok.length) render(); else toast(noun + ' נמחק מהאתר, אבל ה-PDF נשאר ב-Drive: ' + dpTrashErr(t.err), 6000);
+  }
+  async function deleteDriveDoc(id) {
+    const it = dprot.items.find((x) => x.id === id); if (!it || dpFixedDoc(it)) return;
+    const noun = it.kind === 'report' ? 'הדוח' : 'הסיכום';
+    if (!confirm(`למחוק את ${noun} "${it.title}"?\nהקבצים שלו (${it.files.map((f) => DP_EXT[f.ext] || f.ext).join(', ')}) יעברו לאשפה של Google Drive, לכל המשתמשים. אפשר לשחזר אותם משם במשך 30 יום.`)) return;
+    toast('מוחק...');
+    const t = await dpTrash(it.files.map((f) => f.id));
+    if (!t.ok.length) { toast('המחיקה נכשלה: ' + dpTrashErr(t.err), 6000); return; }
+    const has = new Set(t.ok);
+    // What pointed at the deleted files lets go of them.
+    db.protocols.forEach((x) => { if (has.has(pdfIdOf(x.pdfId, x.pdfLink))) { delete x.pdfId; delete x.pdfLink; delete x.pdfFolder; } });
+    const reps = clientReps();
+    Object.keys(reps).forEach((k) => {
+      const r = reps[k]; if (!r) return;
+      if (has.has(r.docId)) { clearTimeout(repTimers[k]); reps[k] = r.folder ? { folder: r.folder } : {}; repState[k] = {}; } // the next one is found by itself
+      else if (has.has(r.pdfId)) { delete r.pdfId; delete r.pdfLink; delete r.pdfFor; }
+    });
+    const cd = settings().clientDocs || {}; Object.keys(cd).forEach((k) => { if (has.has(cd[k])) delete cd[k]; });
+    save(); render();
+    toast(t.err ? 'חלק מהקבצים לא נמחקו: ' + dpTrashErr(t.err) : noun + ' הועבר לאשפה של Drive', t.err ? 6000 : 0);
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-docdel]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const id = b.dataset.docdel.slice(2);
+    if (b.dataset.docdel[0] === 's') deleteSiteDoc(id); else deleteDriveDoc(id);
+  }, true);
   const DP_EXT = { pdf: 'PDF', gdoc: 'Google Docs', docx: 'Word', doc: 'Word' };
   // The Google Docs file a project's summaries are all written into (shown pinned in the project, not as one more
   // document in the lists by date: the summaries in it are listed themselves).
@@ -10752,14 +10865,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
     const g0 = gdocOf(it); const sk0 = g0 && slotOfDoc(g0.id);
     const ed = !!((sk0 && slotEditing(sk0)) || (owner && (liveOf(owner) || (owner.draft && !protoSent(owner)))));
-    return `<div class="card dproto ${ed ? 'st-edit' : o.pinned ? 'dp-pinned' : 'st-done'}">
+    const del = dpDelMark(it);
+    return `<div class="card dproto ${del ? 'can-del ' : ''}${ed ? 'st-edit' : o.pinned ? 'dp-pinned' : 'st-done'}">
       <a class="proto-head" ${headAttrs}>
         <div class="proto-date">${protoDateStr(d)}</div>
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}${ed ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
-        <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
+        <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>${del}
     </div>`;
   }
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
@@ -12089,6 +12203,27 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (!autoGone && (autoT || dirty || autoSaved)) { try { autoRun(true); } catch (e) {} render(); return; }
       const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); }
     };
+    // Undo, at the top of the window: the texts, the topics and their photos, and the answers to "copy / skip".
+    const undoTake = () => {
+      const s = { tpl: curTpl, pid: projSel.value, f: namedFields(['template', 'projectId', 'pdfName', 'tplFrom', 'tplDoc', 'gdocPick', 'gdocPaste']), items: readProtoItems(), done: protoAsk ? Array.from(protoAsk.done) : [], fd: Array.from(fieldDone) };
+      s.sig = JSON.stringify(s); s.ask = protoAsk; s.prev = prev;
+      return s;
+    };
+    modalUndoOn(undoTake, (s) => {
+      const box = $('#modalBody'), form = $('#modalForm'), at = [box.scrollTop, form.scrollTop];
+      // Another template / project was chosen: back to the one before, through the form's own handling.
+      if (curTpl !== s.tpl) { tplSel.value = s.tpl; tplSel.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (projSel.value !== s.pid) { projSel.value = s.pid; projSel.dispatchEvent(new Event('change', { bubbles: true })); if (curTpl !== s.tpl) { tplSel.value = s.tpl; tplSel.dispatchEvent(new Event('change', { bubbles: true })); } }
+      ++driveTry; ++tplTry; ++tdTry; // a previous report still being read does not replace what was put back
+      prev = s.prev; protoAsk = s.ask; if (protoAsk) protoAsk.done = new Set(s.done);
+      fieldDone.clear(); s.fd.forEach((k) => fieldDone.add(k));
+      setNamedFields(s.f);
+      drawProtoItems(curTpl, s.items.map((i) => Object.assign({}, i)));
+      drawGenPhotos(); drawFieldAsks(); drawTeamPick(); drawTplFrom(); drawTplDoc(); fitAll();
+      const pn = $('[name="pdfName"]', body); if (pn) { const data = modalData(); delete data.pdfName; pn.value = protoAutoPdfName(Object.assign({}, p, data)); }
+      markDirty(); queueLive(); schedulePreview();
+      const back = () => { box.scrollTop = at[0]; form.scrollTop = at[1]; }; back(); requestAnimationFrame(() => requestAnimationFrame(back));
+    });
     // Deleting the whole report / summary, always there while editing (also a new one that was just started).
     const delKind = () => ({ supervision: 'הדוח', meeting: 'הסיכום' }[curTpl] || 'הפרוטוקול');
     const delBtn = $('#modalDelete');
@@ -12705,6 +12840,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <span class="hint">כתבו "שם: משימה" כדי שהאחראי ימולא אוטומטית כשיוצרים משימות מהפרוטוקול.</span></div>`,
     (data) => { Object.assign(proto, data); save(); render(); toast('הפרוטוקול עודכן'); },
     () => { db.protocols = db.protocols.filter((x) => x !== proto); save(); render(); toast('הפרוטוקול נמחק'); });
+    modalUndoOn(() => { const f = namedFields(); return { f, sig: JSON.stringify(f) }; }, (b) => setNamedFields(b.f));
   }
 
   // ---------- Protocol export (company letterhead) ----------
@@ -17844,6 +17980,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const del = $('#modalDelete');
     del.style.display = onDelete ? '' : 'none'; del.textContent = 'מחיקה';
     const delTop = $('#modalDelTop'); if (delTop) { delTop.style.display = 'none'; delTop.onclick = null; }
+    const un = $('#modalUndo'); un.style.display = 'none'; un.disabled = true; un.onclick = null;
     const gf = $('#modalGdoc'); gf.style.display = 'none'; $('[data-gdocst]', gf).dataset.id = ''; $('[data-gdocst]', gf).innerHTML = ''; $('[data-gdocfoot]', gf).onclick = null; $('[data-gdocfoot]', gf).textContent = '📝 עדכון קובץ ה-Google Docs';
     del.dataset.note = deleteNote || '';
     $('#modalBg').classList.add('show');
@@ -17883,6 +18020,53 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     body.addEventListener('click', (e) => { if (e.target.closest('button')) later(); });
     modalOnClose = () => { if (timer) run(); };
   }
+
+  // ---------- "↩ ביטול פעולה": undoing the last action in an editor of a report / summary ----------
+  // Typing counts as one action until a pause; every button, choice or photo is an action of its own.
+  // o.root: the editor's element; o.take(): its state now, with sig (a string that tells states apart);
+  // o.apply(before, after): puts the state back -> false when there is nothing left to put back;
+  // o.st: where the actions are kept; o.buttons(): the undo buttons; o.model: take() reads the data and not the
+  // fields, so inside an input event it is still the state before it.
+  const UNDO_MAX = 60;
+  function editUndo(o) {
+    const st = o.st; st.stack = st.stack || [];
+    const show = () => o.buttons().forEach((b) => { b.disabled = !st.stack.length && !st.typing; });
+    const settle = () => {
+      clearTimeout(st.timer); st.timer = null; st.typing = false;
+      const a = o.take(), b = st.before; st.before = null;
+      if (a && b && a.sig !== b.sig) { st.stack.push([b, a]); if (st.stack.length > UNDO_MAX) st.stack.shift(); }
+      st.last = a; show();
+    };
+    const begin = (state) => { if (!st.before) { st.before = state; st.since = Date.now(); } };
+    const on = (e) => {
+      if (st.busy || (e.target.closest && e.target.closest('[data-undo]'))) return;
+      const typing = e.type === 'input' || e.type === 'beforeinput';
+      if (st.before && (!typing || Date.now() - st.since > 4000) && (e.type !== 'input' || o.model) && e.type !== 'change') settle();
+      if (e.type === 'focusin') { if (!st.before) st.last = o.take(); return; }
+      begin(o.model || e.type === 'beforeinput' || e.type === 'click' ? o.take() : st.last || o.take());
+      if (e.type === 'input') { st.typing = true; show(); }
+      clearTimeout(st.timer); st.timer = setTimeout(settle, typing ? 700 : 30);
+    };
+    ['beforeinput', 'input', 'change', 'click', 'focusin'].forEach((n) => { if (!o.model || n === 'input' || n === 'click') o.root.addEventListener(n, on, true); });
+    st.last = o.take(); show();
+    return () => {
+      settle();
+      st.busy = true;
+      try {
+        let done = false;
+        while (!done && st.stack.length) { const [b, a] = st.stack.pop(); done = o.apply(b, a) !== false; }
+        toast(done ? 'הפעולה האחרונה בוטלה' : 'אין פעולה לביטול');
+      } finally { st.busy = false; st.last = o.take(); show(); }
+    };
+  }
+  // The undo button at the top of the form window.
+  function modalUndoOn(take, apply) {
+    const b = $('#modalUndo'), gen = modalGen;
+    const undo = editUndo({ root: $('#modalBody'), st: {}, take: () => (gen === modalGen ? take() : null), apply, buttons: () => (gen === modalGen ? [b] : []) });
+    b.style.display = ''; b.onclick = undo;
+  }
+  const namedFields = (skip) => { const f = {}; $$('#modalBody [name]').forEach((x) => { if (!skip || !skip.includes(x.name)) f[x.name] = x.value; }); return f; };
+  const setNamedFields = (f) => Object.keys(f).forEach((k) => { const x = $(`#modalBody [name="${k}"]`); if (x && x.value !== f[k]) x.value = f[k]; });
 
   // ---------- Misc ----------
   // When running inside the phone app (Expo WebView), hand files to the native side.
