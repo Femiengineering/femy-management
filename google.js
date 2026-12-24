@@ -499,7 +499,8 @@
     return {
       id, subject: hdr(target, 'Subject') || hdr(msgs[0], 'Subject'), messageId: mid, references: [hdr(target, 'References'), mid].filter(Boolean).join(' '),
       from: hdr(target, 'From'), to: hdr(target, 'To'), cc: hdr(target, 'Cc'), mine: !!mine, count: msgs.length, date: Number(target.internalDate) || 0,
-      last: { from: hdr(target, 'From'), date: Number(target.internalDate) || 0, html: b.html, text: b.text }, // quoted in the reply
+      last: { from: hdr(target, 'From'), date: Number(target.internalDate) || 0, html: b.html, text: b.text, files: b.files.map((f) => f.name),
+        sent: msgs.filter((m) => (m.labelIds || []).includes('SENT')).slice(-10).map((m) => walk(m.payload, { html: '', text: '', files: [], inline: [] }).html).filter(Boolean) }, // the reply's text and quote
     };
   }
   const searchLink = (query) => 'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent((rec && rec.email) || '') + '#search/' + encodeURIComponent(query);
@@ -551,8 +552,11 @@
   // Gmail adds the signature only in its own compose window: a mail sent through the API goes without it.
   // So the site reads the signature from the Gmail settings (sendAs, the default address) and adds it itself,
   // once: a body that already has one (the site's marker, or Gmail's own gmail_signature) is left as is.
-  let sigP = null;
+  // Read again after a minute, so a signature changed in Gmail is used at once, without reloading the site.
+  let sigP = null, sigAt = 0;
   function signature() {
+    if (sigP && Date.now() - sigAt > 60000) sigP = null;
+    if (!sigP) sigAt = Date.now();
     if (!sigP) sigP = json(GM + '/settings/sendAs').then((r) => {
       const as = (r && r.sendAs) || [];
       const me = as.find((a) => a.isDefault) || as.find((a) => a.isPrimary) || as[0];

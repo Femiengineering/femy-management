@@ -6135,12 +6135,13 @@ html.fm-lock { overflow: hidden; }
     reportMail({
       slot: 'c:' + k, head: `${slotLabel(k)} · ${client}`,
       queries: [cq && `subject:"${cq}" ${word}`, cq && `"${cq}" ${word}`, first && `to:${first} ${word}`],
+      day: () => { const m = /(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/.exec((clientRep(k) || r).title || ''); return m ? [m[3].length === 2 ? '20' + m[3] : m[3], m[2].padStart(2, '0'), m[1].padStart(2, '0')].join('-') : todayStr(); },
       fields: (t) => {
         const cur = clientRep(k) || r, rc = t ? replyAllOf(t) : { to: '', cc: '' };
         const to = rc.to || list(cur.emailTo || st.emailTo), has = cleanEmails(to).toLowerCase().split(',');
         return { to, cc: cleanEmails([rc.cc, st.emailCc].filter(Boolean).join(',')).split(',').filter((x) => x && !has.includes(x.toLowerCase())).join(', '),
           subject: t && t.subject ? reSubject(t.subject) : cur.title || slotLabel(k) + ' - ' + client,
-          text: 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף ' : 'מצורף ') + what + (cur.title ? ': ' + cur.title : '') + '.\n\nבברכה,\n' };
+          text: 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף ' : 'מצורף ') + what + (cur.title ? ': ' + cur.title : '') + '.' };
       },
       files: async () => {
         const now = clientRep(k) || r;
@@ -14957,8 +14958,78 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (err && !ok) throw err;
     return out;
   }
+  // The text of the previous report's mail as it was written (its formatting too), with only its date changed to
+  // day (YYYY-MM-DD): without the mails quoted in it and without the signature, which the compose window adds.
+  // '' when there is no text. last: { html, text, date, files: names, sent: the user's mails in the thread }, as in G.gmail.thread.
+  function prevReportHtml(last, day, sig) {
+    const doc = new DOMParser().parseFromString(last.html || esc(last.text || '').replace(/\r?\n/g, '<br>'), 'text/html'), b = doc.body;
+    const flat = (x) => String(x || '').replace(/[\s\u200e\u200f\u202a-\u202e]+/g, ''), parse = (x) => new DOMParser().parseFromString(x || '', 'text/html').body;
+    // The signatures of the earlier mails: the user's signature may have changed since, and only the current one is added.
+    const SIGS = '.gmail_signature,.gmail_signature_prefix,[data-femy-sig]', nowSig = parse(sig);
+    const ends = [doc.body].concat((last.sent || []).map(parse)).flatMap((x) => $$('.gmail_signature,[data-femy-sig]', x).map((y) => flat(y.textContent)))
+      .concat([nowSig.textContent, 'בברכה,' + ((me && me.name) || '') + 'פמי הנדסה בע"מ', 'בברכה,פמי הנדסה בע"מ'].map(flat)).filter(Boolean);
+    $$('script,style,meta,link,title,iframe,object,form,.gmail_quote,.gmail_quote_container,.gmail_attr,blockquote,img[src^="cid:"]', b).forEach((x) => x.remove());
+    $$(SIGS, b).forEach((x) => x.remove());
+    $$('*', b).forEach((x) => Array.from(x.attributes).forEach((a) => { if (/^on|^id$/i.test(a.name) || /^\s*javascript:/i.test(a.value)) x.removeAttribute(a.name); }));
+    b.normalize();
+    const nodes = () => { const w = doc.createTreeWalker(b, NodeFilter.SHOW_TEXT), out = []; while (w.nextNode()) out.push(w.currentNode); return out; };
+    const cutFrom = (n) => { const r = doc.createRange(); r.setStartBefore(n); r.setEnd(b, b.childNodes.length); r.deleteContents(); };
+    // An earlier mail that is in the text itself, not marked as a quote.
+    const q = nodes().find((n) => /^[\s\u200e\u200f\u202a-\u202e>]*(?:בתאריך [\s\S]{0,80}מאת|On [\s\S]{0,80}wrote:|-{2,}\s*(?:Original|Forwarded|הודעה)|From:|מאת:)/.test(n.nodeValue));
+    if (q) cutFrom(q);
+    // A signature kept as plain text at the end: one of those above, or the sign-off the site used to write.
+    for (let again = true; again;) {
+      again = false; const all = nodes(); let t = '';
+      for (let i = all.length - 1; i >= 0 && t.length < 2000; i--) { t = flat(all[i].nodeValue) + t; if (ends.includes(t)) { cutFrom(all[i]); again = true; break; } }
+    }
+    // One that is not known (an older signature, as text): what follows a closing line ("בברכה,"), or from the first
+    // line that is also in the current signature (the name, the company).
+    const linesOf = (root) => {
+      const out = []; let cur = null;
+      const walk = (n) => {
+        if (n.nodeType === 3) { if (flat(n.nodeValue)) { if (!cur) out.push(cur = { first: n, text: '' }); cur.last = n; cur.text += n.nodeValue; } return; }
+        const block = /^(BR|DIV|P|TABLE|TR|TD|UL|OL|LI|H[1-6]|HR)$/.test(n.nodeName);
+        if (block) cur = null; n.childNodes.forEach(walk); if (block) cur = null;
+      };
+      root.childNodes.forEach(walk); return out;
+    };
+    const CLOSE = /^[\s\u200e\u200f\u202a-\u202e]*(?:בברכה|בכבוד רב|(?:best |kind )?regards|--)(?![\u05d0-\u05eaa-z])/i;
+    const sigLines = linesOf(nowSig).map((x) => flat(x.text)).filter((x) => x.length > 2 && !CLOSE.test(x));
+    const ls = linesOf(b), from = Math.max(1, ls.length - 12), tail = (k) => ls.slice(k).every((x) => x.text.trim().length < 80);
+    const c = ls.findIndex((x, k) => k >= from && CLOSE.test(x.text) && x.text.trim().length < 40 && tail(k));
+    if (c > 0) {
+      if (CLOSE.test(nowSig.textContent.trim()) || /^\s*--/.test(ls[c].text)) cutFrom(ls[c].first); // the current signature has a closing of its own
+      else { const r = doc.createRange(); r.setStartAfter(ls[c].last); r.setEnd(b, b.childNodes.length); r.deleteContents(); }
+    } else { const k = ls.findIndex((x, n) => n >= from && sigLines.includes(flat(x.text)) && tail(n)); if (k > 0) cutFrom(ls[k].first); }
+    while (b.lastChild && !flat(b.lastChild.textContent) && !(b.lastChild.querySelector && b.lastChild.querySelector('img'))) b.lastChild.remove();
+    if (!flat(b.textContent)) return '';
+    // The previous report's date: the one in its file's name when the text has it, else the date nearest to the mail's.
+    const FULL = /(^-?|[^\d./-]|[^\d./]-)(\d{1,2})([./-])(\d{1,2})\3(\d{4}|\d{2})(?!\d)/g, SHORT = /(^-?|[^\d./-]|[^\d./]-)(\d{1,2})([./])(\d{1,2})(?!\d|[./-]\d)/g;
+    const HM = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+    const WORD = new RegExp('(^|[^\\d./])(\\d{1,2})(\\s+ב?)(' + HM.join('|') + ')(?:(\\s+)(\\d{4}))?', 'g');
+    const key = (d, m, y) => (+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 ? (+y < 100 ? 2000 + +y : +y) + '-' + String(+m).padStart(2, '0') + '-' + String(+d).padStart(2, '0') : '');
+    const sentDay = toISO(new Date(last.date || Date.now())), sy = +sentDay.slice(0, 4);
+    const nearest = (list) => list.sort((x, y) => Math.abs(new Date(x) - new Date(sentDay)) - Math.abs(new Date(y) - new Date(sentDay)))[0] || '';
+    const near = (d, m) => nearest([sy - 1, sy, sy + 1].map((y) => key(d, m, y)).filter(Boolean)); // a date without a year
+    const full = (x) => Array.from(String(x).matchAll(FULL), (m) => key(m[2], m[4], m[5])).filter(Boolean);
+    const wordKey = (d, m, y) => (y ? key(d, HM.indexOf(m) + 1, y) : near(d, HM.indexOf(m) + 1));
+    const T = nodes().map((n) => n.nodeValue).join('\n');
+    const inText = full(T).concat(Array.from(T.matchAll(WORD), (m) => wordKey(m[2], m[4], m[6])).filter(Boolean));
+    const short = Array.from(T.matchAll(SHORT), (m) => near(m[2], m[4])).filter(Boolean), file = (last.files || []).flatMap(full);
+    const was = file.find((x) => inText.includes(x) || short.includes(x)) || nearest(inText) || short.find((x) => x === sentDay);
+    if (was && was !== day) {
+      const [Y, M, D] = day.split('-'), fit = (v, like) => (like.length > 1 ? v : String(+v));
+      nodes().forEach((n) => {
+        n.nodeValue = n.nodeValue
+          .replace(FULL, (a, p, d, s1, m, y) => (key(d, m, y) === was ? p + fit(D, d) + s1 + fit(M, m) + s1 + (y.length === 4 ? Y : Y.slice(2)) : a))
+          .replace(WORD, (a, p, d, s1, m, s2, y) => (wordKey(d, m, y) === was ? p + String(+D) + s1 + HM[+M - 1] + (y ? s2 + Y : '') : a))
+          .replace(SHORT, (a, p, d, s1, m) => (near(d, m) === was ? p + fit(D, d) + s1 + fit(M, m) : a));
+      });
+    }
+    return b.innerHTML;
+  }
   // o: { slot, head, old: thread ids linked before, queries, fields(thread | null, opens) -> { to, cc, subject, text },
-  //      files() -> [{ name, blob }], sent(to): after Gmail took the mail, retry() }
+  //      day() -> the report's date, files() -> [{ name, blob }], sent(to): after Gmail took the mail, retry() }
   function reportMail(o) {
     openModal('שליחה במייל', `<div class="field full rm">
       <p class="rm-head">${esc(o.head)}</p>
@@ -15001,8 +15072,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         toast('מכין את המייל עם ה-PDF...');
         closeModal(true);
         const th = inThread ? await G.gmail.thread(link.id) : null;
+        // The text is the previous report's, in a new mail too when a thread is linked.
+        const from = th || (link && !link.guess ? await G.gmail.thread(link.id).catch(() => null) : null);
         const files = await o.files(), f = o.fields(th, opens);
-        mbCompose({ to: f.to, cc: f.cc, subject: f.subject, text: f.text, fwdFiles: files.map((x) => ({ name: x.name, blob: x.blob, size: x.blob.size })),
+        const same = from && from.mine ? prevReportHtml(from.last, o.day(), await G.gmail.signature()) : '';
+        mbCompose({ to: f.to, cc: f.cc, subject: f.subject, text: f.text, html: same, fwdFiles: files.map((x) => ({ name: x.name, blob: x.blob, size: x.blob.size })),
           threadId: th ? th.id : undefined, inReplyTo: th ? th.messageId : undefined, references: th ? th.references : undefined, draftNow: true,
           kind: th ? 'replyall' : undefined, quote: th && th.last ? mbQuote(th.last) : '', foldQuote: true,
           // Only when Gmail took the mail: a mail window closed without sending stays a draft and changes nothing.
@@ -15021,15 +15095,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('[data-rmthread]', body).addEventListener('click', () => go(true));
     $('[data-rmedit]', body).addEventListener('click', pick);
   }
-  // The text of the mail: a short standard text with this report's name and date. In a thread the mail is a reply
-  // to all, so the previous mail is quoted under it (reportMail) and its text is not copied into this one.
+  // The standard text, for when there is no previous report to take the text from (prevReportHtml). No sign-off:
+  // the compose window adds the user's Gmail signature.
   function protoMailBody(pr, inThread, opens) {
     const no = protoNo(pr);
     const pj = byId(db.projects, pr.projectId);
     const what = pr.template === 'supervision' ? 'דוח פיקוח' + (no ? ' מס\' ' + no : '') : pr.template === 'meeting' ? 'סיכום פגישה' + (no ? ' מס\' ' + no : '') + (pr.title ? ' - ' + pr.title : '') : 'פרוטוקול ' + (pr.title || '');
-    const sign = `\n\nבברכה,\n${(me && me.name) || ''}\nפמי הנדסה בע"מ`;
-    if (inThread) return `שלום רב,\n\nבהמשך לשרשור זה, מצורף עדכון: ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.` + sign;
-    return `שלום רב,\n\nמצורף ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.${opens ? '\nהדוחות הבאים של הפרויקט יישלחו בהמשך לשרשור זה.' : ''}` + sign;
+    if (inThread) return `שלום רב,\n\nבהמשך לשרשור זה, מצורף עדכון: ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.`;
+    return `שלום רב,\n\nמצורף ${what} מיום ${fmtDate(pr.date)}${pj ? ' בפרויקט ' + pj.name : ''}.\nנבקש לעבור על ההנחיות והמשימות שבאחריותכם.${opens ? '\nהדוחות הבאים של הפרויקט יישלחו בהמשך לשרשור זה.' : ''}`;
   }
   // The attachment is always a PDF: from the report's Google Doc, else made through a temporary Google Doc
   // (the Word file on the letterhead, converted by Drive and deleted right after).
@@ -15063,6 +15136,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       slot: slot(kind), head: [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - '),
       old: [mt[kind], mt.any, other && other.tid],
       queries: [name && `subject:"${name}" ${word}`, name && `subject:"${name}"`, name && `"${name}" ${word}`, first && `to:${first} ${word}`],
+      day: () => pr.date || todayStr(),
       fields: (t, opens) => {
         const st = settings(), rc = t ? replyAllOf(t) : { to: '', cc: '' };
         const to = rc.to ? list(rc.to) : list(pr.emailTo).length ? list(pr.emailTo) : list(st.emailTo), has = to.map((x) => x.toLowerCase());
