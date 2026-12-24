@@ -416,8 +416,9 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-tw { overflow-x: auto; }
 .crep-t { width: 100%; border-collapse: collapse; }
 .crep-t td { border: 1px solid #cbd5e1; padding: 2px; vertical-align: top; min-width: 90px; }
-.crep-t td.crep-rt { border: none; min-width: 0; width: 1%; white-space: nowrap; padding: 0 4px; opacity: .25; transition: opacity .12s; }
-.crep-t tr:hover td.crep-rt, .crep-t tr:focus-within td.crep-rt { opacity: 1; }
+.crep-t td.crep-rt { border: none; min-width: 0; width: 1%; white-space: nowrap; padding: 0 4px; }
+.crep-t td.crep-rt > :not(.sec-del) { opacity: .25; transition: opacity .12s; }
+.crep-t tr:hover td.crep-rt > *, .crep-t tr:focus-within td.crep-rt > * { opacity: 1; }
 .crep-rt button { border: none; background: none; cursor: pointer; font-size: 13px; padding: 3px; border-radius: 6px; }
 .crep-rt button:hover { background: var(--primary-soft); }
 .crep-tip { margin: 0 2px 8px; }
@@ -441,7 +442,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 /* Every other topic (with its split rows) on a soft blue, only here in the editor, to tell the rows apart. */
 .crep-t tr.crep-alt td:not(.crep-rt) { background: #c6daf3; }
 .crep-new, .crep-t tr.crep-new td:not(.crep-rt) { background: #fef9c3; }
-.crep-t tr.crep-new td.crep-rt { opacity: 1; }
+.crep-t tr.crep-new td.crep-rt > * { opacity: 1; }
 .crep-keep { flex: none; border: 1px solid #ca8a04; background: #fff; color: #854d0e; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; margin-top: 3px; }
 .crep-keep:hover { background: #fef08a; }
 .crep-rt .crep-keep { margin: 0 2px 0 0; padding: 2px 8px; }
@@ -452,7 +453,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rv-n { font-weight: 700; white-space: nowrap; }
 .crep-empty p { max-width: 720px; line-height: 1.6; }
 .crep-warn { margin-bottom: 12px; border-color: var(--red); color: var(--red); }
-@media (hover: none) { .crep-t td.crep-rt { opacity: 1; } }
+@media (hover: none) { .crep-t td.crep-rt > :not(.sec-del) { opacity: 1; } }
 @media (max-width: 560px) { .crep-t td { min-width: 72px; } .crep-in { font-size: 13.5px; } }
 @media (max-width: 900px) { .ctiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .ctiles { grid-template-columns: minmax(0, 1fr); } }
@@ -1005,18 +1006,16 @@ details[open]::details-content { height: auto; opacity: 1; }
 /* Protocols */
 .proto { margin-bottom: 12px; }
 .proto-head { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; }
-/* The delete mark: always at the bottom left of a report / summary. */
-.doc-del { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--red); font-size: 14px; line-height: 1; cursor: pointer; opacity: .65; }
-.doc-del:hover, .doc-del:focus-visible { opacity: 1; background: var(--red-soft); border-color: var(--red); }
-.proto, .dproto, .h-rep-w { position: relative; }
-.proto > .doc-del, .dproto > .doc-del, .h-rep-w > .doc-del { position: absolute; left: 6px; bottom: 6px; }
-.proto > .proto-head { padding-inline-end: 42px; }
-.proto > .proto-body { padding-bottom: 42px; }
-.card.dproto.can-del { padding-inline-end: 30px; }
-.dp-line .doc-del { align-self: flex-end; width: 24px; height: 24px; font-size: 12px; }
-.h-rep-w { display: grid; min-width: 0; }
-.h-rep-w .h-rep .meta:last-child { padding-inline-end: 22px; }
-@media (pointer: coarse) { .doc-del { width: 36px; height: 36px; } .dp-line .doc-del { width: 34px; height: 34px; } .proto > .proto-head { padding-inline-end: 48px; } .proto > .proto-body { padding-bottom: 50px; } .card.dproto.can-del { padding-inline-end: 38px; } }
+/* The delete mark of a section inside a report / summary: always at its bottom left. */
+.sec-del { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--red); font-size: 15px; line-height: 1; cursor: pointer; opacity: .75; }
+.sec-del:hover, .sec-del:focus-visible { opacity: 1; background: var(--red-soft); border-color: var(--red); }
+.pi-row { position: relative; }
+.pi-row > [hidden] { display: none; }
+.pi-row > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 34px; min-height: 32px; }
+.crep-t td.crep-rt { position: relative; }
+.crep-t td.crep-rt.can-del { padding-left: 34px; }
+.crep-rt .sec-del { left: 2px; bottom: 3px; width: 28px; height: 28px; font-size: 14px; }
+@media (pointer: coarse) { .sec-del { width: 38px; height: 38px; } .crep-rt .sec-del { width: 34px; height: 34px; } .pi-row > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 42px; min-height: 40px; } .crep-t td.crep-rt.can-del { padding-left: 38px; } }
 .crep-undo { position: sticky; top: 8px; z-index: 4; width: fit-content; margin: 0 0 8px; }
 .crep-undo .btn { box-shadow: var(--shadow); }
 @media (max-width: 900px) { .crep-undo { top: 84px; } }
@@ -1137,8 +1136,6 @@ details[open]::details-content { height: auto; opacity: 1; }
 .dp-line { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .dp-line small { color: var(--muted); white-space: nowrap; }
 .dp-line a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.cl-reps .dp-line:has(.doc-del) { flex-wrap: wrap; row-gap: 0; }
-.cl-reps .dp-line:has(.doc-del) small { flex-basis: 100%; }
 @media (max-width: 760px) { .dp-cols { grid-template-columns: 1fr; } .dproto { flex-wrap: wrap; } .dproto .proto-head { min-width: 240px; } .dp-acts { padding: 0 14px 10px; flex-wrap: wrap; } }
 .proto-doc { padding-top: 12px; overflow-x: auto; }
 .proto-doc .fdoc { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 14px 12px 2px; min-width: 560px; font-size: 13px; }
@@ -3323,9 +3320,9 @@ html.fm-lock { overflow: hidden; }
         ${recentProto.length ? `<div class="h-reps">${recentProto.map((pr) => {
           const p = byId(db.projects, pr.projectId);
           const kind = protoKind(pr) === 'report' ? 'דוח ביצוע ופיקוח' : 'סיכום פגישה';
-          return `<div class="h-rep-w"><button type="button" class="h-rep" data-proto="${pr.id}"><span class="meta">${fmtDate(pr.date)}</span>
+          return `<button type="button" class="h-rep" data-proto="${pr.id}"><span class="meta">${fmtDate(pr.date)}</span>
             <span class="title">${esc(pr.title || (p && p.name) || kind)}</span>
-            <span class="meta">${pr.title && p ? esc(p.name) : kind}</span></button>${delMark('s', pr.id, protoKind(pr))}</div>`;
+            <span class="meta">${pr.title && p ? esc(p.name) : kind}</span></button>`;
         }).join('')}</div>` : '<div class="h-box"><div class="empty">עדיין אין סיכומים ודוחות</div></div>'}
       </section>
     </div>`;
@@ -5465,8 +5462,8 @@ html.fm-lock { overflow: hidden; }
     const ph = projPhase(p); const m = phaseModel(p, ph);
     const diff = m.plannedNow == null || p.status === 'done' || p.status === 'paused' ? null : m.cur - m.plannedNow;
     const open = d.open.filter((t) => t.projectId === p.id).sort((a, b) => byId(PRIORITY, a.priority).rank - byId(PRIORITY, b.priority).rank || (a.due || '9999').localeCompare(b.due || '9999'));
-    const docs = db.protocols.filter((pr) => pr.projectId === p.id).map((pr) => ({ date: pr.date || '', title: protoHeading(pr), url: pr.gdocLink || '', del: delMark('s', pr.id, protoKind(pr)) }))
-      .concat(d.dpDocs.filter((it) => dpProject(it) === p).map((it) => ({ date: it.date || '', title: it.title, url: dpUrl(it.files[0]), del: dpDelMark(it) })))
+    const docs = db.protocols.filter((pr) => pr.projectId === p.id).map((pr) => ({ date: pr.date || '', title: protoHeading(pr), url: pr.gdocLink || '' }))
+      .concat(d.dpDocs.filter((it) => dpProject(it) === p).map((it) => ({ date: it.date || '', title: it.title, url: dpUrl(it.files[0]) })))
       .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
     return { ph, m, diff, open, docs };
   }
@@ -5484,7 +5481,7 @@ html.fm-lock { overflow: hidden; }
         <div class="hint">${p.start ? 'התחלה ' + fmtDate(p.start) : ''}${p.end ? ' · סיום מתוכנן ' + fmtDate(p.end) : ''}</div>
         <div class="cl-rep-cols">
           <div><h3>✅ משימות פתוחות (${x.open.length})</h3>${x.open.slice(0, 5).map((t) => `<div class="dp-line"><span class="${isOverdueTask(t) ? 'overdue' : ''}">${esc(t.title)}</span>${t.due ? `<small>${fmtDate(t.due)}</small>` : ''}</div>`).join('') || '<div class="hint">אין</div>'}${x.open.length > 5 ? `<div class="hint">ועוד ${x.open.length - 5}</div>` : ''}</div>
-          <div><h3>📝 דוחות אחרונים</h3>${x.docs.map((o) => `<div class="dp-line"><small>${fmtDate(o.date)}</small>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.title)}</a>` : `<span style="flex:1;min-width:0">${esc(o.title)}</span>`}${o.del}</div>`).join('') || '<div class="hint">אין</div>'}</div>
+          <div><h3>📝 דוחות אחרונים</h3>${x.docs.map((o) => `<div class="dp-line"><small>${fmtDate(o.date)}</small>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.title)}</a>` : `<span>${esc(o.title)}</span>`}</div>`).join('') || '<div class="hint">אין</div>'}</div>
         </div></div>`;
     }).join('');
     el.innerHTML = `
@@ -5508,7 +5505,7 @@ html.fm-lock { overflow: hidden; }
       ${gen.length ? `<div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>📂 סטטוסים וסיכומים כלליים מתיקיית הלקוח (${gen.length})</h2><a href="${clientHref(name)}/report">לעריכת דוח הסטטוס ללקוח</a></div>
         <div class="dp-cols cl-dp">${['report', 'meeting'].map((k) => { const l = gen.filter((it) => it.kind === k);
-          return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${dpDelMark(it)}</div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
+          return `<div><h3>${k === 'report' ? '📊 סטטוסים ודוחות' : '🤝 סיכומי פגישות'} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
       </div>` : ''}`;
     $$('tr[data-pid]', el).forEach((tr) => tr.addEventListener('click', () => goProject(tr.dataset.pid, tr)));
     $$('[data-cldoc]', el).forEach((b) => b.addEventListener('click', () => openClientDocForm(name)));
@@ -6268,7 +6265,7 @@ html.fm-lock { overflow: hidden; }
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${esc(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
         : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span></td></tr>`).join('');
+    }).join('')}<td class="crep-rt${b.rows.length > 1 ? ' can-del' : ''}">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -6379,7 +6376,7 @@ html.fm-lock { overflow: hidden; }
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>📂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)} (${hist.length})</h2></div>
         ${hist.map((it) => { const g = gdocOf(it); const curDoc = g && id && g.id === id;
-          return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}${dpDelMark(it)}</div>`; }).join('')}
+          return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}</div>`; }).join('')}
       </div>` : ''}
     </div>`;
     const page = $('.crep-page', el);
@@ -6578,7 +6575,7 @@ html.fm-lock { overflow: hidden; }
     const nFold = d.projects.filter((p) => p.driveFolder).length;
     const open = d.open.slice().sort((a, b) => byId(PRIORITY, a.priority).rank - byId(PRIORITY, b.priority).rank || (a.due || '9999').localeCompare(b.due || '9999'));
     const dpCols = ['report', 'meeting'].map((k) => { const l = d.dpDocs.filter((it) => it.kind === k);
-      return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><span class="cl-dp-proj">${esc((dpProject(it) || {}).name || '')}</span>${dpDelMark(it)}</div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('');
+      return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><span class="cl-dp-proj">${esc((dpProject(it) || {}).name || '')}</span></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('');
     el.innerHTML = `
       <a href="#projects" class="back-link">→ כל הפרויקטים</a>
       <div class="card proj-bar">
@@ -7907,7 +7904,7 @@ html.fm-lock { overflow: hidden; }
         </div>
         ${dpDocs.length ? `<div class="card card-pad" style="margin-bottom:18px">
           <div class="card-head"><h2>סיכומי פגישות ודוחות מה-Drive (${dpDocs.length})</h2><a href="#protocols" data-dpall>לסיכומים ודוחות</a></div>
-          <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k).sort((x, y) => dpListDate(y).localeCompare(dpListDate(x))); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a>${dpDelMark(it)}</div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
+          <div class="dp-cols">${['meeting', 'report'].map((k) => { const l = dpDocs.filter((it) => it.kind === k).sort((x, y) => dpListDate(y).localeCompare(dpListDate(x))); return `<div><h3>${k === 'report' ? '🏗️' : '🤝'} ${PROTO_KINDS[k]} (${l.length})</h3>${l.map((it) => `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a><a href="#" data-dppath="${esc(it.id)}" title="העתקת נתיב הקובץ במחשב" style="flex:0">📋</a></div>`).join('') || '<div class="hint">אין</div>'}</div>`; }).join('')}</div>
           <div class="dp-status hint" style="margin:10px 0 0">${driveProtoStatusHtml()}</div>
         </div>` : ''}`;
     } else {
@@ -10821,7 +10818,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           ${pr.pdfLink ? `<a class="btn sm" href="${esc(pr.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(pr.pdfId, protoFileName(pr, 'pdf'), pr.pdfLink)} title="ה-PDF שנשמר בתיקייה בסיום העריכה">📑 PDF</a>` : ''}
           <button class="btn sm" data-more title="עוד פעולות">⋯</button>
         </div>
-      </div>${delMark('s', pr.id, protoKind(pr))}</div>`;
+      </div></div>`;
   }
   // "25.11.26", "25/11/2026" -> "2026-11-25"
   function parseHeDate(s) {
@@ -10902,7 +10899,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function loadDriveProtos() {
     return fetch('protocols/drive-protocols.json', { cache: 'no-cache' }).then((r) => r.json()).then((d) => {
       dprot.base = d;
-      if (!dprot.at) dprot.items = dpNotGone(d.items || [], 0);
+      if (!dprot.at) dprot.items = d.items || [];
       const v = currentView(); if (['protocols', 'project', 'projects', 'client'].includes(v)) render(); // a refresh can start with any of them open
     }).catch(() => {});
   }
@@ -10926,7 +10923,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           // The server's copy is more than an hour old (its background run is failing): with Google connected
           // here, the folder is read directly instead.
           if (GOOGLE && G.silent() && Date.now() - (d.at || 0) > 60 * 60 * 1000) throw new Error('stale');
-          dprot.items = dpNotGone(DP.buildItems(d.files, d.folders || {}, d.root, db.projects), d.at || 0);
+          dprot.items = DP.buildItems(d.files, d.folders || {}, d.root, db.projects);
           Object.assign(dprot.folders, d.folders || {});
           dprot.at = d.at || Date.now();
           try { localStorage.setItem(DRIVE_PROTO_KEY, JSON.stringify({ at: dprot.at, items: dprot.items, folders: dprot.folders })); } catch (e) {}
@@ -10990,77 +10987,6 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const p = dpProject(it);
     if (p) copyProjectPath(p, sub); else copyPath(sub);
   }, true);
-  // ---------- The delete mark (bottom left) of every report and summary, in every list ----------
-  // kind: 's' a report / summary written on the site (id: its record), 'd' a document in Drive (id: its item).
-  const delMark = (kind, id, docKind) => { const t = 'מחיקת ' + (docKind === 'report' ? 'הדוח' : 'הסיכום'); return `<button type="button" class="doc-del" data-docdel="${kind}:${esc(id)}" title="${t}" aria-label="${t}">🗑</button>`; };
-  // The Docs file that all of a project's summaries are written into is not one report, so it has no mark.
-  const dpFixedDoc = (it) => { const g = gdocOf(it); return !!g && (dpLiving({ drive: it }) || db.protocols.some((x) => x.pathDocId === g.id)
-    || db.projects.some((p) => Object.values(p.kindPath || {}).some((k) => k && k.docId === g.id))); };
-  const dpDelMark = (it) => (GOOGLE && !dpFixedDoc(it) ? delMark('d', it.id, it.kind) : '');
-  // Files moved to the trash from here: the sync server's copy of the folder may still list them for a while.
-  const DP_GONE_KEY = 'femy-drive-gone';
-  const dpGone = () => { try { return JSON.parse(localStorage.getItem(DP_GONE_KEY) || '{}') || {}; } catch (e) { return {}; } };
-  // at: when the list was made. Lists made after the deletion are taken as they are (a file can be restored).
-  function dpNotGone(items, at) {
-    const gone = dpGone();
-    return items.map((it) => { const files = (it.files || []).filter((f) => !(gone[f.id] && gone[f.id] + 120000 > at)); return files.length === (it.files || []).length ? it : files.length ? Object.assign({}, it, { files, id: files[0].id }) : null; }).filter(Boolean);
-  }
-  // Moves Drive files to the trash and takes them off the site's lists. -> { ok: [ids], err }
-  async function dpTrash(ids) {
-    const ok = []; let err = null;
-    try { await G.token(); } catch (e) { return { ok, err: e }; }
-    for (const id of ids) { try { await G.drive.trash(id); ok.push(id); } catch (e) { if (e && e.status === 404) ok.push(id); else err = e; } }
-    if (ok.length) {
-      const gone = dpGone(), now = Date.now();
-      Object.keys(gone).forEach((k) => { if (now - gone[k] > 30 * 864e5) delete gone[k]; });
-      ok.forEach((id) => { gone[id] = now; });
-      try { localStorage.setItem(DP_GONE_KEY, JSON.stringify(gone)); } catch (e) {}
-      dprot.items = dpNotGone(dprot.items, 0);
-      try { if (dprot.at) localStorage.setItem(DRIVE_PROTO_KEY, JSON.stringify({ at: dprot.at, items: dprot.items, folders: dprot.folders })); } catch (e) {}
-    }
-    return { ok, err };
-  }
-  const dpTrashErr = (e) => (e && e.status === 403 ? 'אין לחשבון ה-Google המחובר הרשאה למחוק את הקובץ. רק הבעלים של הקובץ ב-Drive יכול' : gErr(e));
-  async function deleteSiteDoc(id) {
-    const pr = byId(db.protocols, id); if (!pr) return;
-    const noun = protoKind(pr) === 'report' ? 'הדוח' : 'הסיכום';
-    const name = entryTitle({ site: pr }); const lv = liveOf(pr);
-    const pdf = GOOGLE ? pdfIdOf(pr.pdfId, pr.pdfLink) : '';
-    if (!confirm(`למחוק את ${noun} "${name}"${pr.date ? ' מ-' + fmtDate(pr.date) : ''}?\n${lv ? lv.by + ' עורך אותו עכשיו.\n' : ''}הוא יימחק לכל המשתמשים, ואי אפשר לשחזר אותו.${pdf ? ' ה-PDF שלו יעבור לאשפה של Drive.' : ''}${pr.gdocId ? ' קובץ ה-Google Docs לא נמחק.' : ''}`)) return;
-    clearTimeout(gdocTimers.get(pr.id));
-    db.protocols = db.protocols.filter((x) => x.id !== pr.id);
-    if (ui.openProto === pr.id) ui.openProto = null;
-    save(); render(); toast(noun + ' נמחק');
-    if (!pdf) return;
-    const t = await dpTrash([pdf]);
-    if (t.ok.length) render(); else toast(noun + ' נמחק מהאתר, אבל ה-PDF נשאר ב-Drive: ' + dpTrashErr(t.err), 6000);
-  }
-  async function deleteDriveDoc(id) {
-    const it = dprot.items.find((x) => x.id === id); if (!it || dpFixedDoc(it)) return;
-    const noun = it.kind === 'report' ? 'הדוח' : 'הסיכום';
-    if (!confirm(`למחוק את ${noun} "${it.title}"?\nהקבצים שלו (${it.files.map((f) => DP_EXT[f.ext] || f.ext).join(', ')}) יעברו לאשפה של Google Drive, לכל המשתמשים. אפשר לשחזר אותם משם במשך 30 יום.`)) return;
-    toast('מוחק...');
-    const t = await dpTrash(it.files.map((f) => f.id));
-    if (!t.ok.length) { toast('המחיקה נכשלה: ' + dpTrashErr(t.err), 6000); return; }
-    const has = new Set(t.ok);
-    // What pointed at the deleted files lets go of them.
-    db.protocols.forEach((x) => { if (has.has(pdfIdOf(x.pdfId, x.pdfLink))) { delete x.pdfId; delete x.pdfLink; delete x.pdfFolder; } });
-    const reps = clientReps();
-    Object.keys(reps).forEach((k) => {
-      const r = reps[k]; if (!r) return;
-      if (has.has(r.docId)) { clearTimeout(repTimers[k]); reps[k] = r.folder ? { folder: r.folder } : {}; repState[k] = {}; } // the next one is found by itself
-      else if (has.has(r.pdfId)) { delete r.pdfId; delete r.pdfLink; delete r.pdfFor; }
-    });
-    const cd = settings().clientDocs || {}; Object.keys(cd).forEach((k) => { if (has.has(cd[k])) delete cd[k]; });
-    save(); render();
-    toast(t.err ? 'חלק מהקבצים לא נמחקו: ' + dpTrashErr(t.err) : noun + ' הועבר לאשפה של Drive', t.err ? 6000 : 0);
-  }
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest && e.target.closest('[data-docdel]'); if (!b) return;
-    e.preventDefault(); e.stopPropagation();
-    const id = b.dataset.docdel.slice(2);
-    if (b.dataset.docdel[0] === 's') deleteSiteDoc(id); else deleteDriveDoc(id);
-  }, true);
   const DP_EXT = { pdf: 'PDF', gdoc: 'Google Docs', docx: 'Word', doc: 'Word' };
   // The Google Docs file a project's summaries are all written into (shown pinned in the project, not as one more
   // document in the lists by date: the summaries in it are listed themselves).
@@ -11106,15 +11032,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : `href="${esc(dpUrl(pinMain))}" target="_blank" rel="noopener"${pv(pinMain)} title="${o.pinned ? 'פתיחת קובץ ה-Google Docs לעריכה' : pinMain.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת המסמך ב-Google Drive'}"`;
     const g0 = gdocOf(it); const sk0 = g0 && slotOfDoc(g0.id);
     const ed = !!((sk0 && slotEditing(sk0)) || (owner && (liveOf(owner) || (owner.draft && !protoSent(owner)))));
-    const del = dpDelMark(it);
-    return `<div class="card dproto ${del ? 'can-del ' : ''}${ed ? 'st-edit' : o.pinned ? 'dp-pinned' : 'st-done'}">
+    return `<div class="card dproto ${ed ? 'st-edit' : o.pinned ? 'dp-pinned' : 'st-done'}">
       <a class="proto-head" ${headAttrs}>
         <div class="proto-date">${protoDateStr(d)}</div>
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}${ed ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
-        <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>${del}
+        <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
     </div>`;
   }
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
@@ -12898,6 +12823,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-phsz="-10" title="הקטנה">−</button><b>${photoScaleOf(it)}%</b><button type="button" class="btn sm" data-phsz="10" title="הגדלה">+</button></span>` : ''}
         <input type="hidden" data-k="photos" value="${esc(it.photos || '')}"><input type="hidden" data-k="photoPos" value="${esc(it.photos && it.photoPos ? it.photoPos : '')}"><input type="hidden" data-k="photoScale" value="${it.photos && photoScaleOf(it) !== 100 ? photoScaleOf(it) : ''}"></div>
       ${Object.keys(it).filter((k) => k !== 'topic' && k !== 'split' && k !== 'photos' && k !== 'photoPos' && k !== 'photoScale' && !fields.some((c) => c[0] === k) && it[k]).map((k) => `<input type="hidden" data-k="${k}" value="${esc(it[k])}">`).join('')}
+      <button type="button" class="sec-del" data-secdel title="${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}" aria-label="${isSub(n) ? 'מחיקת השורה' : 'מחיקת הסעיף'}">🗑</button>
     </div>`).join('') || '<div class="hint">אין נושאים. לחצו "+ נושא".</div>';
     // The rows of the topic that row i is in: [first, end).
     const groupOf = (cur, i) => { let a = i; while (a > 0 && cur[a].split) a--; let b = a + 1; while (b < cur.length && cur[b].split) b++; return [a, b]; };
@@ -12998,6 +12924,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
       $('[data-down]', row).addEventListener('click', () => move(1));
+      $('[data-secdel]', row).addEventListener('click', () => $('[data-del]', row).click());
       // Deletes the whole topic (text, photos). A topic offered from the previous report does not come back.
       $('[data-del]', row).addEventListener('click', () => {
         const cur = readProtoItems();
