@@ -2865,7 +2865,6 @@ html.fm-lock { overflow: hidden; }
       ss.fileId = file ? file.id : ''; ss.mod = file ? file.modifiedTime || '' : '';
       ss.ahead = viaServer ? push : false;
       ss.synced = true; ss.last = Date.now(); ss.err = '';
-      if (!viaServer) setTimeout(placeMapModels, 0); // only over what the shared file has now
     } catch (e) {
       if (viaServer) {
         ss.err = e && e.message === 'server_old' ? '' : (e && e.message) || 'שרת הסנכרון לא זמין';
@@ -2876,6 +2875,7 @@ html.fm-lock { overflow: hidden; }
       if (manual) toast('סנכרון ההגדרות בין המשתמשים נכשל: ' + ss.err);
     } finally {
       ss.busy = false; ssStore();
+      if (ss.synced && !ss.err) setTimeout(placeMapModels, 0); // over what the shared file has now, also when nothing changed in it
       if (localChanged) {
         mergeContacts();
         try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
