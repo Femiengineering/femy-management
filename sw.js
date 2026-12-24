@@ -1,5 +1,5 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v95';
+const CACHE = 'femy-v96';
 const ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const ASSETS = [
   './ledger-xlsx.js',
   './gantt-file.js',
   './photo-markup.js',
+  './proj-map.js',
   './accounts/consultant-accounts.json',
   './protocols/drive-protocols.json',
   './projects/drive-projects.json',

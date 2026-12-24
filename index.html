@@ -2102,6 +2102,87 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   .content { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .toolbar > select.input { flex: 1 1 140px; }
 }
+/* The projects map: beside the list on a computer, above it on a phone */
+.proj-map-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 38%, 640px); gap: 16px; align-items: start; }
+.proj-map-grid > .pmg-list { min-width: 0; }
+.fmap { position: sticky; top: 14px; height: clamp(400px, calc(100vh - 245px), 760px); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #dfe6ea; box-shadow: var(--shadow); isolation: isolate; }
+.fmap.full { position: fixed; inset: 0; z-index: 47; height: auto; border: 0; border-radius: 0; }
+html.fm-lock { overflow: hidden; }
+.fm-map { position: absolute; inset: 0; font-family: inherit; }
+.fmap.placing .maplibregl-canvas { cursor: crosshair; }
+.fmap.walking .maplibregl-canvas { cursor: grab; touch-action: none; }
+.fmap.walking .fm-map { touch-action: none; }
+.fmap .maplibregl-ctrl-top-left { top: 48px; } .fmap.walking .maplibregl-ctrl-scale, .fmap.walking .maplibregl-ctrl-top-left, .fmap.walking .fm-top [data-f="place"] { display: none; }
+.fm-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: var(--muted); background: #eef2f5; }
+.fmap [hidden] { display: none !important; }
+.fm-top { position: absolute; top: 10px; inset-inline: 10px; z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+.fm-top > * { pointer-events: auto; } .fm-top > .fm-sp { flex: 1; pointer-events: none; }
+.fm-b { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px rgba(16,24,40,.14); }
+.fm-b:hover { background: var(--surface-2); }
+.fm-b.pri { background: var(--primary); border-color: var(--primary); color: #fff; }
+.fm-b.pri:hover { filter: brightness(1.08); }
+.fm-b.bad { color: var(--red); }
+.fm-b.tg { opacity: .65; } .fm-b.tg.on { opacity: 1; background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+.fm-link { border: 0; background: none; color: var(--primary); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 0; text-align: start; }
+.fm-seg { display: inline-flex; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(16,24,40,.14); }
+.fm-seg button { border: 0; background: none; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.fm-seg button.on { background: var(--primary-soft); color: var(--primary); }
+.fm-seg.wide { display: flex; } .fm-seg.wide button { flex: 1; padding-inline: 4px; }
+.fm-list { position: absolute; top: 52px; inset-inline-start: 10px; z-index: 6; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 70px); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: #fff; border-radius: 10px; box-shadow: 0 8px 28px rgba(16,24,40,.25); }
+.fm-items { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+.fm-items h4 { margin: 6px 4px 4px; font-size: 12px; color: var(--muted); }
+.fm-items button { display: flex; flex-direction: column; width: 100%; text-align: start; border: 0; background: none; font: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.fm-items button:hover, .fm-items button:focus-visible { background: var(--primary-soft); }
+.fm-items small, .fm-none { color: var(--muted); font-size: 12px; }
+.fm-msg { position: absolute; top: 54px; inset-inline: 10px; z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+.fm-msg > span { pointer-events: auto; background: rgba(21,37,61,.94); color: #fff; border-radius: 10px; padding: 9px 14px; font-size: 14px; max-width: 560px; box-shadow: 0 4px 16px rgba(16,24,40,.3); }
+.fm-find { display: flex; gap: 6px; margin-top: 8px; } .fm-find .input { flex: 1; min-width: 0; color: var(--text); padding: 6px 10px; }
+.fm-found { display: block; margin-top: 4px; }
+.fm-msg .fm-found:empty { display: none; }
+.fm-pin { border: 0; background: none; padding: 0; width: 26px; height: 34px; cursor: pointer; --c: #64748b; }
+.fm-pin.blue { --c: #1f5fae; } .fm-pin.purple { --c: #6b4fbb; } .fm-pin.amber { --c: #b7791f; } .fm-pin.green { --c: #1e8a5a; }
+.fm-pin i { position: absolute; left: 1px; top: 1px; width: 24px; height: 24px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+.fm-pin i::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: #fff; }
+.fm-pin span { display: none; position: absolute; bottom: 38px; left: 50%; transform: translateX(-50%); background: #fff; color: var(--text); border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+.fm-pin.lbl span, .fm-pin:hover span, .fm-pin:focus-visible span { display: block; }
+.fm-pin.on, .fm-pin:hover { z-index: 2; } .fm-pin.on i { box-shadow: 0 0 0 3px rgba(255,255,255,.7), 0 1px 5px rgba(0,0,0,.45); }
+.fm-many { width: 36px; height: 36px; border-radius: 50%; border: 3px solid #fff; background: #15253d; color: #fff; font: inherit; font-size: 14px; font-weight: 700; padding: 0; cursor: pointer; box-shadow: 0 1px 6px rgba(0,0,0,.45); }
+.fm-bar { position: absolute; bottom: 34px; inset-inline-start: 10px; z-index: 4; width: fit-content; max-width: calc(100% - 70px); display: flex; flex-direction: column; gap: 8px; background: rgba(255,255,255,.97); border-radius: 12px; padding: 10px 12px; box-shadow: 0 4px 18px rgba(16,24,40,.28); }
+.fm-name { display: flex; flex-direction: column; line-height: 1.3; } .fm-name small { color: var(--muted); font-size: 12px; }
+.fm-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fm-op { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .fm-op input { width: 80px; }
+.fm-note { font-size: 12.5px; color: var(--muted); } .fm-note.bad, .fm-edit .bad { color: var(--red); }
+.fm-edit { position: absolute; top: 54px; inset-inline-start: 10px; z-index: 4; width: 290px; max-width: calc(100% - 20px); max-height: calc(100% - 96px); overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 6px 24px rgba(16,24,40,.28); font-size: 13.5px; }
+.fm-edit p { margin: 0; color: var(--muted); font-size: 13px; }
+.fm-eh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fm-file { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-f { display: flex; align-items: center; gap: 8px; } .fm-f > span { flex: 1; } .fm-f .input { width: 104px; padding: 5px 8px; } .fm-f i { font-style: normal; color: var(--muted); width: 14px; } .fm-f input[type=range] { width: 126px; }
+.fm-c { display: flex; align-items: center; gap: 7px; }
+.fm-row { display: flex; gap: 6px; } .fm-row .fm-b { flex: 1; }
+.fm-size { font-size: 12.5px; color: var(--muted); }
+.fm-h { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid var(--primary); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; cursor: grab; box-shadow: 0 2px 8px rgba(0,0,0,.4); touch-action: none; }
+.fm-h.rt { background: var(--primary); color: #fff; }
+.fm-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--red); border: 2px solid #fff; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .85; } .fm-dot.to { background: var(--green); }
+.fm-walk { position: absolute; bottom: 44px; inset-inline: 16px; z-index: 4; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; } .fm-walk > * { pointer-events: auto; }
+.fm-pad { display: grid; grid-template-columns: repeat(3, 48px); gap: 5px; } .fm-pad [data-k="up"] { grid-column: 2; } .fm-pad [data-k="left"] { grid-column: 1; }
+.fm-pad button, .fm-alt button { height: 48px; border: 0; border-radius: 10px; background: rgba(255,255,255,.9); font-size: 18px; cursor: pointer; box-shadow: 0 1px 5px rgba(0,0,0,.3); touch-action: none; user-select: none; -webkit-user-select: none; }
+.fm-pad button:active, .fm-alt button:active { background: var(--primary-soft); }
+.fm-alt { display: flex; align-items: center; gap: 6px; } .fm-alt button { width: 48px; } .fm-alt output { background: rgba(21,37,61,.85); color: #fff; border-radius: 8px; padding: 4px 9px; font-size: 13px; white-space: nowrap; }
+.mp-crop { position: relative; display: block; touch-action: none; cursor: crosshair; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; line-height: 0; user-select: none; -webkit-user-select: none; }
+.mp-crop canvas { width: 100%; height: auto; }
+.mp-crop i { position: absolute; border: 2px solid var(--primary); box-shadow: 0 0 0 4000px rgba(15,23,42,.45); }
+@media (max-width: 1100px) {
+  .proj-map-grid { grid-template-columns: minmax(0, 1fr); }
+  .fmap:not(.full) { position: relative; top: 0; order: -1; height: min(440px, 62vh); }
+}
+@media (max-width: 800px) {
+  .fmap.full .fm-top { top: calc(10px + env(safe-area-inset-top)); }
+  .fm-edit { top: auto; bottom: 10px; max-height: 46%; width: calc(100% - 20px); }
+  .fm-bar { max-width: calc(100% - 20px); }
+  .fm-top .fm-sp { display: none; } .fm-top .fm-b, .fm-top .fm-seg button { padding-inline: 7px; font-size: 12.5px; }
+  .fm-find .input { font-size: 16px; }
+  .fm-walk { flex-wrap: wrap; }
+}
 </style>
 </head>
 <body>
@@ -2190,6 +2271,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   <script src="ledger-xlsx.js"></script>
   <script src="gantt-file.js"></script>
   <script src="photo-markup.js"></script>
+  <script src="proj-map.js"></script>
   <script>
 /* פמי הנדסה - מערכת ניהול ומעקב
  * מצב מקומי: הנתונים נשמרים בדפדפן (localStorage).
@@ -3139,6 +3221,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     else addBtn.style.display = 'none';
     document.body.classList.toggle('mail-mode', v === 'mail');
     viewNow = v;
+    if (v !== 'projects' && window.FemyMap) window.FemyMap.leave();
     VIEWS[v].render(content());
     closeSidebar();
   }
@@ -4937,6 +5020,145 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     });
   }
 
+  // ---------- The projects map (proj-map.js): what it needs from the page ----------
+  const pmapKey = 'femy-proj-map';
+  const pmapOn = () => { try { return localStorage.getItem(pmapKey) !== '0'; } catch (e) { return true; } };
+  const setPmapOn = (v) => { try { localStorage.setItem(pmapKey, v ? '1' : '0'); } catch (e) { /* ignore */ } };
+  const pmapDrive = (p) => !!(p && p.driveFolder && GOOGLE && G.valid() && G.drive);
+  if (window.FemyMap) window.FemyMap.init({
+    projects: () => db.projects, project: (id) => byId(db.projects, id), save, toast, esc,
+    status: (p) => byId(PROJECT_STATUS, p.status) || { label: 'ללא סטטוס', color: 'gray' },
+    open: (id) => goProject(id), layers: () => layerSync(), photo: (id) => photoGet(id),
+    pickPlan: pmapPickPlan, pickModel: pmapPickModel, modelFile: pmapModelFile,
+  });
+  // Choosing a file: from the device, or from the project's Drive folder -> { file } or { drive: f }, or null.
+  function pmapPick(p, o) {
+    return new Promise((res) => {
+      let got = null; const drive = pmapDrive(p);
+      openModal(o.title, `<div class="field full"><label class="btn primary" style="justify-content:center">⬆ בחירה מהמכשיר<input type="file" accept="${o.accept}" hidden data-mpf></label><span class="hint">${o.hint}</span></div>
+        ${drive ? `<div class="field full"><label>או מהתיקייה של הפרויקט ב-Drive</label><input class="input" type="search" data-mpq placeholder="🔍 חיפוש קובץ בפרויקט"></div>
+        <div class="field full"><div class="afp-list" data-mpl><div class="hint">מחפש קבצים...</div></div></div>` : `<div class="field full hint">${p.driveFolder ? 'כדי לבחור קובץ מתיקיית הפרויקט ב-Drive, חברו את חשבון ה-Google.' : 'לפרויקט הזה אין תיקייה ב-Drive.'}</div>`}`, () => res(null));
+      $('#modalForm button[type=submit]').style.display = 'none';
+      modalOnClose = () => res(got);
+      const f = $('[data-mpf]'); f.addEventListener('change', () => { if (f.files[0]) { got = { file: f.files[0] }; closeModal(); } });
+      if (!drive) return;
+      const list = $('[data-mpl]'), q = $('[data-mpq]'); let ix = null;
+      const draw = () => {
+        if (!ix || !document.body.contains(list)) return;
+        const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const all = ix.items.filter((it) => !it.f.folder && o.fits(it.f) && words.every((w) => it.f.name.toLowerCase().includes(w)))
+          .sort((a, b) => o.rank(b.f) - o.rank(a.f) || (b.f.modifiedTime || '').localeCompare(a.f.modifiedTime || '')).slice(0, 120);
+        list.innerHTML = all.map((it, i) => `<button type="button" class="afp-it" data-mpi="${i}"><span>${fileIc(it.f)} ${esc(it.f.name)}</span><small>${esc(it.path.map((c) => c.name).join(' › ') || 'תיקיית הפרויקט')}${it.f.modifiedTime ? ' · עודכן ' + fmtDate(it.f.modifiedTime.slice(0, 10)) : ''}</small></button>`).join('')
+          + (ix.running ? '<div class="hint">סורק את תיקיות הפרויקט...</div>' : all.length ? '' : '<div class="hint">לא נמצאו קבצים מתאימים</div>');
+        $$('[data-mpi]', list).forEach((b) => b.addEventListener('click', () => { got = { drive: all[Number(b.dataset.mpi)].f }; closeModal(); }));
+      };
+      q.addEventListener('input', draw);
+      projDriveIndex(p, (x) => { ix = x; draw(); }).then((x) => { ix = x; draw(); }).catch((e) => { list.innerHTML = `<div class="hint">לא ניתן לקרוא את תיקיות הפרויקט (${esc(gErr(e))})</div>`; });
+    });
+  }
+  const extOf = (n) => (/\.([a-z0-9]+)$/i.exec(String(n || '').trim()) || ['', ''])[1].toLowerCase();
+  // The siting plan: a page of a PDF or an image, cut to the part that goes on the ground.
+  async function pmapPickPlan(p) {
+    const r = await pmapPick(p, {
+      title: 'תכנית העמדה', accept: '.pdf,image/png,image/jpeg,image/webp', hint: 'PDF, JPG או PNG. קובץ DWG מייצאים קודם ל-PDF.',
+      fits: (f) => /pdf|^image\/(png|jpe?g|webp)/.test(f.mimeType || ''), rank: (f) => (/העמד|מגרש|פיתוח|מדיד|site/i.test(f.name) ? 2 : 0) + (/pdf/.test(f.mimeType || '') ? 1 : 0),
+    });
+    if (!r) return null;
+    const name = r.file ? r.file.name : r.drive.name;
+    try {
+      toast('קורא את "' + name + '"...');
+      const buf = r.file ? await r.file.arrayBuffer() : await G.drive.readBuffer(r.drive.id);
+      const pdf = /pdf/.test(r.file ? r.file.type : r.drive.mimeType || '') || extOf(name) === 'pdf';
+      const doc = pdf ? await (await loadPdfjs()).getDocument({ data: buf, isEvalSupported: false }).promise : null;
+      try { return await pmapCrop(name, doc, doc ? null : await createImageBitmap(new Blob([buf]))); } finally { if (doc) doc.destroy(); }
+    } catch (e) { console.warn('plan file', e); toast('הקובץ לא נקרא: ' + (e && e.message || 'שגיאה')); return null; }
+  }
+  const PLAN_PX = 3000;
+  // One page as a canvas, with its width on paper (meters) and the scale that is written in it.
+  async function pmapPage(doc, n) {
+    const page = await doc.getPage(n), v1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.min(6, 4500 / Math.max(v1.width, v1.height)) });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    const count = {};
+    try {
+      const txt = (await page.getTextContent()).items.map((x) => x.str).join(' ');
+      (txt.match(/\b1\s*:\s*\d{2,4}\b|\b\d{2,4}\s*:\s*1\b/g) || []).forEach((m) => { const k = Math.max(...m.split(':').map(Number)); if (k >= 50 && k <= 5000 && k % 25 === 0) count[k] = (count[k] || 0) + 1; });
+    } catch (e) { /* a scanned page has no text */ }
+    return { c, pw: v1.width * (page.userUnit || 1) / 72 * 0.0254, scale: Number(Object.keys(count).sort((a, b) => count[b] - count[a])[0]) || 0 };
+  }
+  function pmapCrop(name, doc, img) {
+    return new Promise((res) => {
+      let cur = null, box = null, turn = 0;
+      openModal('איזה חלק מניחים על השטח?', `<div class="field full hint">סמנו בגרירה רק את השרטוט, בלי המסגרת, הטבלאות והמקרא. בלי סימון נלקח כל הדף.</div>
+        ${doc && doc.numPages > 1 ? `<div class="field"><label>עמוד (מתוך ${doc.numPages})</label><input class="input" type="number" min="1" max="${doc.numPages}" value="1" data-mpp></div>` : ''}
+        <div class="field full"><div class="mp-crop" dir="ltr" data-mpc><div class="hint" style="padding:30px">טוען...</div></div></div>`, () => {
+        if (!cur) { res(null); return; }
+        const W = cur.c.width, H = cur.c.height, b = box && box.w > 0.02 && box.h > 0.02 ? box : { x: 0, y: 0, w: 1, h: 1 };
+        const k = Math.min(1, PLAN_PX / Math.max(b.w * W, b.h * H)), w = Math.round(b.w * W * k), h = Math.round(b.h * H * k);
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(cur.c, b.x * W, b.y * H, b.w * W, b.h * H, 0, 0, w, h);
+        let data = ''; for (const q of [0.88, 0.75, 0.6, 0.4]) { data = c.toDataURL('image/jpeg', q); if (data.length < (CLOUD ? 900000 : 4000000)) break; }
+        const id = 'ph' + uid() + '-' + w + 'x' + h;
+        res(photoPut(id, data).then(() => Object.assign({ img: id, iw: w, ih: h, name }, cur.pw ? { pw: cur.pw * b.w, scale: cur.scale } : {})));
+      });
+      $('#modalForm').classList.add('wide'); $('#modalForm button[type=submit]').textContent = 'הנחה על המפה';
+      modalOnClose = () => res(null);
+      const host = $('[data-mpc]');
+      const show = async (n) => {
+        const t = ++turn; cur = null; box = null;
+        let pg;
+        if (doc) pg = await pmapPage(doc, n);
+        else { const c = document.createElement('canvas'), k = Math.min(1, 4500 / Math.max(img.width, img.height)); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); pg = { c, pw: 0 }; }
+        if (t !== turn || !document.body.contains(host)) return;
+        cur = pg; host.replaceChildren(pg.c);
+      };
+      const fail = (e) => { console.warn('plan page', e); host.innerHTML = '<div class="hint" style="padding:30px">העמוד לא נקרא</div>'; };
+      show(1).catch(fail);
+      const pg = $('[data-mpp]'); if (pg) pg.addEventListener('change', () => show(Math.min(doc.numPages, Math.max(1, Number(pg.value) || 1))).catch(fail));
+      let from = null; const rect = document.createElement('i');
+      const spot = (e) => { const r = host.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map((v) => Math.min(1, Math.max(0, v))); };
+      host.addEventListener('pointerdown', (e) => { if (!cur) return; e.preventDefault(); from = spot(e); host.setPointerCapture(e.pointerId); box = null; rect.remove(); });
+      host.addEventListener('pointermove', (e) => {
+        if (!from) return; const [x, y] = spot(e);
+        box = { x: Math.min(x, from[0]), y: Math.min(y, from[1]), w: Math.abs(x - from[0]), h: Math.abs(y - from[1]) };
+        rect.style.cssText = `left:${box.x * 100}%;top:${box.y * 100}%;width:${box.w * 100}%;height:${box.h * 100}%`; if (!rect.isConnected) host.appendChild(rect);
+      });
+      ['pointerup', 'pointercancel'].forEach((n) => host.addEventListener(n, () => { from = null; if (box && (box.w <= 0.02 || box.h <= 0.02)) { box = null; rect.remove(); } }));
+    });
+  }
+  // The 3D model: the file stays in the project's Drive folder (so every user gets it), with a copy in this browser.
+  const MODEL_MAX = 150 * 1048576, MODEL_DIR = 'מודל תלת מימד';
+  async function pmapPickModel(p, exts) {
+    const r = await pmapPick(p, {
+      title: 'מודל תלת מימד', accept: exts.map((x) => '.' + x).join(','), hint: exts.map((x) => x.toUpperCase()).join(', ') + '. קובץ אחד שכולל בתוכו את החומרים (GLB) נראה הכי טוב.',
+      fits: (f) => exts.includes(extOf(f.name)), rank: (f) => (extOf(f.name) === 'glb' ? 1 : 0),
+    });
+    if (!r) return null;
+    const name = r.file ? r.file.name : r.drive.name, ext = extOf(name);
+    if (!exts.includes(ext)) { toast('סוג הקובץ לא נתמך. אפשר ' + exts.join(', ')); return null; }
+    if (Number(r.file ? r.file.size : r.drive.size || 0) > MODEL_MAX) { toast('המודל גדול מדי (עד 150MB). כדאי לייצא אותו שוב עם פחות פרטים'); return null; }
+    if (r.drive) return { id: r.drive.id, name, ext };
+    let id = '';
+    if (pmapDrive(p)) {
+      toast('מעלה את המודל ל-Drive...');
+      try { const f = await G.drive.save(name, r.file, null, await G.drive.subfolder(p.driveFolder, MODEL_DIR)); id = f.id; } catch (e) { console.warn('model upload', e); }
+    }
+    if (!id) { id = 'local-' + uid(); setTimeout(() => toast('המודל נשמר רק במכשיר הזה. כדי שכולם יראו אותו, חברו את Google ובחרו אותו שוב'), 3500); }
+    await idbDo('readwrite', (st) => st.put(r.file, 'mdl:' + id)).catch(() => { if (id.startsWith('local-')) throw new Error('אין מקום לשמור את המודל במכשיר'); });
+    return { id, name, ext };
+  }
+  async function pmapModelFile(m) {
+    const have = await idbDo('readonly', (st) => st.get('mdl:' + m.id)).catch(() => null);
+    if (have) return have.arrayBuffer();
+    if (m.id.startsWith('local-')) throw new Error('הוא נשמר רק במכשיר שבו הועלה');
+    if (!(GOOGLE && G.valid())) throw new Error('צריך לחבר את חשבון ה-Google כדי להוריד אותו');
+    const buf = await G.drive.readBuffer(m.id);
+    idbDo('readwrite', (st) => st.put(new Blob([buf]), 'mdl:' + m.id)).catch(() => {});
+    return buf;
+  }
+
   function renderProjects(el) {
     const q = ui.projQ.trim().toLowerCase();
     const match = (p) => !q || [p.name, p.client, p.location, p.manager].join(' ').toLowerCase().includes(q);
@@ -4992,6 +5214,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       db.tasks.forEach((t) => { const c = t.status !== 'done' && cnt.get(t.projectId); if (c) { c.open++; if (isOverdueTask(t)) c.late++; } });
       taskTiles = all.slice().sort((a, b) => cnt.get(b.id).open - cnt.get(a.id).open).map((p) => projTile(p, cnt.get(p.id))).join('');
     }
+    const mapOn = !ui.projEdit && !!window.FemyMap && pmapOn();
+    if (!mapOn && window.FemyMap) window.FemyMap.leave();
     el.innerHTML = `
       <div class="toolbar">
         <div class="seg" id="projViews"${ui.projEdit ? ' style="display:none"' : ''}><button data-v="client" class="${byClientView ? 'on' : ''}">לפי לקוח</button><button data-v="status" class="${byClientView || byTasksView ? '' : 'on'}">לפי סטטוס</button><button data-v="tasks" class="${byTasksView ? 'on' : ''}">לפי משימות</button></div>
@@ -5001,18 +5225,27 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
         ${q || !all.length || byClientView || byTasksView || ui.projEdit ? '' : '<a href="#" class="hint" data-pg-all>פתיחת הכל</a>'}
         ${ui.projEdit ? '<button class="btn primary" id="projAddBtn">+ הוספת פרויקט</button>' : ''}
         <button class="btn${ui.projEdit ? ' primary' : ''}" id="projEditBtn" title="עריכת פרטי הפרויקטים, הוספת פרויקט וקישור לתיקייה ב-Drive">${ui.projEdit ? '✓ סיום עריכה' : '✏️ עריכה'}</button>
+        ${ui.projEdit || !window.FemyMap ? '' : `<button class="btn" id="projMapBtn" aria-pressed="${pmapOn()}" title="מפת הפרויקטים לצד הרשימה">🗺️ ${pmapOn() ? 'הסתרת המפה' : 'מפה'}</button>`}
       </div>
+      <div class="${mapOn ? 'proj-map-grid' : ''}"><div class="pmg-list">
       ${ui.projEdit ? renderProjEdit(el, all) : all.length ? (byClientView ? `<div class="cgrid">${cards}</div>` : byTasksView ? `<div class="ptile-grid by-tasks">${taskTiles}</div>` : `<div class="plist">${rows}</div>`) : `<div class="card empty">${q ? 'לא נמצאו פרויקטים' : 'אין פרויקטים עדיין. לחצו על "פרויקט חדש" כדי להוסיף.'}</div>`}
+      </div>${mapOn ? '<div data-pmap-slot></div>' : ''}</div>
       <input type="file" accept="image/*" id="logoFile" hidden>`;
+    if (mapOn) {
+      window.FemyMap.show($('[data-pmap-slot]', el), all);
+      if (ui.mapGo) { window.FemyMap.open(ui.mapGo); ui.mapGo = ''; }
+    }
+    const mb = $('#projMapBtn', el);
+    if (mb) mb.addEventListener('click', () => { if (pmapOn()) window.FemyMap.leave(); setPmapOn(!pmapOn()); renderProjects(el); });
     $('#prq', el).addEventListener('input', (e) => { ui.projQ = e.target.value; renderProjects(el); const i = $('#prq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
-    $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); smoothIn($$('.toolbar ~ *', el)); }));
+    $$('#projViews button', el).forEach((b) => b.addEventListener('click', () => { ui.projGroup = b.dataset.v; renderProjects(el); smoothIn($('.pmg-list', el)); }));
     // Open / close a row in place (no re-render) so it animates.
     const setOpen = (g, open) => { g.classList.toggle('open', open); $('.pgroup-head', g).setAttribute('aria-expanded', open); if (!q) ui.projOpen[g.dataset.pg] = open; };
     const allA = $('[data-pg-all]', el);
     const syncAll = () => { if (allA) allA.textContent = $$('.pgroup', el).every((g) => g.classList.contains('open')) ? 'סגירת הכל' : 'פתיחת הכל'; };
     $$('.pgroup', el).forEach((g) => $('.pgroup-head', g).addEventListener('click', () => { setOpen(g, !g.classList.contains('open')); syncAll(); }));
     if (allA) { syncAll(); allA.addEventListener('click', (e) => { e.preventDefault(); const open = !$$('.pgroup', el).every((g) => g.classList.contains('open')); $$('.pgroup', el).forEach((g) => setOpen(g, open)); syncAll(); }); }
-    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); smoothIn($$('.toolbar ~ *', el)); });
+    $('#projEditBtn', el).addEventListener('click', () => { ui.projEdit = !ui.projEdit; ui.projNew = false; renderProjects(el); smoothIn($('.pmg-list', el)); });
     const pa = $('#projAddBtn', el);
     if (pa) pa.addEventListener('click', () => { ui.projNew = true; renderProjects(el); });
     if (ui.projEdit) wireProjEdit(el);
@@ -7393,6 +7626,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     if (onPhone()) add($$('#aiPanel.show'), press('#aiClose')); // on a computer it stays beside the page
     if (cbub) add([cbub.el], () => closeGroupBubble());
     if (tbub) add([tbub.el], () => closeTaskBubble());
+    if (window.FemyMap && window.FemyMap.isFull()) add([window.FemyMap.el()], () => window.FemyMap.exitFull());
     add($$('#modalBg.show'), () => closeModal());
     add($$('#filePreview.show'), () => closeFilePreview());
     add($$('.pd-bg'), press('[data-pdclose]'));
@@ -7533,6 +7767,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     vt.ready.catch(() => {}); // skipped: the page is in the background, or another move started
     vt.finished.catch((e) => { console.warn('page', e); }).then(end);
   }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !window.FemyMap || !window.FemyMap.isFull() || tbub || cbub || $('#modalBg').classList.contains('show') || $('#aiPanel').contains(e.target)) return;
+    window.FemyMap.exitFull();
+  });
   // Before the other Escape handlers, so one press closes only the top window.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !(tbub || cbub) || $('#modalBg').classList.contains('show') || $('.mb-dlgbg') || $('#aiPanel').contains(e.target)) return;
@@ -7591,6 +7829,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
           ${p.driveFolder ? `<a class="btn sm" ${lpAttr(p)}>📋 נתיב התיקייה</a><a class="btn sm" href="${projSecHref(p, 'folders')}">📁 כל התיקיות</a>` : ''}
           ${clientKey(p) ? `${clientFolderLink(clientKey(p), 'btn sm', '🗂️ תיקיית ' + esc(clientKey(p)))}<a class="btn sm" href="${clientHref(clientKey(p))}" title="סטטוסים ודוחות של כל הפרויקטים של הלקוח">📊 ${esc(clientGenName(clientKey(p)))}</a>` : ''}
           ${GOOGLE && mailQ ? '<a class="btn sm" href="#mail" data-pmail>✉️ מיילים</a>' : ''}
+          ${window.FemyMap ? `<button class="btn sm" data-pmap title="הפרויקט על מפת הפרויקטים, עם תכנית העמדה והמודל">🗺️ ${p.map ? 'במפה' : 'סימון על המפה'}</button>` : ''}
           <button class="btn sm" data-pedit>עריכה</button>
         </div>
       </div>
@@ -7602,6 +7841,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
       $$('[data-pedit]', el).forEach((b) => b.addEventListener('click', () => openProjectForm(p)));
       bindProjNewDoc(p, el);
       bindProjTpl(p, el);
+      const pmp = $('[data-pmap]', el);
+      if (pmp) pmp.addEventListener('click', () => { setPmapOn(true); ui.projEdit = false; ui.projQ = ''; ui.mapGo = p.id; location.hash = 'projects'; });
       const pm = $('[data-pmail]', el);
       if (pm) pm.addEventListener('click', () => { ui.gMailQ = mailQ; });
       const pr = $('[data-pprog]', el);
