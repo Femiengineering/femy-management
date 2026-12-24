@@ -6136,6 +6136,7 @@ html.fm-lock { overflow: hidden; }
     reportMail({
       slot: 'c:' + k, head: `${slotLabel(k)} · ${client}`,
       queries: [cq && `subject:"${cq}" ${word}`, cq && `"${cq}" ${word}`, first && `to:${first} ${word}`],
+      no: () => (reportNosIn((clientRep(k) || r).title)[0] || {}).s || '',
       day: () => { const m = /(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/.exec((clientRep(k) || r).title || ''); return m ? [m[3].length === 2 ? '20' + m[3] : m[3], m[2].padStart(2, '0'), m[1].padStart(2, '0')].join('-') : todayStr(); },
       fields: (t) => {
         const cur = clientRep(k) || r, rc = t ? replyAllOf(t) : { to: '', cc: '' };
@@ -14977,10 +14978,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (err && !ok) throw err;
     return out;
   }
+  // The report numbers in a line of text: "דוח פיקוח מס' 06", "סיכום פגישה 5", "דוח - 7". Not a date, a percentage
+  // or a day of a month ("דוח מיום 21 בדצמבר"). Each: { at: where the digits start, s: the digits }.
+  const REPORT_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+  const REPORT_NO_RE = (() => {
+    const doc = 'דוח|דו["״\'׳]{1,2}ח|ד["״]ח|סיכום|פרוטוקול', end = '(\\d{1,3})(?!\\d|[./-]\\d|\\s*%|\\s+ב?(?:' + REPORT_MONTHS.join('|') + '))';
+    const kind = 'ה?(?:פיקוח|עליון|פגישה|פגישת|ישיבה|ישיבת|סיור|תכנון|תיאום|סטטוס|שבועי|חודשי)';
+    return new RegExp('((?:' + doc + '|ישיבה|פגישה|סיור|סטטוס)[^\\d\\n]{0,30}?(?:מס[\'׳"״]?|מספר|#)[.:\\s]*|(?:' + doc + ')(?:\\s+' + kind + ')*\\s*[-–:]?\\s*)' + end, 'g');
+  })();
+  const reportNosIn = (x) => Array.from(String(x || '').matchAll(REPORT_NO_RE), (m) => ({ at: m.index + m[1].length, s: m[2] }));
   // The text of the previous report's mail as it was written (its formatting too), with only its date changed to
-  // day (YYYY-MM-DD): without the mails quoted in it and without the signature, which the compose window adds.
+  // day (YYYY-MM-DD) and its number to no (when both have one): without the mails quoted in it and without the signature, which the compose window adds.
   // '' when there is no text. last: { html, text, date, files: names, sent: the user's mails in the thread }, as in G.gmail.thread.
-  function prevReportHtml(last, day, sig) {
+  function prevReportHtml(last, day, sig, no) {
     const doc = new DOMParser().parseFromString(last.html || esc(last.text || '').replace(/\r?\n/g, '<br>'), 'text/html'), b = doc.body;
     const flat = (x) => String(x || '').replace(/[\s\u200e\u200f\u202a-\u202e]+/g, ''), parse = (x) => new DOMParser().parseFromString(x || '', 'text/html').body;
     // The signatures of the earlier mails: the user's signature may have changed since, and only the current one is added.
@@ -15006,7 +15016,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const linesOf = (root) => {
       const out = []; let cur = null;
       const walk = (n) => {
-        if (n.nodeType === 3) { if (flat(n.nodeValue)) { if (!cur) out.push(cur = { first: n, text: '' }); cur.last = n; cur.text += n.nodeValue; } return; }
+        if (n.nodeType === 3) { if (flat(n.nodeValue)) { if (!cur) out.push(cur = { first: n, text: '', nodes: [] }); cur.nodes.push({ n, at: cur.text.length }); cur.last = n; cur.text += n.nodeValue; } return; }
         const block = /^(BR|DIV|P|TABLE|TR|TD|UL|OL|LI|H[1-6]|HR)$/.test(n.nodeName);
         if (block) cur = null; n.childNodes.forEach(walk); if (block) cur = null;
       };
@@ -15022,9 +15032,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     } else { const k = ls.findIndex((x, n) => n >= from && sigLines.includes(flat(x.text)) && tail(n)); if (k > 0) cutFrom(ls[k].first); }
     while (b.lastChild && !flat(b.lastChild.textContent) && !(b.lastChild.querySelector && b.lastChild.querySelector('img'))) b.lastChild.remove();
     if (!flat(b.textContent)) return '';
+    // The previous report's number: the one in its file's name, else the one before this report's, else the highest.
+    const to = parseInt(no, 10);
+    if (to) {
+      const hits = linesOf(b).flatMap((l) => reportNosIn(l.text).map((h) => Object.assign(h, { l }))), has = hits.map((h) => +h.s);
+      const prev = (last.files || []).flatMap(reportNosIn).map((h) => +h.s).find((x) => has.includes(x)) || (has.includes(to - 1) ? to - 1 : Math.max(0, ...has));
+      // From the end, so the places found before stay right. The digits are in one text node, or are left as they are.
+      if (prev && prev !== to) hits.filter((h) => +h.s === prev).reverse().forEach((h) => {
+        const x = h.l.nodes.filter((y) => y.at <= h.at).pop(), i = h.at - x.at, v = x.n.nodeValue;
+        if (v.substr(i, h.s.length) === h.s) x.n.nodeValue = v.slice(0, i) + String(to).padStart(h.s.length, '0') + v.slice(i + h.s.length);
+      });
+    }
     // The previous report's date: the one in its file's name when the text has it, else the date nearest to the mail's.
     const FULL = /(^-?|[^\d./-]|[^\d./]-)(\d{1,2})([./-])(\d{1,2})\3(\d{4}|\d{2})(?!\d)/g, SHORT = /(^-?|[^\d./-]|[^\d./]-)(\d{1,2})([./])(\d{1,2})(?!\d|[./-]\d)/g;
-    const HM = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+    const HM = REPORT_MONTHS;
     const WORD = new RegExp('(^|[^\\d./])(\\d{1,2})(\\s+ב?)(' + HM.join('|') + ')(?:(\\s+)(\\d{4}))?', 'g');
     const key = (d, m, y) => (+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 ? (+y < 100 ? 2000 + +y : +y) + '-' + String(+m).padStart(2, '0') + '-' + String(+d).padStart(2, '0') : '');
     const sentDay = toISO(new Date(last.date || Date.now())), sy = +sentDay.slice(0, 4);
@@ -15048,7 +15069,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return b.innerHTML;
   }
   // o: { slot, head, old: thread ids linked before, queries, fields(thread | null, opens) -> { to, cc, subject, text },
-  //      day() -> the report's date, files() -> [{ name, blob }], sent(to): after Gmail took the mail, retry() }
+  //      day() -> the report's date, no() -> its number or '', files() -> [{ name, blob }], sent(to): after Gmail took the mail, retry() }
   function reportMail(o) {
     openModal('שליחה במייל', `<div class="field full rm">
       <p class="rm-head">${esc(o.head)}</p>
@@ -15094,7 +15115,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         // The text is the previous report's, in a new mail too when a thread is linked.
         const from = th || (link && !link.guess ? await G.gmail.thread(link.id).catch(() => null) : null);
         const files = await o.files(), f = o.fields(th, opens);
-        const same = from && from.mine ? prevReportHtml(from.last, o.day(), await G.gmail.signature()) : '';
+        const same = from && from.mine ? prevReportHtml(from.last, o.day(), await G.gmail.signature(), o.no()) : '';
         mbCompose({ to: f.to, cc: f.cc, subject: f.subject, text: f.text, html: same, fwdFiles: files.map((x) => ({ name: x.name, blob: x.blob, size: x.blob.size })),
           threadId: th ? th.id : undefined, inReplyTo: th ? th.messageId : undefined, references: th ? th.references : undefined, draftNow: true,
           kind: th ? 'replyall' : undefined, quote: th && th.last ? mbQuote(th.last) : '', foldQuote: true,
@@ -15156,6 +15177,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       old: [mt[kind], mt.any, other && other.tid],
       queries: [name && `subject:"${name}" ${word}`, name && `subject:"${name}"`, name && `"${name}" ${word}`, first && `to:${first} ${word}`],
       day: () => pr.date || todayStr(),
+      no: () => protoNo(pr) || (reportNosIn(protoAutoPdfName(pr))[0] || {}).s || '',
       fields: (t, opens) => {
         const st = settings(), rc = t ? replyAllOf(t) : { to: '', cc: '' };
         const to = rc.to ? list(rc.to) : list(pr.emailTo).length ? list(pr.emailTo) : list(st.emailTo), has = to.map((x) => x.toLowerCase());
