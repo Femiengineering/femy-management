@@ -999,6 +999,21 @@
    }
   }
  ],
+ "mapModels": [
+  {
+   "id": "drv-netivot-derech",
+   "set": "2026-12-24",
+   "model": {
+    "id": "1xPvu7nakj-loiilXH4FCXP60iqe8S_mW",
+    "name": "Darca_School_Phase_D.glb",
+    "ext": "glb",
+    "c": [34.5734709, 31.4197201],
+    "rot": 82.57,
+    "s": 1,
+    "alt": 0
+   }
+  }
+ ],
  "removeClients": [
   "סאטמר"
  ],

@@ -901,10 +901,11 @@
     if (!r || !p || !at(p)) return;
     const old = p.map.model, m = { id: r.id, name: r.name, ext: r.ext, c: old ? old.c : p.map.plan ? p.map.plan.c : at(p), rot: old ? old.rot : 0, s: 1, alt: 0 };
     if (r.ext === 'stl') m.z = true; // drawn with Z as the height
-    p.map.model = m;
+    p.map.model = m; host.save(); // saved before it is read: a sync that comes meanwhile puts back what was saved
     if (edit && edit.pid === id) { edit.tab = 'model'; edit.on = ''; editPanel(); }
     await needModel(m);
-    const v = models.get(modelKey(m)); if (v && v.size) m.s = guessScale(v.size);
+    const v = models.get(modelKey(m)), q = proj(id), now = q && q.map && q.map.model;
+    if (v && v.size && now && now.id === m.id) now.s = guessScale(v.size);
     host.save(); if (edit && edit.pid === id) { editPanel(); go(id); }
     if (v && !v.err) host.toast('המודל הוצב על השטח');
   }
