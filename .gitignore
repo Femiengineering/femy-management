@@ -27,3 +27,6 @@ node_modules/
 
 # רשימת משתמשים עם סיסמאות גלויות - לעולם לא במאגר (משתמשים ב-users-auth.json עם גיבוב)
 users.json
+
+# האתר הבנוי לפרסום (scripts/build-site.sh)
+dist/

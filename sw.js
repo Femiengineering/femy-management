@@ -1,8 +1,7 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v109';
+const CACHE = 'femy-v110';
 const ASSETS = [
   './',
-  './index.html',
   './firebase-config.js',
   './users-auth.json',
   './cloud.js',
@@ -53,17 +52,19 @@ self.addEventListener('fetch', (e) => {
   const url = e.request.url;
   const own = new URL(url).origin === location.origin;
   if (!own && !url.startsWith(FIREBASE_SDK)) return;
-  // The site's own files skip the browser's HTTP cache (GitHub Pages keeps them up to 10 minutes),
-  // so a new version shows on the next load instead of up to 10 minutes later.
+  // The site's own files skip the browser's HTTP cache, so a new
+  // version shows on the next load.
   e.respondWith(
     (own ? fetch(url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(e.request))
-      .then((res) => {
+      .then((got) => {
+        // The host sends /index.html to /, and a browser refuses a redirected answer to a page load: keep and return a plain copy.
+        const res = own && got.redirected ? new Response(got.body, { status: got.status, statusText: got.statusText, headers: got.headers }) : got;
         if (res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || (own && e.request.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
+      .catch(() => caches.match(e.request).then((r) => r || (own && e.request.mode === 'navigate' ? caches.match('./') : Response.error())))
   );
 });

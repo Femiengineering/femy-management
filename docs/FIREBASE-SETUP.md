@@ -18,7 +18,7 @@
 2. בלשונית **Sign-in method**:
    - **Google** › Enable › בוחרים מייל תמיכה › Save.
    - **Email/Password** › Enable › Save.
-3. בלשונית **Settings › Authorized domains** › **Add domain** › `femiengineering.github.io`.
+3. בלשונית **Settings › Authorized domains** › **Add domain** › `portal.femy.co.il`.
 
 ## 3. יצירת מסד הנתונים
 
@@ -64,6 +64,6 @@ window.FEMY_FIREBASE = {
 
 ## בעיות נפוצות
 
-- **"auth/unauthorized-domain"**: לא נוסף `femiengineering.github.io` ב-Authorized domains (שלב 2.3).
+- **"auth/unauthorized-domain"**: לא נוסף `portal.femy.co.il` ב-Authorized domains (שלב 2.3).
 - **"החשבון עדיין לא אושר"**: המייל לא ברשימת המשתמשים, או שלא תואם בדיוק לזה שבו נכנסו.
 - **אייפון, אפליקציה במסך הבית:** אם חלון הכניסה עם Google לא נפתח, אפשר להיכנס עם אימייל וסיסמה, או לפתוח את האתר בספארי.

@@ -16,7 +16,7 @@
 //   GOOGLE_CLIENT_ID      the same OAuth Client ID as in google-config.js
 //   GOOGLE_CLIENT_SECRET  secret, from the same OAuth client
 //   ENC_KEY               secret, any long random string (e.g. 32 random bytes in base64)
-//   ALLOWED_ORIGINS       comma separated, e.g. https://femiengineering.github.io
+//   ALLOWED_ORIGINS       comma separated, e.g. https://portal.femy.co.il
 //
 // Background Drive sync (no user signed in to Google on the device): every 15 minutes (cron trigger)
 // the worker reads the company's Drive with the refresh token it already keeps for the account that
