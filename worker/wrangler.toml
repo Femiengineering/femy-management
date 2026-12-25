@@ -9,7 +9,7 @@ keep_vars = true
 # אותו Client ID כמו בקובץ google-config.js
 GOOGLE_CLIENT_ID = "380692332592-oq3d6q4vkbrnftmm03v4si5co6rptjqe.apps.googleusercontent.com"
 # כתובות האתר שמותר להן לפנות לשרת, מופרדות בפסיק
-ALLOWED_ORIGINS = "https://femiengineering.github.io,http://localhost:8000"
+ALLOWED_ORIGINS = "https://portal.femy.co.il,https://femiengineering.github.io,http://localhost:8000"
 # סנכרון ברקע מה-Drive (בלי חשבון Google מחובר במכשיר): תיקיית "פרויקטים פמי" והגיליון "משימות פמי".
 # השרת קורא אותם עם החשבון שכבר חובר באתר. ראו docs/GOOGLE-SETUP.md שלב 8.
 PROJECTS_FOLDER_ID = "1rb3m55bbrVh0rFku9uRB5GaCBsR-VLCV"

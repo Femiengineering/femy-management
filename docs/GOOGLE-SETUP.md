@@ -56,7 +56,7 @@
 1. **APIs & Services › Credentials › Create credentials › OAuth client ID** (או **Google Auth Platform › Clients › Create client**).
 2. **Application type:** `Web application`. שם: `femy-web`.
 3. **Authorized JavaScript origins** › **Add URI**:
-   - `https://femiengineering.github.io`
+   - `https://portal.femy.co.il`
    - `http://localhost:8000` (רשות, להרצה מקומית)
 4. **Authorized redirect URIs:** משאירים ריק.
 5. **Create**. מופיע **Client ID** שנראה כך: `123456789-abcdef.apps.googleusercontent.com`. מעתיקים אותו.
@@ -169,7 +169,7 @@ npx wrangler deploy
 
 ## בעיות נפוצות
 
-- **"Error 400: redirect_uri_mismatch" או "origin_mismatch":** הכתובת של האתר לא נוספה ב-Authorized JavaScript origins (שלב 4.3). שימו לב: בלי `/` בסוף ובלי `/femy-management`.
+- **"Error 400: redirect_uri_mismatch" או "origin_mismatch":** הכתובת של האתר לא נוספה ב-Authorized JavaScript origins (שלב 4.3). שימו לב: בלי `/` בסוף.
 - **"Access blocked: app has not completed the Google verification process":** המשתמש לא ברשימת Test users (שלב 3.2).
 - **"אין הרשאה" ביומן, במיילים או ב-Drive:** ה-API לא הופעל (שלב 2), או שבחלון של Google לא סומנו כל ההרשאות. מתנתקים בהגדרות ומתחברים שוב, ומסמנים הכול.
 - **"צריך להפעיל את Google Sheets API" ליד המשימות:** מפעילים את Google Sheets API בפרויקט (שלב 2). השינויים שחיכו נכתבים בגיליון לבד תוך דקה.
