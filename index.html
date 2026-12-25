@@ -9428,7 +9428,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const old = p.map && p.map.model, m = Object.assign({}, x.model);
       if (p.map && p.map.set === x.set) { old.front = m.front; n++; return; } // it was placed before the start of the walk was known
       if (old && old.name !== m.name) return; // another model was chosen for it
-      if (old) m.id = old.id.startsWith('local-') ? m.id : old.id;
+      // A model that was placed from here before is replaced by the newer file; one the user uploaded keeps its file.
+      if (old && !p.map.set) m.id = old.id.startsWith('local-') ? m.id : old.id;
       p.map = Object.assign({ lng: x.model.c[0], lat: x.model.c[1] }, p.map, { model: m, set: x.set }); n++;
     });
     if (n) { save(); render(); }

@@ -433,8 +433,9 @@
     const b = new L.LngLatBounds(), m = p.map; b.extend(at(p));
     if (m.plan && !m.plan.hide) corners(m.plan).forEach((c) => b.extend(c));
     if (m.model && !m.model.hide) {
-      const o = models.get(modelKey(m.model)), r = (o && o.size ? Math.hypot(o.size[0], o.size[2]) / 2 : 30) * (m.model.s || 1);
-      [[-r, -r], [r, r]].forEach(([x, y]) => b.extend(move(m.model.c, x, y)));
+      const o = models.get(modelKey(m.model)), k = m.model.s || 1, q = o && o.size && core(o), mid = q ? local(m.model.c, m.model.rot || 0, (q.min.x + q.max.x) / 2 * k, -(q.min.z + q.max.z) / 2 * k) : m.model.c;
+      const r = (q ? Math.hypot(q.max.x - q.min.x, q.max.z - q.min.z) / 2 : 30) * k;
+      [[-r, -r], [r, r]].forEach(([x, y]) => b.extend(move(mid, x, y)));
     }
     if (floorOf(p) && floorOf(p).img) corners(floorOf(p)).forEach((c) => b.extend(c));
     return b;
@@ -758,8 +759,17 @@
   // The small window of a walk shows the whole model from outside, or one floor from above: a picture that is made once
   // (v.pics) with the renderer of the map, so walking stays as light as it was.
   const OLD = /(^|[_ ])(existing|context)|קיים/i; // what stands there today, around the project
+  const SITE = /(^|[_ ])site([_ ]|$)|surround|landscap|פיתוח|סביבה/i; // the yard, the garden and the streets of the model
   const PIC = 1600; // pixels, the long side
   function isOld(o, v) { for (let x = o; x && x !== v.base; x = x.parent) if (OLD.test(x.name)) return true; return [].concat(o.material).every((x) => OLD.test(x.name)); }
+  // The box of the building itself, without what is around it: what the camera and the plans are framed on.
+  function core(v) {
+    if (v.core) return v.core;
+    const all = new T3.Box3(), box = new T3.Box3(), one = new T3.Box3(); v.base.updateMatrixWorld(true);
+    const around = (o) => { for (let x = o; x && x !== v.base; x = x.parent) if (SITE.test(x.name)) return true; return !!(v.stage && o === v.stage.slab) || [].concat(o.material).every((x) => /paving/i.test(x.name)); };
+    v.base.traverse((o) => { if (!o.isMesh) return; one.setFromObject(o); all.union(one); if (!isOld(o, v) && !around(o)) box.union(one); });
+    return (v.core = box.isEmpty() ? all : box);
+  }
   // What a cut at the height y (in the model's own units) goes through, filled as in a plan: a see-through canvas, and
   // its place. The walls of a model are hollow, and often without a top or a bottom, so the filling is worked out from
   // their sides: along each row of pixels, a side that faces left goes into a wall and one that faces right goes out.
@@ -810,10 +820,7 @@
   }
   // y: the floor, or null for the whole model, from the height of a drone in front of its main side.
   function picture(ren, v, m, y) {
-    const t = T3, k = m.s || 1, top = y === null ? null : y + CUT / k, scene = v.stage.scene, box = new t.Box3(), one = new t.Box3(), all = [], b = rad(front(m, v).b);
-    v.base.updateMatrixWorld(true);
-    v.base.traverse((o) => { if (o.isMesh) all.push({ o, old: isOld(o, v) || o === v.stage.slab }); });
-    const mine = all.filter((x) => !x.old); (mine.length ? mine : all).forEach((x) => box.union(one.setFromObject(x.o)));
+    const t = T3, k = m.s || 1, top = y === null ? null : y + CUT / k, scene = v.stage.scene, box = core(v), b = rad(front(m, v).b);
     const mid = box.getCenter(new t.Vector3()), size = box.getSize(new t.Vector3()), reach = Math.hypot(...v.size) * 1.2;
     const eye = y === null ? new t.Vector3(-Math.sin(b + 0.5) * 0.8, 0.6, Math.cos(b + 0.5) * 0.8) : new t.Vector3(0, 1, 0); // from the middle to the camera
     const cam = new t.OrthographicCamera(-1, 1, 1, -1, 0, reach * 2); cam.position.copy(mid).addScaledVector(eye, reach);
