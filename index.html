@@ -7433,10 +7433,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function protoSplitRows(items, full, sub, isSection) {
     const rows = []; let n = 0, inTopic = false;
     items.forEach((it, k) => {
-      if (it.split && inTopic) { const r = sub(it); r.cont = true; rows.push(r); return; }
-      if (isSection && isSection(it, k)) { rows.push({ section: it.topic }); inTopic = false; return; }
+      if (it.split && inTopic) { const r = sub(it); r.cont = true; r.ri = it._ri; rows.push(r); return; }
+      if (isSection && isSection(it, k)) { rows.push({ section: it.topic, ri: it._ri }); inTopic = false; return; }
       n++; inTopic = true;
-      rows.push(full(it, n));
+      const r = full(it, n); r.ri = it._ri; rows.push(r);
     });
     return rows;
   }
@@ -7493,7 +7493,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (status) {
           const di = cols.findIndex((c) => c[2] === 'details');
           const sr = cols.slice(0, di + 1).map((c) => (c[2] === 'topic' ? cellOf('סטטוס כללי') : c[2] === 'details' ? status : []));
-          sr.spanLast = cols.length - di;
+          sr.spanLast = cols.length - di; sr.ri = 'gs';
           rows.push(sr);
         }
         const cell = (it, k) => cellOf(it[k], (k === 'topic' && pr.template === 'meeting') || k === 'instructions', k === 'instructions' ? { r: true } : null)
@@ -7503,7 +7503,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         blocks.push({ kind: 'table', cols, rows });
       }
     }
-    if (pr.notes) blocks.push({ kind: 'section', title: 'הערות', paras: protoLines(pr.notes) });
+    if (pr.notes) blocks.push({ kind: 'section', title: 'הערות', paras: protoLines(pr.notes), ri: 'notes' });
     if (t.footer) blocks.push({ kind: 'note', text: t.footer });
     return { tpl: pr.template, heading: protoHeading(pr), blocks };
   }
@@ -7572,17 +7572,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }).reduce((a, x, i, arr) => a + (i && !x.block && !arr[i - 1].block ? '<br>' : '') + x.h, '');
   // How many rows the merged cells of row j cover: the row and the split rows after it.
   const protoSpan = (rows, j) => { let k = j + 1; while (k < rows.length && rows[k].cont) k++; return k - j; };
+  // The live preview marks each row with the form row it comes from, so the two sides scroll together.
+  const riAttr = (ri) => (ri == null ? '' : ` data-ri="${esc(String(ri))}"`);
   function protoDocHtml(doc) {
     const head = doc.tpl === 'tour' || doc.tpl === 'legacy' ? `<h1 class="pd-h1">${esc(doc.heading)}</h1>` : '';
     return `<div class="fdoc t-${doc.tpl}">${head}${doc.blocks.map((bl) => {
-      const title = bl.title && bl.kind !== 'table' ? `<div class="pd-title">${esc(bl.title)}</div>` : '';
+      const title = bl.title && bl.kind !== 'table' ? `<div class="pd-title"${riAttr(bl.ri)}>${esc(bl.title)}</div>` : '';
       if (bl.kind === 'kv') return `${title}<table class="${bl.head ? 'pd-head' : 'pd-kv'}">${bl.rows.map((r) => `<tr${r[2] ? ` class="r-${r[2]}"` : ''}><th>${esc(r[0])}</th><td>${cellHtml(r[1])}</td></tr>`).join('')}</table>`;
       if (bl.kind === 'table') {
         const sum = bl.cols.reduce((a, c) => a + c[1], 0); const span = bl.cols.length;
         return `<table class="pd-main"><colgroup>${bl.cols.map((c) => `<col style="width:${(c[1] * 100 / sum).toFixed(1)}%">`).join('')}</colgroup>
           <thead>${bl.title ? `<tr class="pd-cap"><th colspan="${span}">${esc(bl.title)}</th></tr>` : ''}<tr>${bl.cols.map((c) => `<th>${esc(c[0])}</th>`).join('')}</tr></thead>
-          <tbody>${bl.rows.map((r, j) => (r.section ? `<tr class="pd-sec"><td colspan="${span}">${esc(r.section)}</td></tr>`
-            : `<tr>${r.map((c, i) => (r.cont && PROTO_MERGED.includes(bl.cols[i][2]) ? ''
+          <tbody>${bl.rows.map((r, j) => (r.section ? `<tr class="pd-sec"${riAttr(r.ri)}><td colspan="${span}">${esc(r.section)}</td></tr>`
+            : `<tr${riAttr(r.ri)}>${r.map((c, i) => (r.cont && PROTO_MERGED.includes(bl.cols[i][2]) ? ''
               : `<td class="c-${bl.cols[i][2]}"${PROTO_MERGED.includes(bl.cols[i][2]) && protoSpan(bl.rows, j) > 1 ? ` rowspan="${protoSpan(bl.rows, j)}"` : ''}${r.spanLast > 1 && i === r.length - 1 ? ` colspan="${r.spanLast}"` : ''}>${cellHtml(c)}</td>`)).join('')}</tr>`)).join('')}</tbody></table>`;
       }
       if (bl.kind === 'note') return `<p class="pd-note">${esc(bl.text)}</p>`;
@@ -8568,7 +8570,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return n;
   }
   // Form fields -> a protocol object (the items without content left out), for saving and for the preview.
-  function protoFormFinish(data) {
+  function protoFormFinish(data, keepRi) {
     const t = PROTO_TPL[data.template];
     const defaults = t.topics || [];
     // A topic whose first row is empty stays when a split row under it has content.
@@ -8578,9 +8580,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       for (let j = k + 1; j < all.length && all[j].split; j++) if (protoHasContent(data.template, all[j])) return true;
       return false;
     };
-    data.items = readProtoItems().filter((i, k, all) => kept(all, i, k) || (i.topic && !i.split && !defaults.includes(i.topic)));
+    data.items = readProtoItems().map((i, k) => Object.assign(i, { _ri: k })).filter((i, k, all) => kept(all, i, k) || (i.topic && !i.split && !defaults.includes(i.topic)));
     data.type = t.label;
-    data.items = data.items.filter((i, k, all) => !i._fromPrev || kept(all, i, k)).map((i) => { const c = Object.assign({}, i); delete c._fromPrev; return c; });
+    data.items = data.items.filter((i, k, all) => !i._fromPrev || kept(all, i, k)).map((i) => { const c = Object.assign({}, i); delete c._fromPrev; if (!keepRi) delete c._ri; return c; });
     if (data.template === 'tour') data.reportNo = '';
     return data;
   }
@@ -9125,9 +9127,78 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const sj = $('[data-subject]', body); if (sj) sj.placeholder = protoAutoSubject(Object.assign({}, p, data));
       const keep = pvFrame.contentWindow ? pvFrame.contentWindow.scrollY : 0;
-      pvFrame.onload = () => { try { pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {} };
-      pvFrame.srcdoc = protoPrintHtml(protoFormFinish(Object.assign({}, p, data)), true);
+      pvFrame.onload = () => {
+        try { pvSync.hold('form'); pvFrame.contentWindow.scrollTo(0, keep); } catch (e) {}
+        try { pvFrame.contentWindow.addEventListener('scroll', () => pvSync.from('pv'), { passive: true }); } catch (e) {}
+        // The pages are laid out after the letterhead loads: follow the form once they are there.
+        setTimeout(() => pvSync.from('form', true), 120); setTimeout(() => pvSync.from('form', true), 600);
+      };
+      pvFrame.srcdoc = protoPrintHtml(protoFormFinish(Object.assign({}, p, data), true), true);
     };
+    // Synchronized scrolling: the preview shows the part of the document that is being edited, and scrolling the
+    // preview brings the form to the same part. Pairs of points (form, preview): the top, the general status, each
+    // topic row, the notes and the end; between two points the position is interpolated. Only when the two are
+    // side by side (on a narrow screen the preview is above the form).
+    const pvSync = (() => {
+      const mb = $('#modalBg');
+      let lead = '', leadT = 0, raf = 0, rafSrc = '';
+      const sideBySide = () => !!(window.matchMedia && matchMedia('(min-width: 1100px)').matches) && pvFrame.style.display !== 'none' && document.body.contains(body);
+      const pvWin = () => { try { const w = pvFrame.contentWindow; return w && w.document && w.document.body ? w : null; } catch (e) { return null; } };
+      const pairs = (w) => {
+        const d = w.document; const mTop = mb.getBoundingClientRect().top; const sy = w.scrollY;
+        const fy = (el) => el.getBoundingClientRect().top - mTop + mb.scrollTop;
+        const py = (el) => el.getBoundingClientRect().top + sy;
+        const pg = d.querySelector('.pages') || d.body;
+        const out = [[fy($('.pv-form', body)), 0]];
+        const add = (fEl, pEl) => { if (fEl && pEl && fEl.offsetParent) out.push([fy(fEl), Math.max(0, py(pEl) - 24)]); };
+        const pAll = (ri) => d.querySelectorAll('[data-ri="' + ri + '"]');
+        add($('[name="generalStatus"]', body) && $('[name="generalStatus"]', body).closest('.field'), pAll('gs')[0]);
+        // Without the general status: the topics' table starts where the topics start in the form.
+        if (!pAll('gs').length) add($('#protoItems', body), d.querySelector('.pd-main'));
+        $$('#protoItems .pi-row', body).forEach((row, k) => add(row, pAll(k)[0]));
+        add($('[name="notes"]', body) && $('[name="notes"]', body).closest('.field'), pAll('notes')[0]);
+        out.push([mb.scrollHeight, pg.getBoundingClientRect().bottom + sy]);
+        // Only points that go forward on both sides (a row moved in the form and not yet redrawn is skipped).
+        const ok = []; out.sort((x, y) => x[0] - y[0]).forEach((q) => { const l = ok[ok.length - 1]; if (!l || (q[0] >= l[0] && q[1] >= l[1])) ok.push(q); });
+        return ok;
+      };
+      const interp = (ps, v, a, b) => {
+        for (let i = 1; i < ps.length; i++) {
+          const p0 = ps[i - 1], p1 = ps[i];
+          if (v <= p1[a] || i === ps.length - 1) { const span = p1[a] - p0[a]; const t = span > 0 ? Math.min(1, Math.max(0, (v - p0[a]) / span)) : 0; return p0[b] + t * (p1[b] - p0[b]); }
+        }
+        return 0;
+      };
+      const OFF = 90; // the line, from the top of each side, that is kept in line
+      const run = (src) => {
+        const w = pvWin(); if (!w || !sideBySide()) return;
+        const ps = pairs(w); if (ps.length < 2) return;
+        const pMax = Math.max(0, w.document.documentElement.scrollHeight - w.innerHeight);
+        const fMax = Math.max(0, mb.scrollHeight - mb.clientHeight);
+        if (src === 'form') {
+          const y = mb.scrollTop <= 0 ? 0 : mb.scrollTop >= fMax - 2 ? pMax : interp(ps, mb.scrollTop + OFF, 0, 1) - OFF;
+          lead = 'form'; leadT = Date.now(); w.scrollTo(0, Math.max(0, Math.min(pMax, y)));
+        } else {
+          const y = w.scrollY <= 0 ? 0 : w.scrollY >= pMax - 2 ? fMax : interp(ps, w.scrollY + OFF, 1, 0) - OFF;
+          lead = 'pv'; leadT = Date.now(); mb.scrollTop = Math.max(0, Math.min(fMax, y));
+        }
+      };
+      return {
+        // The side the person scrolls leads; the scroll it causes on the other side is not passed back.
+        from(src, force) {
+          if (!force && lead && lead !== src && Date.now() - leadT < 180) return;
+          if (force && src === 'form' && lead === 'pv' && Date.now() - leadT < 800) return;
+          rafSrc = src; if (!raf) raf = requestAnimationFrame(() => { raf = 0; run(rafSrc); });
+        },
+        hold(src) { lead = src; leadT = Date.now(); },
+        mb,
+      };
+    })();
+    // The listener is on the dialog's frame, which stays: it leaves when this form is gone (openModal replaces the body).
+    const onFormScroll = () => { if (!document.body.contains(body)) { pvSync.mb.removeEventListener('scroll', onFormScroll); return; } pvSync.from('form'); };
+    pvSync.mb.addEventListener('scroll', onFormScroll, { passive: true });
+    // Typing in a field: the preview goes to it, also when the form did not move.
+    body.addEventListener('focusin', (e) => { if (e.target.matches('textarea, input')) setTimeout(() => pvSync.from('form', true), 50); });
     const schedulePreview = () => { clearTimeout(pvTimer); pvTimer = setTimeout(drawPreview, 350); };
     pvBtn.addEventListener('click', () => {
       const show = pvFrame.style.display === 'none';
