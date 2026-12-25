@@ -8,7 +8,9 @@
  *   p.map = { lng, lat,
  *     plan:  { img (photo id), iw, ih (pixels), name, c: [lng, lat] (its center), w (width on the ground, meters),
  *              rot (degrees, clockwise), op (0..1), clear (white is see-through), pw (width on paper, meters), hide },
- *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide },
+ *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide,
+ *              front: { r, u, b, h } (where a walk starts: meters right / up of its center and the direction, all in the
+ *              model's own axes, and the height of the ground there; pin: chosen by a user, so it is kept exactly) },
  *     inner: [{ id, name, img, iw, ih, pw, c, w, rot, clear, alt (the height of the floor above the ground) }] }
  *
  * The page gives it `host` (see init in index.html): the data, saving, choosing files. The libraries in vendor/
@@ -115,6 +117,21 @@
     });
     return { base, size: [s.x, s.y, s.z] };
   }
+  // The floors in the file: groups named "01 Ground Floor", "Level 2", "קומה א"... -> [{ id, name, y }], y: the top of the slab.
+  const NTH = { basement: 'מרתף', ground: 'קומת קרקע', first: 'קומה ראשונה', second: 'קומה שנייה', third: 'קומה שלישית', fourth: 'קומה רביעית', fifth: 'קומה חמישית' };
+  function ownFloors(v) {
+    if (v.floors) return v.floors;
+    const out = [], box = new T3.Box3(); v.base.updateMatrixWorld(true);
+    (function look(o) {
+      const n = String(o.name || '').replace(/_/g, ' ').trim().replace(/^\d+[ .-]+(?=\D)/, '');
+      const nth = /^(basement|ground|first|second|third|fourth|fifth)(?: (?:floor|level|storey))?$/i.exec(n), num = /^(?:floor|level|storey) ?(-?\d+)$/i.exec(n);
+      const name = nth ? NTH[nth[1].toLowerCase()] : num ? (Number(num[1]) ? 'קומה ' + num[1] : NTH.ground) : /^(קומת|קומה|מרתף)(?= |$)/.test(n) ? n : '';
+      if (!name || !o.children.length || out.some((x) => x.name === name)) { o.children.forEach(look); return; }
+      const slab = o.children.find((c) => /slab|^floor|רצפה/i.test(c.name) && !/ceiling|roof|תקרה/i.test(c.name));
+      box.setFromObject(slab || o); if (!box.isEmpty()) out.push({ id: 'own-' + out.length, name, y: slab ? box.max.y : box.min.y });
+    })(v.base);
+    return (v.floors = out);
+  }
   function dropModel(m) {
     if (m && m.stage) m.stage.dispose();
     if (m && m.obj) m.obj.traverse((o) => {
@@ -137,6 +154,7 @@
   let align = null;           // the two-point alignment: { pid, step, a, A, b }
   let floor = '';             // the interior plan that is open, of the active project ('' = the building from outside)
   let editAfter = '';         // the tab to open after the project is marked
+  let pip = { level: '', big: false, shut: false }; // the small window of a walk: the floor it shows ('' = from outside)
   let walk = null;            // { lng, lat, alt, bearing, pitch, keys }
   const plans = new Map();    // project id -> { sig, url, busy }
   const models = new Map();   // model key -> { obj, base, size, busy, err }
@@ -145,7 +163,13 @@
   const proj = (id) => host.project(id);
   const at = (p) => (p && p.map && isFinite(p.map.lng) && isFinite(p.map.lat) && p.map.lng != null ? [p.map.lng, p.map.lat] : null);
   const floors = (p) => ((p && p.map && p.map.inner) || []).slice().sort((a, b) => (a.alt || 0) - (b.alt || 0));
-  const floorOf = (p) => (p && p.id === active && floor && floors(p).find((f) => f.id === floor)) || null;
+  // The floors to look at: the plans that were added, and the floors that the model itself has (own: without an image).
+  function levels(p) {
+    const added = floors(p), m = p && p.map && p.map.model, v = m && !m.hide && models.get(modelKey(m)); if (!v || !v.base) return added;
+    const own = ownFloors(v).map((f) => ({ id: f.id, name: f.name, alt: (m.alt || 0) + f.y * (m.s || 1), own: true }));
+    return added.concat(own.filter((f) => !added.some((x) => Math.abs((x.alt || 0) - f.alt) < 1.5))).sort((a, b) => (a.alt || 0) - (b.alt || 0));
+  }
+  const floorOf = (p) => (p && p.id === active && floor && (edit ? floors(p) : levels(p)).find((f) => f.id === floor)) || null;
   const setActive = (id) => { if (id !== active) { active = id; floor = ''; } };
   const modelKey = (m) => m.id + (m.z ? '|z' : '');
   const isFull = () => !!root && root.isConnected;
@@ -163,12 +187,14 @@
       <div class="fm-msg" hidden></div>
       <div class="fm-edit" hidden></div>
       <div class="fm-bar" hidden></div>
+      <div class="fm-pip" role="region" aria-label="תצוגת פנים" hidden></div>
       <div class="fm-walk" hidden>
         <div class="fm-pad" dir="ltr"><button type="button" data-k="up" aria-label="קדימה">▲</button><button type="button" data-k="left" aria-label="שמאלה">◀</button><button type="button" data-k="down" aria-label="אחורה">▼</button><button type="button" data-k="right" aria-label="ימינה">▶</button></div>
         <div class="fm-alt"><button type="button" data-k="rise" aria-label="עלייה">⬆</button><output></output><button type="button" data-k="sink" aria-label="ירידה">⬇</button></div>
         <button type="button" class="fm-b pri" data-f="unwalk">✕ סיום הליכה</button></div>
       <div class="fm-load">טוען את המפה...</div>`;
     root.addEventListener('click', onClick);
+    $('.fm-pip').addEventListener('click', pipClick);
     $('.fm-side input').addEventListener('input', drawSide);
   }
   // Takes the map off the screen. It keeps its place for the next time.
@@ -284,6 +310,9 @@
     if (sig === siteSig || (edit && edit.drag)) return;
     sites = now; siteSig = sig;
     ['dem', 'shade'].forEach((k) => map.getSource(k).setTiles([demUrl()]));
+    // MapLibre keeps the old heights for some parts of the view, which would cover half of the model: once the new ones
+    // are here, the land is put up again.
+    map.once('idle', () => { if (siteSig === sig && map.getTerrain()) { map.setTerrain(null); setLand(); } });
   }
   const BLD = ['!=', ['get', 'hide_3d'], true];
   // Walking is on flat ground: the floors of a model are flat, and the heights of the land are too coarse for eye height.
@@ -307,7 +336,7 @@
       const m = p.map, v = m.model && !m.model.hide && models.get(modelKey(m.model));
       if (m.plan && !m.plan.hide) boxes.push(corners(m.plan));
       if (v && v.size) boxes.push(modelCorners(m.model, v));
-      else if (floorOf(p)) boxes.push(corners(floorOf(p)));
+      else if (floorOf(p) && floorOf(p).img) boxes.push(corners(floorOf(p)));
     });
     const sig = JSON.stringify(boxes); if (sig === bldSig) return; bldSig = sig;
     clearTimeout(bldT);
@@ -330,7 +359,7 @@
     const m = p.map, v = m.model && !m.model.hide && models.get(modelKey(m.model)), f = floorOf(p); let pts = [];
     if (m.plan && !m.plan.hide) pts = pts.concat(corners(m.plan));
     if (v && v.size) pts = pts.concat(modelCorners(m.model, v));
-    if (f) pts = pts.concat(corners(f));
+    if (f && f.img) pts = pts.concat(corners(f));
     if (pts.length) return hull(pts);
     return Array.from({ length: 36 }, (_, i) => local(at(p), i * 10, 0, 30)).reverse();
   }
@@ -407,7 +436,7 @@
       const o = models.get(modelKey(m.model)), r = (o && o.size ? Math.hypot(o.size[0], o.size[2]) / 2 : 30) * (m.model.s || 1);
       [[-r, -r], [r, r]].forEach(([x, y]) => b.extend(move(m.model.c, x, y)));
     }
-    if (floorOf(p)) corners(floorOf(p)).forEach((c) => b.extend(c));
+    if (floorOf(p) && floorOf(p).img) corners(floorOf(p)).forEach((c) => b.extend(c));
     return b;
   }
   function go(id, opts) {
@@ -444,7 +473,7 @@
     const m = p.map, st = host.status(p);
     const mo = m.model && models.get(modelKey(m.model));
     const tgl = (k, label) => (m[k] ? `<button type="button" class="fm-b tg${m[k].hide ? '' : ' on'}" data-show="${k}" aria-pressed="${!m[k].hide}">${label}</button>` : '');
-    const fl = floors(p);
+    const fl = levels(p);
     const html = `<div class="fm-name"><b>${esc(p.name)}</b><small>${esc([p.client, st.label].filter(Boolean).join(' · '))}</small></div>
       <div class="fm-acts">${tgl('plan', '📐 תכנית')}${tgl('model', '🏢 תלת מימד')}
         ${m.plan && !m.plan.hide ? `<label class="fm-op" title="שקיפות התכנית">שקיפות<input type="range" min="0.1" max="1" step="0.05" value="${m.plan.op || 0.85}" data-op></label>` : ''}
@@ -499,7 +528,7 @@
     });
     clearSite(want); flatLand(Array.from(want)); pale();
     standing = Array.from(want).map((p) => ({ m: p.map.model && !p.map.model.hide ? p.map.model : null, f: floorOf(p) }));
-    const fk = new Set(standing.filter((x) => x.f).map((x) => { needFloor(x.f); return floorKey(x.f); }));
+    const fk = new Set(standing.filter((x) => x.f && x.f.img).map((x) => { needFloor(x.f); return floorKey(x.f); }));
     if (sheets.size > 3) sheets.forEach((v, k) => { if (!v.busy && !fk.has(k)) { if (v.tex) v.tex.dispose(); sheets.delete(k); } });
     // A model that is not in view stays a while; beyond four, the memory is freed.
     if (models.size > 4) models.forEach((v, k) => { if (!v.busy && !standing.some((x) => x.m && modelKey(x.m) === k)) { dropModel(v); models.delete(k); } });
@@ -537,7 +566,7 @@
       const buf = await host.modelFile(m);
       v.obj = await readModel(buf, m.ext); Object.assign(v, standModel(v.obj, m.z));
     })().then(() => { v.busy = false; }, (e) => { console.warn('model', e); v.busy = false; v.err = (e && e.message) || 'שגיאה'; })
-      .then(() => { overlays(); bar(); if (edit) editPanel(); });
+      .then(() => { overlays(); bar(); if (edit) editPanel(); if (walk) drawPip(); });
     return v.promise;
   }
   // The interior plans: an image lying flat at the height of its floor.
@@ -556,7 +585,7 @@
   // The height to lay the plan at: just over the floor of the model itself, which it would otherwise be hidden in.
   // Looks down into the model at points across the plan; the height most of them meet is the floor.
   function onSlab(f, m, v) {
-    const alt = f.alt || 0; if (!v) return alt + 0.06;
+    const alt = f.alt || 0; if (f.own) return alt; if (!v) return alt + 0.06;
     const sig = [f.c, f.w, f.rot, alt, m.c, m.rot, m.s, m.alt, modelKey(m)].join();
     const had = v.slabs && v.slabs[f.id];
     if (had && had.sig === sig) return had.h;
@@ -621,7 +650,7 @@
     under.scale.set(touch.w, 1, touch.d);
     const small = new t.WebGLRenderTarget(4, 4), eye = new t.Camera(); let sig = '';
     return {
-      scene,
+      scene, slab,
       light(m, cut) {
         const k = m.s || 1, q = [m.rot, m.alt, k, cut].join(); if (q === sig) return; sig = q;
         sun.position.copy(sunDir()).applyAxisAngle(new t.Vector3(0, 1, 0), rad(m.rot || 0)).multiplyScalar(far * 1.2); sun.position.y += h / 2;
@@ -663,11 +692,11 @@
   }
   const CUT = 1.2; // meters above an open floor, where the model is cut so that its rooms are seen from above
   function modelLayer() {
-    let ren = null, scene = null, cam = null, sheet = null, knife = null, sky = null;
+    let ren = null, scene = null, cam = null, sheet = null, knife = null, sky = null, cap = null;
     return {
       id: 'models', type: 'custom', renderingMode: '3d',
       render(gl, args) {
-        const list = standing.map(({ m, f }) => ({ m, f, v: m && models.get(modelKey(m)), s: f && sheets.get(floorKey(f)) }))
+        const list = standing.map(({ m, f }) => ({ m, f, v: m && models.get(modelKey(m)), s: f && f.img && sheets.get(floorKey(f)) }))
           .map((x) => Object.assign(x, { v: x.v && x.v.base ? x.v : null, s: x.s && x.s.tex ? x.s : null })).filter((x) => x.v || x.s);
         if (!list.length || !T3) return;
         const t = T3;
@@ -679,6 +708,7 @@
           sky = skyLight(ren);
                     // The open floor covers what was drawn before it; the model is drawn after it, so its walls stand on the plan.
           sheet = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, depthFunc: t.AlwaysDepth, side: t.DoubleSide, toneMapped: false })); scene.add(sheet);
+          cap = { scene: new t.Scene(), of: null, mesh: new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, side: t.DoubleSide, toneMapped: false })) }; cap.scene.add(cap.mesh);
           knife = new t.Plane(new t.Vector3(0, -1, 0), 0);
         }
         const view = new t.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
@@ -712,26 +742,211 @@
           gl.depthRange(depth[0], depth[1]);
           put(m.c, g + (m.alt || 0), m.s || 1, m.rot, v.stage.scene);
           ren.clippingPlanes = [];
+          if (cut && !edit) { // the walls are filled where they are cut
+            const q = section(v, knife.constant), o = cap.mesh;
+            if (cap.of !== q) { cap.of = q; if (o.material.map) o.material.map.dispose(); o.material.map = new t.Texture(q.el); o.material.map.colorSpace = t.SRGBColorSpace; o.material.map.anisotropy = 8; o.material.map.needsUpdate = true; o.material.needsUpdate = true; }
+            o.position.y = q.y; o.scale.set(q.w, 1, q.d); put(m.c, g + (m.alt || 0), m.s || 1, m.rot, cap.scene);
+          }
         });
+        if (walk) takePictures(ren, gl);
         ren.resetState();
       },
     };
   }
 
+  // ---------- The model from above, as a picture ----------
+  // The small window of a walk shows the whole model from outside, or one floor from above: a picture that is made once
+  // (v.pics) with the renderer of the map, so walking stays as light as it was.
+  const OLD = /(^|[_ ])(existing|context)|קיים/i; // what stands there today, around the project
+  const PIC = 1600; // pixels, the long side
+  function isOld(o, v) { for (let x = o; x && x !== v.base; x = x.parent) if (OLD.test(x.name)) return true; return [].concat(o.material).every((x) => OLD.test(x.name)); }
+  // What a cut at the height y (in the model's own units) goes through, filled as in a plan: a see-through canvas, and
+  // its place. The walls of a model are hollow, and often without a top or a bottom, so the filling is worked out from
+  // their sides: along each row of pixels, a side that faces left goes into a wall and one that faces right goes out.
+  function section(v, y) {
+    v.cuts = v.cuts || new Map(); const key = y.toFixed(2); if (v.cuts.has(key)) return v.cuts.get(key);
+    const t = T3, [w, , d] = v.size, S = Math.min(3200 / Math.max(w, d), 60 / guessScale(v.size) / guessScale(v.size)), W = Math.max(1, Math.ceil(w * S)), H = Math.max(1, Math.ceil(d * S)), parts = new Map();
+    const a = new t.Vector3(), b = new t.Vector3(), c = new t.Vector3(), box = new t.Box3();
+    v.base.updateMatrixWorld(true);
+    v.base.traverse((o) => {
+      if (!o.isMesh || [].concat(o.material).every((x) => x.transparent)) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (box.min.y > y || box.max.y < y) return;
+      // One body with a few materials comes as a few meshes, side by side under one parent.
+      const home = o.parent && o.parent.children.every((x) => x.isMesh) ? o.parent : o; if (!parts.has(home)) parts.set(home, { segs: [], old: isOld(o, v) });
+      const segs = parts.get(home).segs, pos = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : pos.count, flip = o.matrixWorld.determinant() < 0 ? -1 : 1;
+      const at = (i, q) => q.fromBufferAttribute(pos, ix ? ix.getX(i) : i).applyMatrix4(o.matrixWorld);
+      for (let i = 0; i + 2 < n; i += 3) {
+        at(i, a); at(i + 1, b); at(i + 2, c); const p = [];
+        [[a, b], [b, c], [c, a]].forEach(([q, r]) => { if ((q.y > y) !== (r.y > y)) { const f = (y - q.y) / (r.y - q.y); p.push((q.x + (r.x - q.x) * f + w / 2) * S, (q.z + (r.z - q.z) * f + d / 2) * S); } });
+        if (p.length < 4) continue;
+        const nx = ((b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y)) * flip; // which way the side faces
+        if (nx) segs.push(p[0], p[1], p[2], p[3], nx < 0 ? 1 : -1);
+      }
+    });
+    const el = document.createElement('canvas'); el.width = W; el.height = H; const g = el.getContext('2d');
+    Array.from(parts.values()).sort((p, q) => q.old - p.old).forEach(({ segs, old }) => {
+      const rows = new Map(); g.fillStyle = old ? '#a3aab4' : '#29364a';
+      for (let i = 0; i < segs.length; i += 5) {
+        const [x0, z0, x1, z1, way] = segs.slice(i, i + 5), lo = Math.min(z0, z1), hi = Math.max(z0, z1);
+        for (let r = Math.max(0, Math.ceil(lo - 0.5)); r + 0.5 < hi && r < H; r++) { if (!rows.has(r)) rows.set(r, []); rows.get(r).push([x0 + (x1 - x0) * (r + 0.5 - z0) / (z1 - z0), way]); }
+      }
+      rows.forEach((l, r) => {
+        if (l.reduce((q, x) => q + x[1], 0)) return; // an open body has no inside
+        l.sort((p, q) => p[0] - q[0]); let on = 0, from = 0;
+        l.forEach(([x, way]) => { const was = on; on += way; if (was <= 0 && on > 0) from = x; else if (was > 0 && on <= 0) g.fillRect(from, r, x - from, 1); });
+      });
+    });
+    const out = { el, x: -w / 2, z: -d / 2, w, d, y }; if (v.cuts.size > 6) v.cuts.clear(); v.cuts.set(key, out); return out;
+  }
+  function takePictures(ren, gl) {
+    const p = proj(active), m = p && p.map.model, v = m && !m.hide && models.get(modelKey(m)); if (!v || !v.stage) return;
+    const l = levels(p).find((f) => f.id === pip.level), key = l ? l.id : ''; if (l && !l.own) return;
+    v.pics = v.pics || {}; if (v.pics[key]) return;
+    const depth = gl.getParameter(gl.DEPTH_RANGE); gl.depthRange(0, 1);
+    try { v.pics[key] = picture(ren, v, m, l ? ownFloors(v).find((f) => f.id === l.id).y : null); } catch (e) { console.warn('picture', e); v.pics[key] = { err: true }; }
+    gl.depthRange(depth[0], depth[1]);
+    setTimeout(drawPip, 0); map.triggerRepaint(); // the shadows are drawn again for the walk itself
+  }
+  // y: the floor, or null for the whole model, from the height of a drone in front of its main side.
+  function picture(ren, v, m, y) {
+    const t = T3, k = m.s || 1, top = y === null ? null : y + CUT / k, scene = v.stage.scene, box = new t.Box3(), one = new t.Box3(), all = [], b = rad(front(m, v).b);
+    v.base.updateMatrixWorld(true);
+    v.base.traverse((o) => { if (o.isMesh) all.push({ o, old: isOld(o, v) || o === v.stage.slab }); });
+    const mine = all.filter((x) => !x.old); (mine.length ? mine : all).forEach((x) => box.union(one.setFromObject(x.o)));
+    const mid = box.getCenter(new t.Vector3()), size = box.getSize(new t.Vector3()), reach = Math.hypot(...v.size) * 1.2;
+    const eye = y === null ? new t.Vector3(-Math.sin(b + 0.5) * 0.8, 0.6, Math.cos(b + 0.5) * 0.8) : new t.Vector3(0, 1, 0); // from the middle to the camera
+    const cam = new t.OrthographicCamera(-1, 1, 1, -1, 0, reach * 2); cam.position.copy(mid).addScaledVector(eye, reach);
+    cam.up.set(0, y === null ? 1 : 0, y === null ? 0 : -1); cam.lookAt(mid); cam.updateMatrixWorld(true);
+    const right = new t.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new t.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const span = (d) => (Math.abs(d.x) * size.x + Math.abs(d.y) * size.y + Math.abs(d.z) * size.z) * 1.08;
+    const w = span(right), h = span(up), W = Math.round(PIC * Math.min(1, w / h)), H = Math.round(PIC * Math.min(1, h / w));
+    cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2; cam.updateProjectionMatrix();
+    const HALF = 1016, color = new t.WebGLRenderTarget(W, H, { type: HALF, samples: 4 }), out = new t.WebGLRenderTarget(W, H);
+    const bg = new t.Vector3(0.86, 0.89, 0.92), flat = new t.Scene();
+    const quad = new t.Mesh(new t.PlaneGeometry(2, 2), new t.ShaderMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false, uniforms: { a: { value: color.texture }, bg: { value: bg }, toneMappingExposure: { value: 1 } },
+      vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `#include <tonemapping_pars_fragment>
+        uniform sampler2D a; uniform vec3 bg; varying vec2 u;
+        void main() { vec4 p = texture2D(a, u); float w = clamp(p.a, 0.0, 1.0);
+          vec3 q = NeutralToneMapping(p.rgb / max(w, 0.001)); q = mix(q * 12.92, 1.055 * pow(max(q, vec3(0.0)), vec3(0.41666)) - 0.055, step(0.0031308, q));
+          q = mix(bg, q, w); gl_FragColor = vec4(q, 1.0); }`,
+    }));
+    quad.frustumCulled = false; flat.add(quad);
+    const px = new Uint8Array(W * H * 4), was = ren.getClearAlpha();
+    try {
+      v.stage.light(m, top !== null);
+      ren.setClearAlpha(0); ren.clippingPlanes = top === null ? [] : [new t.Plane(new t.Vector3(0, -1, 0), top)];
+      ren.setRenderTarget(color); ren.clear(); ren.render(scene, cam); ren.clippingPlanes = [];
+      ren.setRenderTarget(out); ren.clear(); ren.render(flat, new t.Camera()); ren.readRenderTargetPixels(out, 0, 0, W, H, px);
+    } finally {
+      ren.clippingPlanes = []; ren.setRenderTarget(null); ren.setClearAlpha(was);
+      [color, out, quad.geometry, quad.material].forEach((x) => x.dispose());
+    }
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), d = g.createImageData(W, H); for (let r = 0; r < H; r++) d.data.set(px.subarray((H - 1 - r) * W * 4, (H - r) * W * 4), r * W * 4);
+    g.putImageData(d, 0, 0);
+    if (top !== null) { const q = section(v, top); g.imageSmoothingQuality = 'high'; g.drawImage(q.el, (q.x - mid.x + w / 2) / w * W, (q.z - mid.z + h / 2) / h * H, q.w / w * W, q.d / h * H); }
+    return { el: c, w, h, mid, right, up, eye };
+  }
+  // A place on the map in the axes of something that lies at c, turned by rot: [meters right, meters up].
+  const inside = (c, rot, q) => { const d = metersBetween(c, q), a = rad(rot || 0); return [d[0] * Math.cos(a) - d[1] * Math.sin(a), d[0] * Math.sin(a) + d[1] * Math.cos(a)]; };
+  // The picture of the open level: its element, a place on the map -> [0..1, 0..1] in it, and back.
+  function pipView() {
+    const p = proj(active), m = p && p.map.model, v = m && !m.hide && models.get(modelKey(m)), f = p && levels(p).find((x) => x.id === pip.level);
+    if (f && !f.own) {
+      const h = f.w * f.ih / f.iw; pip.imgs = pip.imgs || {}; let el = pip.imgs[f.img];
+      if (!el) { el = pip.imgs[f.img] = new Image(); host.photo(f.img).then((d) => { if (d) el.src = d; }); }
+      return { el, f, ratio: f.iw / f.ih, to: (q) => { const [x, y] = inside(f.c, f.rot, q); return [0.5 + x / f.w, 0.5 - y / h]; }, from: (a, b) => local(f.c, f.rot || 0, (a - 0.5) * f.w, (0.5 - b) * h) };
+    }
+    const g = v && v.pics && v.pics[f ? f.id : '']; if (!g || g.err) return g ? { err: true } : null;
+    const k = m.s || 1, y = f ? (f.alt - (m.alt || 0)) / k : 0;
+    return {
+      el: g.el, f, ratio: g.w / g.h,
+      to: (q) => { const [x, u] = inside(m.c, m.rot, q), d = new T3.Vector3(x / k, y, -u / k).sub(g.mid); return [0.5 + d.dot(g.right) / g.w, 0.5 - d.dot(g.up) / g.h]; },
+      from: (a, b) => { const q = g.mid.clone().addScaledVector(g.right, (a - 0.5) * g.w).addScaledVector(g.up, (0.5 - b) * g.h); q.addScaledVector(g.eye, (y - q.y) / g.eye.y); return local(m.c, m.rot || 0, q.x * k, -q.z * k); },
+    };
+  }
+  function drawPip() {
+    const el = $('.fm-pip'), p = walk && proj(active), all = p ? levels(p) : [], m = p && p.map.model, solid = !!(m && !m.hide);
+    el.hidden = !p || !(all.length || solid); if (el.hidden) return;
+    if (pip.level && !all.some((f) => f.id === pip.level)) pip.level = '';
+    if (!solid && !pip.level) pip.level = all[0].id; // there is no model to see from outside
+    el.classList.toggle('big', pip.big && !pip.shut); el.classList.toggle('shut', pip.shut);
+    const list = (solid ? [{ id: '', name: 'מבחוץ' }] : []).concat(all);
+    const html = `<div class="fm-ph"><button type="button" class="fm-pt" data-f="pipshut" aria-expanded="${!pip.shut}"><span>${pip.shut ? '◂' : '▾'}</span> 🏠 תצוגת פנים</button>${pip.shut ? '' : `<button type="button" class="fm-x" data-f="pipbig" title="${pip.big ? 'הקטנה' : 'הגדלה'}" aria-label="${pip.big ? 'הקטנת החלון' : 'הגדלת החלון'}">${pip.big ? '✕' : '⤢'}</button>`}</div>
+      ${pip.shut ? '' : `<div class="fm-fl" role="group" aria-label="מה לראות בחלון">${list.map((f) => `<button type="button" class="fm-ch${f.id === pip.level ? ' on' : ''}" aria-pressed="${f.id === pip.level}" data-level="${esc(f.id)}">${esc(f.name)}</button>`).join('')}</div>
+      <div class="fm-pic" dir="ltr"><div class="fm-note" dir="rtl">מכין את התצוגה...</div><i class="fm-me" hidden></i></div>
+      <div class="fm-pf"><small>${pip.level ? 'לחיצה על התכנית מעבירה לשם' : 'לחיצה על התמונה חוזרת לחזית'}</small>${solid ? '<button type="button" class="fm-link" data-f="setfront" title="ההליכה בפרויקט הזה תתחיל מהמקום ומהכיוון של עכשיו, לכל המשתמשים">📌 להתחיל מכאן תמיד</button>' : ''}</div>`}`;
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
+    if (pip.shut) return;
+    const box = el.querySelector('.fm-pic'), g = pipView(), note = box.querySelector('.fm-note');
+    note.hidden = !!(g && g.el); if (g && g.err) note.textContent = 'התצוגה לא נוצרה במכשיר הזה';
+    if (g && g.el && g.el.parentNode !== box) { box.querySelectorAll('canvas, img').forEach((x) => x.remove()); box.prepend(g.el); }
+    box.style.aspectRatio = g && g.ratio ? String(g.ratio) : '1.45'; box.style.setProperty('--r', g && g.ratio ? g.ratio : 1.45);
+    if (!g) map.triggerRepaint(); // makes the picture
+    pipMe();
+  }
+  // Where the walker stands and looks, on the picture.
+  function pipMe() {
+    const me = $('.fm-pip .fm-me'); if (!me || !walk) return;
+    const g = pipView(); me.hidden = !(g && g.el); if (me.hidden) return;
+    const at = [walk.lng, walk.lat], a = g.to(at), b = g.to(local(at, walk.bearing, 0, 1)), off = a.some((x) => x < 0.03 || x > 0.97);
+    me.style.left = clamp(a[0], 0.03, 0.97) * 100 + '%'; me.style.top = clamp(a[1], 0.03, 0.97) * 100 + '%';
+    me.style.setProperty('--a', Math.atan2(b[1] - a[1], (b[0] - a[0]) * g.ratio) + Math.PI / 2 + 'rad');
+    me.classList.toggle('off', off || (!!g.f && Math.abs(walk.ground - (g.f.alt || 0)) > 1.5)); // outside the picture, or on another floor
+  }
+  function pipClick(e) {
+    const box = e.target.closest('.fm-pic'), g = box && walk && pipView(); if (!g || !g.el) return;
+    if (!g.f) { toFront(); return; }
+    const r = box.getBoundingClientRect(), p = proj(active), m = p.map.model, v = m && !m.hide && models.get(modelKey(m));
+    [walk.lng, walk.lat] = g.from((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    walk.ground = onSlab(g.f, m, v && v.base ? v : null); walk.alt = 1.7; walk.pitch = 85; if (v && v.base) walk.bearing = open(m, v, walk); pip.big = false; drawPip(); look();
+  }
+  // The direction with the most room to look into, so that a jump into a room does not end facing its wall.
+  function open(m, v, w) {
+    const k = m.s || 1, [x, u] = inside(m.c, m.rot, [w.lng, w.lat]), ray = new T3.Raycaster(), eye = new T3.Vector3(x / k, (w.ground + w.alt - (m.alt || 0)) / k, -u / k); let best = w.bearing, far = 0;
+    ray.far = 40 / k;
+    for (let i = 0; i < 16; i++) {
+      const b = w.bearing + i * 22.5, a = rad(b - (m.rot || 0)); ray.set(eye, new T3.Vector3(Math.sin(a), 0, -Math.cos(a)));
+      const h = ray.intersectObject(v.base, true)[0], d = h ? h.distance : ray.far; if (d > far * 1.1) { far = d; best = b; }
+    }
+    return best;
+  }
+
   // ---------- Walking inside the project ----------
+  // The place in front of the main side of a model, in its own axes. Until it is set: from the south, all of it in view.
+  function front(m, v) {
+    if (m.front) return m.front;
+    const k = m.s || 1, back = Math.hypot(v.size[0], v.size[2]) / 2 * k + clamp(v.size[1] * k * 1.2, 8, 60), a = rad(m.rot || 0);
+    return { r: back * Math.sin(a), u: -back * Math.cos(a), b: -(m.rot || 0), h: m.alt || 0 };
+  }
+  function toFront() {
+    const m = proj(active).map.model, v = m && models.get(modelKey(m)); if (!walk || !v || !v.size) return;
+    // On a narrow screen it stands further back, so that all of the building is seen there too.
+    const f = front(m, v), box = $('.fm-map'), tall = box.clientWidth < box.clientHeight, more = f.pin ? 0 : Math.hypot(f.r, f.u) * (clamp(1.5 * box.clientHeight / box.clientWidth, 1, 1.9) - 1), a = rad(f.b), c = local(m.c, m.rot || 0, f.r - Math.sin(a) * more, f.u - Math.cos(a) * more);
+    Object.assign(walk, { lng: c[0], lat: c[1], alt: 1.7, ground: f.h || 0, bearing: f.b + (m.rot || 0), pitch: f.pin ? 88 : tall ? 94 : 91 }); look();
+  }
+  function setFront() {
+    const m = proj(active).map.model, v = m && models.get(modelKey(m)); if (!walk || !v || !v.size) return;
+    const [r, u] = inside(m.c, m.rot, [walk.lng, walk.lat]);
+    m.front = { r: round(r, 2), u: round(u, 2), b: round(norm360(walk.bearing - (m.rot || 0)), 1), h: round(walk.ground, 2), pin: true };
+    if (v.pics) delete v.pics['']; host.save(); drawPip(); host.toast('ההליכה תתחיל מכאן');
+  }
   function startWalk() {
     const p = proj(active); if (!p || !at(p)) return;
-    stopEdit(); const f = floorOf(p);
-    // It starts a little south of the project, looking at it.
-    const m = p.map, mo = m.model && !m.model.hide && models.get(modelKey(m.model)), c = mo && mo.size ? m.model.c : m.plan && !m.plan.hide ? m.plan.c : at(p);
-    const back = mo && mo.size ? Math.hypot(mo.size[0], mo.size[2]) / 2 * (m.model.s || 1) + clamp(mo.size[1] * (m.model.s || 1) * 1.2, 8, 60) : 25;
+    stopEdit(); const open = floorOf(p), f = open && open.img ? open : null; // on a plan that was added: in the middle of it
+    const m = p.map, mo = m.model && !m.model.hide && models.get(modelKey(m.model)), solid = mo && mo.size;
     map.stop();
-    const s = f ? f.c : local(c, 0, 0, -back); // on an open floor: in the middle of it
-    walk = { lng: s[0], lat: s[1], alt: 1.7, ground: f ? onSlab(f, m.model, mo && mo.base ? mo : null) : (mo && mo.size && m.model.alt) || 0, bearing: f ? f.rot || 0 : 0, pitch: f ? 74 : 88, keys: new Set(), last: 0 };
+    const s = f ? f.c : local(m.plan && !m.plan.hide ? m.plan.c : at(p), 0, 0, -25);
+    walk = { lng: s[0], lat: s[1], alt: 1.7, ground: f ? onSlab(f, m.model, mo && mo.base ? mo : null) : 0, bearing: f ? f.rot || 0 : 0, pitch: f ? 74 : 88, keys: new Set(), last: 0 };
+    pip = { level: open ? open.id : '', big: false, shut: false };
     ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard', 'boxZoom'].forEach((h) => map[h].disable());
     map.setMaxPitch(130); map.setMaxZoom(26); map.setCenterClampedToGround(false);
     setLand(); root.classList.add('walking'); $('.fm-walk').hidden = false;
-    drawPins(); bar(); overlays(); look();
+    drawPins(); bar(); overlays(); if (solid && !f) toFront(); else look();
+    drawPip();
     msg(matchMedia('(pointer: coarse)').matches ? 'החצים להליכה, גרירה על המסך להסתכלות, ⬆ ⬇ לשינוי גובה' : 'חצים או WASD להליכה, גרירה בעכבר להסתכלות, גלגלת לקדימה ואחורה, Q / E לשינוי גובה', 6000);
   }
   const AHEAD = 20;
@@ -744,6 +959,7 @@
     map.transform.overrideNearFarZ(0.25 * px, 2500 * px); // walls right in front of the eyes are not cut
     map.triggerRepaint();
     $('.fm-walk output').textContent = 'גובה ' + round(walk.alt, 1) + ' מ׳';
+    pipMe();
   }
   function step(now) {
     if (!walk) return;
@@ -760,7 +976,7 @@
     if (!walk) return;
     const w = walk; cancelAnimationFrame(w.raf); walk = null;
     ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard', 'boxZoom'].forEach((h) => map[h].enable());
-    root.classList.remove('walking'); $('.fm-walk').hidden = true; msg('');
+    root.classList.remove('walking'); $('.fm-walk').hidden = true; $('.fm-pip').hidden = true; msg('');
     map.transform.clearNearFarZOverride();
     map.jumpTo({ center: [w.lng, w.lat], zoom: 18.5, pitch: 55, bearing: w.bearing, elevation: 0 });
     map.setCenterClampedToGround(true); map.setMaxPitch(80); map.setMaxZoom(23); setLand();
@@ -888,7 +1104,7 @@
   function startEdit(id, tab) {
     const p = proj(id); if (!p || !at(p)) return;
     endWalk(); stopPlacing(); if (edit) stopEdit(); setActive(id);
-    edit = { pid: id, tab: tab || (edit && edit.pid === id && edit.tab) || (floor ? 'inner' : p.map.plan || !p.map.model ? 'plan' : 'model'), marks: [] };
+    edit = { pid: id, tab: tab || (edit && edit.pid === id && edit.tab) || (floors(p).some((f) => f.id === floor) ? 'inner' : p.map.plan || !p.map.model ? 'plan' : 'model'), marks: [] };
     if (edit.tab === 'inner') pickFloor(p); else floor = '';
     bar(); editPanel(); overlays(); go(id, { flat: edit.tab !== 'model' });
   }
@@ -1069,6 +1285,7 @@
     if (d.by) { by = d.by; try { localStorage.setItem('femy-map-by', by); } catch (x) { /* private window */ } drawSide(); return; }
     if (d.fold) { if (folded.has(d.fold)) folded.delete(d.fold); else folded.add(d.fold); drawSide(); return; }
     if (d.floor !== undefined) { if (edit) { stopAlign(); edit.on = ''; openFloor(d.floor); editPanel(); } else openFloor(d.floor); return; }
+    if (d.level !== undefined) { pip.level = d.level; drawPip(); return; }
     if (d.tab && edit) { stopAlign(); edit.tab = d.tab; if (d.tab === 'inner') pickFloor(proj(edit.pid)); else floor = ''; drawPins(); editPanel(); overlays(); return; }
     if (d.show && p) { const o = p.map[d.show]; if (o.hide) delete o.hide; else o.hide = true; host.save(); bar(); overlays(); return; }
     if (d.del && edit) {
@@ -1084,6 +1301,9 @@
       case 'close': close(); break;
       case 'd3': if (ready) toggle3d(); break;
       case 'walk': startWalk(); break;
+      case 'pipbig': pip.big = !pip.big; drawPip(); break;
+      case 'pipshut': pip.shut = !pip.shut; drawPip(); break;
+      case 'setfront': setFront(); break;
       case 'unwalk': endWalk(); near(); break;
       case 'edit': startEdit(active); break;
       case 'done': stopEdit(); near(); break;
