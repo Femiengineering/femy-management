@@ -2189,6 +2189,15 @@ html.fm-lock { overflow: hidden; }
 .fm-h { z-index: 3; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid var(--primary); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; cursor: grab; box-shadow: 0 2px 8px rgba(0,0,0,.4); touch-action: none; }
 .fm-h.rt { background: var(--primary); color: #fff; }
 .fm-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--red); border: 2px solid #fff; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .85; } .fm-dot.to { background: var(--green); }
+.fm-pip { position: absolute; top: 54px; inset-inline-start: calc(10px + var(--sd, 0px)); z-index: 4; width: 310px; display: flex; flex-direction: column; gap: 7px; background: rgba(255,255,255,.97); border-radius: 12px; padding: 8px 10px; box-shadow: 0 4px 18px rgba(16,24,40,.32); }
+.fm-pip.shut { width: auto; } .fm-pip.big { width: min(calc(100% - 20px - var(--sd, 0px)), 1100px); z-index: 6; }
+.fm-ph, .fm-pf { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .fm-pf small { color: var(--muted); font-size: 12px; } .fm-pf .fm-link { font-size: 12px; padding: 0; }
+.fm-pt { border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 700; padding: 3px 0; cursor: pointer; } .fm-pt span { color: var(--muted); }
+.fm-ph .fm-x { font-size: 16px; line-height: 1; }
+.fm-pic { position: relative; width: 100%; max-width: calc((100vh - 210px) * var(--r, 1.45)); margin-inline: auto; border-radius: 8px; overflow: hidden; background: #e6ebf0; cursor: pointer; } .fm-pic canvas, .fm-pic img { display: block; width: 100%; height: 100%; } .fm-pic .fm-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.fm-me { position: absolute; width: 0; height: 0; pointer-events: none; transform: rotate(var(--a, 0rad)); }
+.fm-me::before { content: ''; position: absolute; left: -9px; top: -24px; border: 9px solid transparent; border-top: 18px solid rgba(217,45,32,.45); border-bottom: 0; } .fm-me::after { content: ''; position: absolute; left: -7px; top: -7px; width: 10px; height: 10px; border-radius: 50%; background: #d92d20; border: 2px solid #fff; box-shadow: 0 0 4px rgba(0,0,0,.5); }
+.fm-me.off { opacity: .55; }
 .fm-walk { position: absolute; bottom: 44px; inset-inline: calc(16px + var(--sd, 0px)) 16px; z-index: 4; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; } .fm-walk > * { pointer-events: auto; }
 .fm-pad { display: grid; grid-template-columns: repeat(3, 48px); gap: 5px; } .fm-pad [data-k="up"] { grid-column: 2; } .fm-pad [data-k="left"] { grid-column: 1; }
 .fm-pad button, .fm-alt button { height: 48px; border: 0; border-radius: 10px; background: rgba(255,255,255,.9); font-size: 18px; cursor: pointer; box-shadow: 0 1px 5px rgba(0,0,0,.3); touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -2204,6 +2213,7 @@ html.fm-lock { overflow: hidden; }
   .fm-bar { max-width: calc(100% - 20px); }
   .fm-top .fm-sp { display: none; } .fm-top .fm-b, .fm-top .fm-seg button { padding-inline: 7px; font-size: 12.5px; }
   .fm-find .input { font-size: 16px; }
+  .fm-pip { top: calc(54px + env(safe-area-inset-top)); width: 184px; } .fm-pip.big { width: calc(100% - 20px); } .fm-pip:not(.big) .fm-pf small { display: none; }
   .fm-walk { flex-wrap: wrap; }
 }
 </style>
@@ -9414,8 +9424,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     try { list = (await (await fetch('projects/drive-projects.json', { cache: 'no-cache' })).json()).mapModels; } catch (e) { mapModelsDone = false; return; }
     let n = 0;
     (list || []).forEach((x) => {
-      const p = byId(db.projects, x.id); if (!p || (p.map && p.map.set === x.set)) return;
+      const p = byId(db.projects, x.id); if (!p || (p.map && p.map.set === x.set && !(p.map.model && p.map.model.name === x.model.name && x.model.front && !p.map.model.front))) return;
       const old = p.map && p.map.model, m = Object.assign({}, x.model);
+      if (p.map && p.map.set === x.set) { old.front = m.front; n++; return; } // it was placed before the start of the walk was known
       if (old && old.name !== m.name) return; // another model was chosen for it
       if (old) m.id = old.id.startsWith('local-') ? m.id : old.id;
       p.map = Object.assign({ lng: x.model.c[0], lat: x.model.c[1] }, p.map, { model: m, set: x.set }); n++;
