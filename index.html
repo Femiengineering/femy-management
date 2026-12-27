@@ -401,6 +401,9 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-pics-grid { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding: 10px 16px 24px; }
 .crep-pg { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .crep-pg img { max-width: 240px; max-height: 180px; border-radius: 4px; background: #fff; cursor: pointer; }
+.crep-sp-b { overflow: auto; max-height: calc(100vh - 70px); padding-top: 8px; } .crep-sp-b h4 { color: #fff; text-align: center; margin: 12px 16px 0; } .crep-sp-more { text-align: center; padding: 6px 0 20px; }
+button.crep-pg { position: relative; border: 0; background: none; padding: 4px; border-radius: 8px; cursor: pointer; outline: 3px solid transparent; } button.crep-pg.sel { outline-color: #3b9cff; } button.crep-pg.sel::after { content: '✓'; position: absolute; top: 8px; left: 8px; width: 26px; height: 26px; border-radius: 50%; background: #1d7fe0; color: #fff; font-weight: 700; line-height: 26px; }
+.crep-sp-b .crep-pg-empty { margin: 24px auto; }
 .crep-pg-empty { color: #fff; font-size: 15px; max-width: 520px; text-align: center; line-height: 1.6; }
 .crep-picbar { display: inline-flex; gap: 3px; }
 .crep-pics { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 4px; }
@@ -6268,7 +6271,7 @@ html.fm-lock { overflow: hidden; }
   // The file's pictures from Google's web page version of the whole file: only for drawings, which have no link.
   // -> { picture's id: data: link }. Read once for each state of the file.
   function repPicPage(name, live) {
-    const st = repSt(name), docId = (clientRep(name) || {}).docId;
+    const st = repSt(name), docId = live.docId || (clientRep(name) || {}).docId;
     if (st.picPage && st.picPage.rev === live.rev) return st.picPage.p;
     const p = (async () => {
       const d = new DOMParser().parseFromString(new TextDecoder().decode(await G.drive.exportFile(docId, 'text/html')), 'text/html'), out = {};
@@ -6284,9 +6287,10 @@ html.fm-lock { overflow: hidden; }
     return p;
   }
   // A picture itself -> { blob, url } or null. Pictures asked for together are loaded together.
+  // live.docId: the document, when it is not the one that is edited (the status a summary takes pictures from).
   let picQueue = null, picChain = Promise.resolve();
   function repPicGet(name, live, id) {
-    const docId = (clientRep(name) || {}).docId, x = live.pics[id] || live.floats[id]; if (!x || !docId) return Promise.resolve(null);
+    const docId = live.docId || (clientRep(name) || {}).docId, x = live.pics[id] || live.floats[id]; if (!x || !docId) return Promise.resolve(null);
     const k = picKeyOf(docId, id, x); if (picMem.has(k)) return Promise.resolve(picMem.get(k));
     const p = new Promise((res) => {
       const job = { name, live, id, x, k, docId, res };
@@ -6323,7 +6327,7 @@ html.fm-lock { overflow: hidden; }
   function repPicShow(im, name, live, id) {
     const bad = () => { const s = document.createElement('span'); s.className = 'crep-draw'; s.innerHTML = '🖼️ התמונה לא נטענה<br>נראית בתצוגה המקדימה'; im.replaceWith(s); };
     const put = (v) => { if (v) { im.onerror = bad; im.alt = 'תמונה מהקובץ'; im.classList.remove('wait'); im.src = v.url; } else if (im.isConnected) bad(); };
-    const x = live.pics[id] || live.floats[id], v = x && picMem.get(picKeyOf((clientRep(name) || {}).docId, id, x));
+    const x = live.pics[id] || live.floats[id], v = x && picMem.get(picKeyOf(live.docId || (clientRep(name) || {}).docId, id, x));
     if (v && v.url) { put(v); return; }
     im.alt = 'טוען את התמונה...'; im.classList.add('wait');
     repPicGet(name, live, id).then(put).catch(bad);
@@ -6604,7 +6608,58 @@ html.fm-lock { overflow: hidden; }
   function repPicSource(name, key, anchor) {
     if (!anchor) { repPicAdd(name, key); return; }
     setTimeout(() => mbMenu(anchor, [{ label: '📷 צילום', fn: () => repPicAdd(name, key, true) }, { label: '🖼 מהגלריה', fn: () => repPicAdd(name, key) }]
-      .concat(repPicProjs(name).length ? [{ label: '🗂 מתמונות הפרויקט', fn: () => repPicProj(name, key, anchor) }] : []), { align: 'end', title: 'הוספת תמונה:' }), 0);
+      .concat(repPicProjs(name).length ? [{ label: '🗂 מתמונות הפרויקט', fn: () => repPicProj(name, key, anchor) }] : [])
+      .concat(repStatPics(name) ? [{ label: '📥 מהסטטוס האחרון', fn: () => repStatusPick(name, key) }] : []), { align: 'end', title: 'הוספת תמונה:' }), 0);
+  }
+  // A meeting summary of a client that has a status report: its pictures can be taken into the summary's sections.
+  const repStatPics = (name) => !!(GOOGLE && CDoc && slotIsMeet(name) && statusForMeet(name));
+  // The cell of the section's text, for the section that a row is in ('' when it is in none).
+  const repStatKey = (name, i, ri) => { const r = clientRep(name), l = r && r.blocks && repStatPics(name) ? CDoc.textCells(r.blocks).filter((x) => x.i === i && (x.ri === ri || x.rows.includes(ri))) : []; return ((l.find((x) => x.row) || l[0]) || {}).key || ''; };
+  // The pictures of the same section in the latest status, already chosen; the status's other pictures are under them.
+  async function repStatusPick(name, key) {
+    const s = statusForMeet(name), r = clientRep(name); if (!s || !r || !r.blocks) return;
+    const [bi, ri] = key.split('.').map(Number), own = CDoc.textCells(r.blocks).filter((x) => x.i === bi && (x.ri === ri || x.rows.includes(ri))), sec = own.find((x) => x.row) || own[0];
+    const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb crep-sp';
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">📥 ${sec ? esc(sec.name) + ' · ' : ''}תמונות מ${esc(s.title)}</span><button type="button" class="lb-mk lb-pri" data-spadd disabled>הוספה</button><button type="button" class="lb-x" title="סגירה">✕</button></div>
+      <div class="crep-sp-b"><div class="crep-pg-empty">טוען את התמונות מהסטטוס...</div></div>`;
+    document.body.appendChild(bg);
+    const close = () => { document.removeEventListener('keydown', esck, true); if (bg.parentNode) bg.parentNode.removeChild(bg); };
+    const esck = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', esck, true);
+    $('.lb-x', bg).addEventListener('click', close);
+    const box = $('.crep-sp-b', bg), addB = $('[data-spadd]', bg);
+    let from, list;
+    try {
+      await G.token();
+      // Pictures that were just added to the status on the site and are not in its file yet are written first.
+      const sr = clientRep(s.k); if (sr && sr.docId === s.id && Object.keys(repPlans(s.k)).length) await repPicFlush(s.k);
+      from = CDoc.fromDoc(await G.docs.get(s.id)); from.docId = s.id;
+      list = CDoc.statusPics(r.blocks, from);
+    } catch (e) { box.innerHTML = `<div class="crep-pg-empty">התמונות לא נטענו מהסטטוס: ${esc(docsErr(e))}</div>`; return; }
+    if (!bg.isConnected) return;
+    const mine = list.filter((x) => x.i === bi && x.rows.includes(ri)), rest = list.filter((x) => !mine.includes(x)), chosen = new Set([].concat(...mine.map((x) => x.ids)));
+    const grid = (x) => `<div class="crep-pics-grid">${x.ids.map((id) => `<button type="button" class="crep-pg${chosen.has(id) ? ' sel' : ''}" data-spid="${esc(id)}" aria-pressed="${chosen.has(id)}"><img alt="" data-picid="${esc(id)}"></button>`).join('')}</div>`;
+    const show = (el) => $$('img[data-picid]', el).forEach((im) => repPicShow(im, s.k, from, im.dataset.picid));
+    box.innerHTML = (mine.length ? mine.map(grid).join('') : `<div class="crep-pg-empty">${list.length ? 'אין בסטטוס תמונות בסעיף הזה.' : 'אין תמונות בסטטוס האחרון.'}</div>`)
+      + (rest.length ? `<div class="crep-sp-more"><button type="button" class="btn sm" data-spmore>תמונות מסעיפים אחרים בסטטוס (${rest.reduce((n, x) => n + x.ids.length, 0)})</button></div>` : '');
+    show(box);
+    const count = () => { addB.disabled = !chosen.size; addB.textContent = chosen.size ? 'הוספה (' + chosen.size + ')' : 'הוספה'; }; count();
+    box.addEventListener('click', (e) => {
+      const more = e.target.closest('[data-spmore]');
+      if (more) { const d = document.createElement('div'); d.innerHTML = rest.map((x) => `<h4>${esc(x.name || 'מחוץ לסעיפים')}</h4>${grid(x)}`).join(''); more.parentNode.replaceWith(d); show(d); return; }
+      const b = e.target.closest('[data-spid]'); if (!b) return;
+      const id = b.dataset.spid, on = !chosen.has(id); if (on) chosen.add(id); else chosen.delete(id);
+      b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); count();
+    });
+    addB.addEventListener('click', async () => {
+      const ids = [].concat(...mine.concat(rest).map((x) => x.ids)).filter((id) => chosen.has(id)); if (!ids.length) return;
+      addB.disabled = true; addB.textContent = 'טוען...';
+      const got = await Promise.all(ids.map((id) => repPicGet(s.k, from, id).catch(() => null))); if (!bg.isConnected) return;
+      const files = got.filter((g) => g && g.blob).map((g) => new File([g.blob], 'status.jpg', { type: g.blob.type || 'image/jpeg' }));
+      close();
+      if (files.length < ids.length) toast(files.length ? (ids.length - files.length) + ' מהתמונות לא נטענו מהסטטוס' : 'התמונות לא נטענו מהסטטוס. נסו שוב בעוד רגע');
+      if (files.length) repPicPut(name, key, files);
+    });
   }
   // The project's documentation photos in Drive: chosen ones go through the photo editor and into the file.
   async function repDrivePick(name, key, pj) {
@@ -6660,10 +6715,10 @@ html.fm-lock { overflow: hidden; }
     return (many ? `<span class="pi-phpos pi-phnav"><button type="button" class="btn sm" data-pnav="-1" title="התמונה הקודמת">›</button><b>תמונה ${items.indexOf(cur) + 1} מתוך ${items.length}</b><button type="button" class="btn sm" data-pnav="1" title="התמונה הבאה">‹</button></span>` : '')
       + `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${cur.left ? '' : ' primary'}" data-ppos="">⬇ מתחת למלל</button><button type="button" class="btn sm${cur.left ? ' primary' : ''}" data-ppos="left">⬅ משמאל למלל</button>${many && !same ? '<button type="button" class="btn sm" data-pposall title="המיקום של התמונה הזו לכל התמונות כאן">לכל התמונות</button>' : ''}</span>`
       + `<span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-psz="-10" title="הקטנה">−</button><b>${picPct(u, cur)}%</b><button type="button" class="btn sm" data-psz="10" title="הגדלה">+</button></span>`
-      + `<span class="pi-phpos"><button type="button" class="btn sm" data-pcam>📷 צילום</button><button type="button" class="btn sm" data-pgal>🖼 מהגלריה</button>${repPicProjs(name).length ? '<button type="button" class="btn sm" data-pproj title="בחירה מהתמונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>' : ''}</span>`;
+      + `<span class="pi-phpos"><button type="button" class="btn sm" data-pcam>📷 צילום</button><button type="button" class="btn sm" data-pgal>🖼 מהגלריה</button>${repPicProjs(name).length ? '<button type="button" class="btn sm" data-pproj title="בחירה מהתמונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>' : ''}${repStatPics(name) ? '<button type="button" class="btn sm" data-pstat title="התמונות של אותו הסעיף בסטטוס האחרון">📥 תמונות מהסטטוס</button>' : ''}</span>`;
   }
   function repPicClick(name, e) {
-    const bt = e.target.closest('[data-picdel], [data-picmk], [data-pcur], [data-picadd], [data-piczoom], .crep-popt button'), box = bt && bt.closest('[data-pics], [data-pkey]'); if (!box) return;
+    const bt = e.target.closest('[data-picdel], [data-picmk], [data-pcur], [data-picadd], [data-pstat], [data-piczoom], .crep-popt button'), box = bt && bt.closest('[data-pics], [data-pkey]'); if (!box) return;
     e.preventDefault(); e.stopPropagation();
     const st = repSt(name), key = box.dataset.pics || box.dataset.pkey, d = bt.dataset, page = bt.closest('.crep-page'), pc = (st.picCur = st.picCur || {});
     const items = repPicItems(name, key), cur = items.find((x) => x.uid === pc[key]) || items[0], u = st.live && CDoc.unitAt(st.live, key);
@@ -6671,6 +6726,7 @@ html.fm-lock { overflow: hidden; }
     if (d.picdel) { repPicRemove(name, key, d.picdel); return; }
     if (d.picmk) { repPicMark(name, key, d.picmk); return; }
     if (d.picadd != null) { repPicSource(name, key, bt); return; }
+    if (d.pstat != null) { repStatusPick(name, key); return; }
     if (d.pcam != null) { repPicAdd(name, key, true); return; }
     if (d.pgal != null) { repPicAdd(name, key); return; }
     if (d.pproj != null) { repPicProj(name, key, bt); return; }
@@ -6693,17 +6749,20 @@ html.fm-lock { overflow: hidden; }
     }
     // The columns as wide as in the file.
     if (live) $$('table.crep-t[data-tb]', page).forEach((t) => { const w = (live.blocks[t.dataset.tb] || {}).w; $$('col[data-c]', t).forEach((c) => { c.style.width = w && w[c.dataset.c] ? Math.max(8, w[c.dataset.c] * 0.94) + '%' : ''; }); });
+    // In a meeting summary: the cells of the sections' texts, where the status's pictures go.
+    const stat = new Set(live && repStatPics(name) ? CDoc.textCells(r.blocks).filter((x) => !x.row).map((x) => x.key) : []);
     $$('[data-pics]', page).forEach((box) => {
       const key = box.dataset.pics, u = live && CDoc.unitAt(live, key), items = u ? repPicItems(name, key) : [], can = !!u && repPicCan(name, key);
       const cur = items.find((x) => x.uid === (st.picCur || {})[key]) || items[0];
-      const sig = !live ? '' : items.map((x) => [x.uid, x.id || '', x.left ? 1 : 0, Math.round(x.w)].join('@')).join(',') + '|' + (cur ? cur.uid : '') + can + '-';
+      const sig = !live ? '' : items.map((x) => [x.uid, x.id || '', x.left ? 1 : 0, Math.round(x.w)].join('@')).join(',') + '|' + (cur ? cur.uid : '') + can + (stat.has(key) ? 's' : '-');
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
       if (!live) return;
       const many = items.length > 1, cellBox = box.matches('.crep-fl'), cell = cellBox && box.closest('.crep-cell');
       const pic = (x) => `<span class="crep-pic pi-ph${many && can && x === cur ? ' cur' : ''}"><img data-piczoom data-pic="${esc(x.uid)}" title="לחיצה: הגדלה"><button type="button" data-picdel="${esc(x.uid)}" title="הסרת התמונה" aria-label="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-picmk="${esc(x.uid)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ" aria-label="עריכת התמונה">✏️</button>${many && can ? `<button type="button" class="pi-phwhere" data-pcur="${esc(x.uid)}" title="${x.left ? 'משמאל למלל' : 'מתחת למלל'}. לחיצה בוחרת את התמונה כדי לשנות את מיקומה">${x.left ? '⬅' : '⬇'}</button>` : ''}</span>`;
       const left = items.filter((x) => !cell || !can || x.left), under = items.filter((x) => !left.includes(x));
-      box.innerHTML = left.map(pic).join('') + (!cellBox || (!items.length && box.dataset.canadd != null) || (items.length && !can) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן, גם בקובץ">➕ תמונה</button>' : '');
+      box.innerHTML = left.map(pic).join('') + (!cellBox || (!items.length && box.dataset.canadd != null) || (items.length && !can) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן, גם בקובץ">➕ תמונה</button>' : '')
+        + (stat.has(key) && !(can && cur) ? '<button type="button" class="btn sm crep-picadd" data-pstat title="הוספת התמונות של אותו הסעיף בסטטוס האחרון">📥 תמונות מהסטטוס</button>' : '');
       let opt = box.nextElementSibling && box.nextElementSibling.matches('.crep-under') ? box.nextElementSibling : null;
       if (cell && !opt) { opt = document.createElement('div'); opt.className = 'crep-under'; opt.dataset.pkey = key; box.after(opt); }
       if (opt) opt.innerHTML = (under.length ? `<div class="crep-pics">${under.map(pic).join('')}</div>` : '') + (can && cur ? `<div class="crep-popt">${repPicBar(name, key, u, items, cur)}</div>` : '');
@@ -7284,6 +7343,7 @@ html.fm-lock { overflow: hidden; }
         // The section that the row is in: moved whole, with its pictures.
         const [bi, ri] = hid ? ($('[data-addrow]', hid) || { dataset: { addrow: '' } }).dataset.addrow.split('.').map(Number) : [];
         const sec = hid ? repGroup((clientRep(name) || {}).blocks, bi, ri) : null;
+        const statKey = hid ? repStatKey(name, bi, ri) : '';
         const inSec = (d) => !!sec && ri + d >= sec.g.at + (sec.g.head ? 1 : 0) && ri + d < sec.g.at + sec.g.n && !(sec.g.head && ri === sec.g.at);
         const secItems = () => {
           if (!sec || sec.g.fixed || !GOOGLE) return [];
@@ -7298,6 +7358,7 @@ html.fm-lock { overflow: hidden; }
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
           { sep: true }, ...fmtItems, { sep: true }, picItem,
+          statKey ? { label: '📥 תמונות של הסעיף מהסטטוס האחרון', fn: () => repStatusPick(name, statKey) } : null,
           { label: '➕ הוספת שורה מתחת', fn: go('[data-addrow]') },
           ...secItems(),
           inSec(-1) ? { label: '▲ הזזת השורה למעלה בתוך הסעיף', fn: go('[data-mvrow$=".-1"]') } : null,

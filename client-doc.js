@@ -643,12 +643,49 @@
     });
     return out.filter((s) => s.rows.length);
   }
+  // Each section of dst with the one of src that is the same project, best names first: src.to / dst.by.
+  function pairUp(dst, src) {
+    const pairs = [];
+    src.forEach((s) => dst.forEach((d) => { const n = nameScore(nameKey(s.name), nameKey(d.name)); if (n >= 0.5) pairs.push({ s, d, n }); }));
+    pairs.sort((a, b) => b.n - a.n).forEach((p) => { if (!p.s.to && !p.d.by) { p.s.to = p.d; p.d.by = p.s; } });
+    return pairs.length;
+  }
+  const docTables = (bl, rows) => bl.map((b, i) => ({ i, rows: b.t === 'tbl' ? rows(b) : [] })).filter((x) => x.rows.length);
+  const siteCells = (r) => r.c.map((c) => ({ t: plain(c.x || ''), hid: c.hid }));
+  // The sections of a summary (the site's model), each with the cell its text is in: { i, ri, name, rows, key }.
+  // A project that was added from the status is one row, its name in the first cell (row: true).
+  function textCells(blocks) {
+    const tabs = docTables(blocks, (b) => b.rows), out = sections(tabs, siteCells);
+    const cell = (i, rows) => { for (const ri of rows) { const c = blocks[i].rows[ri].c, k = c.findIndex((x, q) => q && !x.hid); if (k > 0 && !c[k].ro) return [i, ri, k].join('.'); } return ''; };
+    out.slice().forEach((s) => s.rows.slice().forEach((ri) => {
+      const c = blocks[s.i].rows[ri].c, t = c[0].hid ? '' : plain(c[0].x || '').replace(/\s+/g, ' ').trim();
+      if (t && !isStatusLabel(t)) out.push({ i: s.i, ri, name: t, rows: [ri], row: true });
+    }));
+    out.forEach((s) => { s.key = cell(s.i, s.rows); });
+    return out.filter((s) => s.key);
+  }
+  // The pictures of a status report by its sections, and the summary's section of each: [{ name, ids, i, rows }], where
+  // i, rows are the summary's (none: the summary has no such section). Pictures outside every section come last, without a name.
+  function statusPics(blocks, from) {
+    const src = sections(docTables(from.blocks, (b) => b.rows), (r) => r.cells.map((c) => ({ t: plain(c.text), hid: c.hid })));
+    pairUp(textCells(blocks), src);
+    const seen = new Set(), take = (ids) => ids.filter((id) => { const x = from.pics[id] || from.floats[id]; if (!x || x.bg || seen.has(id)) return false; seen.add(id); return true; });
+    const cellPics = (c) => (c.fl || []).concat(c.imgs || []);
+    let last = null;
+    const out = src.map((s) => {
+      const rows = from.blocks[s.i].rows, c0 = rows[s.rows[0]].cells[0], lb = c0 && !c0.hid ? plain(c0.text).trim() : '';
+      // "לדיון: ..." under a project, with no status of its own, belongs to that project (as its text does).
+      const to = s.to || (last && lb && !isStatusLabel(lb) ? last : null); if (s.to) last = s.to; else if (!to) last = null;
+      return { name: s.name, i: to ? to.i : -1, rows: to ? [to.ri].concat(to.rows) : [], ids: take([].concat(...[s.ri].concat(s.rows).map((ri) => [].concat(...rows[ri].cells.map(cellPics))))) };
+    });
+    const rest = take([].concat(...from.blocks.map((b) => (b.t === 'tbl' ? [].concat(...b.rows.map((r) => [].concat(...r.cells.map(cellPics)))) : b.t === 'p' ? cellPics(b) : []))));
+    return out.concat({ name: '', i: -1, rows: [], ids: rest }).filter((x) => x.ids.length);
+  }
   // blocks: the summary's model (changed in place), live: its document, from: the status report's document.
   // -> { rows: ids of the rows whose text was replaced or added, kept: names left as they were, added: names of new rows }
   function fillFrom(blocks, live, from) {
-    const tabs = (bl, rows) => bl.map((b, i) => ({ i, rows: b.t === 'tbl' ? rows(b) : [] })).filter((x) => x.rows.length);
-    const dst = sections(tabs(blocks, (b) => b.rows), (r) => r.c.map((c) => ({ t: plain(c.x || ''), hid: c.hid })));
-    const src = sections(tabs(from.blocks, (b) => b.rows), (r) => r.cells.map((c) => ({ t: plain(c.text), hid: c.hid })));
+    const dst = sections(docTables(blocks, (b) => b.rows), siteCells);
+    const src = sections(docTables(from.blocks, (b) => b.rows), (r) => r.cells.map((c) => ({ t: plain(c.text), hid: c.hid })));
     // A source cell as lines: { t: marked text, bul: a bulleted line }, without the empty lines (in the status they make room for the pictures).
     const linesOf = (c) => {
       const ls = c.text.split('\n'), bul = c.src.length === ls.length ? c.src.map((p) => !!(p && p.bul)) : ls.map(() => c.bullets[0]);
@@ -673,11 +710,8 @@
     });
     // bul(k): whether line k of the summary's cell is bulleted by itself (then it needs no dash of its own).
     const write = (lines, bul) => lines.map((l, k) => { const t0 = l.t.replace(/\^\^/g, ''), t = t0.replace(/^(\s*(?:\{\{|\*\*|\^\^)*)\s*[-–•]\s+/, '$1'); const had = t !== t0 || l.bul; return (had && !bul(k) ? '- ' : '') + t.trim(); }).join('\n');
-    const pairs = [];
-    src.forEach((s) => { if (s.lines.length) dst.forEach((d) => { const n = nameScore(nameKey(s.name), nameKey(d.name)); if (n >= 0.5) pairs.push({ s, d, n }); }); });
-    pairs.sort((a, b) => b.n - a.n).forEach((p) => { if (!p.s.to && !p.d.by) { p.s.to = p.d; p.d.by = p.s; } });
     const res = { rows: [], kept: [], added: [] };
-    if (!pairs.length) { res.kept = dst.map((d) => d.name); return res; }
+    if (!pairUp(dst, src.filter((s) => s.lines.length))) { res.kept = dst.map((d) => d.name); return res; }
     // What the status adds under a project ("לדיון: ..."), with no status of its own, goes into that project's text.
     let last = null; const news = [];
     src.forEach((s) => {
@@ -752,7 +786,7 @@
     return any;
   }
 
-  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom, groups, moveStop, moveRows, moveFill, dropRows };
+  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom, textCells, statusPics, groups, moveStop, moveRows, moveFill, dropRows };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
