@@ -84,7 +84,9 @@
     const imgs = els.filter((e) => e.inlineObjectElement).map((e) => e.inlineObjectElement.inlineObjectId);
     els.forEach((e) => { if (e.inlineObjectElement && readParagraph.at) readParagraph.at[e.inlineObjectElement.inlineObjectId] = e.startIndex; });
     const last = els[els.length - 1];
-    return { ro, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
+    // Floating pictures (text wraps around them): held by the paragraph, not in its text, so it can still be edited.
+    const fl = par.positionedObjectIds || [];
+    return { ro, fl, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
       imgs, end: last ? last.endIndex - 1 : 0, filled: !!text || imgs.length > 0 };
   }
   const rgb = (c) => {
@@ -106,7 +108,7 @@
         const lines = [].concat(...pars.map((p) => p.lines));
         const lp = pars[pars.length - 1];
         return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold),
-          imgs: [].concat(...pars.map((p) => p.imgs)), end: lp ? lp.end : 0, filled: !!(lp && lp.filled) };
+          imgs: [].concat(...pars.map((p) => p.imgs)), fl: [].concat(...pars.map((p) => p.fl)), end: lp ? lp.end : 0, filled: !!(lp && lp.filled) };
       }),
     }));
     return { t: 'tbl', start: el.startIndex, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
@@ -121,7 +123,7 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, imgs: p.imgs, end: p.end, filled: p.filled });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, imgs: p.imgs, fl: p.fl, end: p.end, filled: p.filled });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
@@ -133,9 +135,16 @@
       const w = e.size && e.size.width && e.size.width.magnitude, h = e.size && e.size.height && e.size.height.magnitude;
       pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0, h: h ? (e.size.height.unit === 'EMU' ? h / 12700 : h) : 0 };
     });
+    // The floating pictures, only to be shown: Google Docs lets a program neither move nor add one.
+    const floats = {};
+    Object.keys(doc.positionedObjects || {}).forEach((k) => {
+      const e = (doc.positionedObjects[k].positionedObjectProperties || {}).embeddedObject;
+      const uri = e && e.imageProperties && (e.imageProperties.contentUri || e.imageProperties.sourceUri);
+      if (uri) floats[k] = { uri };
+    });
     readParagraph.at = null;
     Object.keys(pics).forEach((k) => { if (at[k] != null) pics[k].at = at[k]; });
-    return { rev: doc.revisionId || '', title: doc.title || '', blocks, pics };
+    return { rev: doc.revisionId || '', title: doc.title || '', blocks, pics, floats };
   }
   // A unit of the document by its key: 'i' (a paragraph) or 'i.row.col' (a table cell) -> the live paragraph / cell.
   function unitAt(live, key) {
