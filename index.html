@@ -405,11 +405,18 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-picbar { display: inline-flex; gap: 3px; }
 .crep-pics { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 4px; }
 .crep-pic { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
-.crep-pic img { max-width: 120px; max-height: 90px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff; }
+.crep-pic img { max-width: 160px; max-height: 120px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff; }
 .crep-pics .btn.sm { padding: 2px 8px; font-size: 12px; }
-.crep-pv { position: sticky; top: 12px; padding: 10px; margin-bottom: 18px; }
+/* A text with floating pictures: they stand beside it, as in the file. */
+.crep-fl:empty { display: none; }
+.crep-cell { display: flex; align-items: flex-start; gap: 6px; }
+.crep-cell > .crep-in { flex: 1 1 0; min-width: 0; }
+.crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 4px; justify-content: flex-end; }
+.crep-fl .crep-pic img { max-width: 100%; max-height: 150px; }
+@media (max-width: 560px) { .crep-cell { flex-direction: column; } .crep-cell > .crep-in { flex: none; } .crep-cell > .crep-fl { max-width: 100%; } }
+.crep-pv { position: sticky; top: 66px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.crep-pv iframe { width: 100%; height: calc(100vh - 140px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.crep-pv iframe { width: 100%; height: calc(100vh - 190px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
 .crep-split.pv-off { grid-template-columns: minmax(0, 1fr) auto; }
 .crep-split.pv-off iframe, .crep-split.pv-off .pv-bar .hint { display: none; }
 @media (max-width: 900px) { .crep-split { grid-template-columns: minmax(0, 1fr); } .crep-pv { position: static; order: -1; } .crep-pv iframe { height: 55vh; } }
@@ -426,11 +433,10 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-t { width: 100%; border-collapse: collapse; }
 .crep-t td { border: 1px solid #cbd5e1; padding: 2px; vertical-align: top; min-width: 90px; }
 .crep-t td.crep-rt { border: none; min-width: 0; width: 1%; white-space: nowrap; padding: 0 4px; }
-.crep-t td.crep-rt > :not(.sec-del) { opacity: .25; transition: opacity .12s; }
+.crep-t td.crep-rt > .crep-opt, .crep-t td.crep-rt > .sec-del { opacity: .3; transition: opacity .12s; }
 .crep-t tr:hover td.crep-rt > *, .crep-t tr:focus-within td.crep-rt > * { opacity: 1; }
 .crep-rt button { border: none; background: none; cursor: pointer; font-size: 13px; padding: 3px; border-radius: 6px; }
 .crep-rt button:hover { background: var(--primary-soft); }
-.crep-tip { margin: 0 2px 8px; }
 .crep-pw { display: flex; gap: 2px; align-items: flex-start; }
 .crep-pw > .crep-in { flex: 1; min-width: 0; }
 .crep-pw > .crep-opt { flex: none; border: none; background: none; cursor: pointer; font-size: 16px; font-weight: 700; line-height: 1; padding: 6px 7px; border-radius: 6px; opacity: .2; transition: opacity .12s; }
@@ -439,8 +445,6 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-colors { display: inline-flex; flex: none; gap: 1px; }
 .crep-col { border: none; background: none; cursor: pointer; padding: 3px 5px; border-radius: 6px; line-height: 1; }
 .crep-col:hover { background: var(--primary-soft); }
-.crep-pw > .crep-colors { opacity: .35; transition: opacity .12s; padding-top: 3px; }
-.crep-pw:hover > .crep-colors, .crep-pw:focus-within > .crep-colors { opacity: 1; }
 .crep-tools { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin: -4px -4px 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
 /* A split row inside a topic: a strong line above it, to tell the sub-rows apart (editor only). */
 .crep-t tr.crep-sub td:not(.crep-rt) { border-top: 3px solid #1f4e79; }
@@ -462,7 +466,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rv-n { font-weight: 700; white-space: nowrap; }
 .crep-empty p { max-width: 720px; line-height: 1.6; }
 .crep-warn { margin-bottom: 12px; border-color: var(--red); color: var(--red); }
-@media (hover: none) { .crep-t td.crep-rt > :not(.sec-del) { opacity: 1; } }
+@media (hover: none) { .crep-t td.crep-rt > .crep-opt, .crep-t td.crep-rt > .sec-del { opacity: 1; } }
 @media (max-width: 560px) { .crep-t td { min-width: 72px; } .crep-in { font-size: 13.5px; } }
 @media (max-width: 900px) { .ctiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .ctiles { grid-template-columns: minmax(0, 1fr); } }
@@ -1021,12 +1025,14 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pi-row, .pi-gen { position: relative; }
 .pi-row > [hidden] { display: none; }
 .pi-row > .pi-photos, .pi-gen > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 34px; min-height: 32px; }
-.crep-t td.crep-rt { position: relative; }
-.crep-t td.crep-rt.can-del { padding-left: 34px; }
-.crep-rt .sec-del { left: 2px; bottom: 3px; width: 28px; height: 28px; font-size: 14px; }
-@media (pointer: coarse) { .sec-del { width: 38px; height: 38px; } .crep-rt .sec-del { width: 34px; height: 34px; } .pi-row > .pi-photos, .pi-gen > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 42px; min-height: 40px; } .crep-t td.crep-rt.can-del { padding-left: 38px; } }
-.crep-undo { position: sticky; top: 8px; z-index: 4; width: fit-content; margin: 0 0 8px; }
-.crep-undo .btn { box-shadow: var(--shadow); }
+.crep-rt .sec-del { position: static; vertical-align: middle; width: 26px; height: 26px; font-size: 13px; }
+.crep-rt .crep-opt { vertical-align: middle; }
+@media (pointer: coarse) { .sec-del { width: 38px; height: 38px; } .crep-rt .sec-del { width: 34px; height: 34px; } .pi-row > .pi-photos, .pi-gen > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 42px; min-height: 40px; } }
+.crep-undo { position: sticky; top: 8px; z-index: 6; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.crep-undo .crep-colors { gap: 4px; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
+.crep-undo .crep-col { min-width: 30px; height: 28px; font-size: 15px; }
+.crep-undo .crep-tip { margin: 0; }
+@media (max-width: 700px) { .crep-undo .crep-tip { display: none; } }
 @media (max-width: 900px) { .crep-undo { top: 84px; } }
 .crep-undo .btn:disabled, #modalUndo:disabled { opacity: 1; color: #9aa4b2; cursor: default; }
 
@@ -6075,23 +6081,94 @@ html.fm-lock { overflow: hidden; }
     document.addEventListener('scroll', onScroll, true);
   }
   const repFollow = (page, ta) => pvFollowField($('[data-repframe]', page), ta, $$('textarea[data-u]', page));
-  // The client's file in the preview: the file itself as a page (exported from Google Docs), so it can follow the
-  // editing. Without a silent sign-in to Google: Google's own preview of the file (which can't follow).
+  // The client's file in the preview: its real pages, from the PDF that Google Docs makes of it (Google's web page
+  // version loses the page's layout: floating pictures, alignment, headers and footers). The pages are drawn in a page of the site, with their
+  // text over them (not seen), so the preview can follow the editing. If the PDF can't be made: the web page version;
+  // without a silent sign-in to Google: Google's own preview of the file (which can't follow).
+  let repPdf = null; // the PDF that is open now (one at a time)
+  // A PDF page's text as lines: [{ x, y, w, h (parts of the page), t }].
+  async function pdfLines(pg) {
+    const vp = pg.getViewport({ scale: 1 }), out = [];
+    (await pg.getTextContent()).items.forEach((it) => {
+      if (!it.str || !it.str.trim()) return;
+      const [x, yb] = vp.convertToViewportPoint(it.transform[4], it.transform[5]), h = it.height || 10, y = yb - h;
+      let l = out[out.length - 1];
+      // The next piece of the same line: close to it on one of its sides (a further one is in another cell).
+      if (!l || Math.abs(l.y - y) > h * 0.5 || x > l.x + l.w + h * 1.5 || x + it.width < l.x - h * 1.5) out.push(l = { x, y, w: it.width, h, p: [] });
+      else { const r = Math.max(l.x + l.w, x + it.width); l.x = Math.min(l.x, x); l.w = r - l.x; l.h = Math.max(l.h, h); }
+      l.p.push([x, it.str, it.width]);
+    });
+    return out.map((l) => {
+      const rtl = /[֐-׿]/.test(l.p.map((x) => x[1]).join(''));
+      l.p.sort((a, b) => (rtl ? b[0] - a[0] : a[0] - b[0]));
+      const t = l.p.reduce((s, x, i) => { const q = l.p[i - 1]; const gap = q ? (rtl ? q[0] - (x[0] + x[2]) : x[0] - (q[0] + q[2])) : 0; return s + (gap > l.h * 0.15 ? ' ' : '') + x[1]; }, '');
+      return { x: l.x / vp.width, y: l.y / vp.height, w: l.w / vp.width, h: l.h * 1.25 / vp.height, t };
+    });
+  }
+  async function repPdfPages(fr, buf, gen) {
+    const doc = await (await loadPdfjs()).getDocument({ data: buf, isEvalSupported: false }).promise;
+    let html = '';
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 1 }), pc = (n) => (n * 100).toFixed(2) + '%';
+      const lines = await pdfLines(pg).catch(() => []);
+      if (fr.__gen !== gen || !fr.isConnected) { doc.destroy(); return null; }
+      html += `<div class="pg" data-p="${i}" style="aspect-ratio:${vp.width}/${vp.height}"><canvas></canvas>${lines.map((l) => `<div class="ln" style="left:${pc(l.x)};top:${pc(l.y)};width:${pc(l.w)};height:${pc(l.h)}">${esc(l.t)}</div>`).join('')}</div>`;
+    }
+    if (repPdf) repPdf.destroy();
+    repPdf = doc;
+    return { doc, html: `<!doctype html><html><head><meta charset="utf-8"><style>html{background:#e5e7eb}body{margin:0;padding:10px}.pg{position:relative;background:#fff;margin:0 auto 10px;max-width:1000px;box-shadow:0 1px 4px rgba(0,0,0,.25);overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%}.ln{position:absolute;overflow:hidden;white-space:nowrap;color:transparent;font-size:8px;direction:rtl;mix-blend-mode:multiply}</style></head><body>${html}</body></html>` };
+  }
+  // Draws the pages that are seen (and the ones next to them), sharp at the preview's width; far ones are let go.
+  function repPdfDraw(fr, doc) {
+    const d = fr.contentDocument, w = fr.contentWindow; if (!d || !w) return;
+    const near = new Set();
+    const draw = async (el) => {
+      const c = $('canvas', el), px = Math.round(Math.min(2000, el.clientWidth * Math.max(1.5, w.devicePixelRatio || 1)));
+      if (!px || el.__px === px) return;
+      el.__px = px;
+      try {
+        const pg = await doc.getPage(Number(el.dataset.p)), vp = pg.getViewport({ scale: px / pg.getViewport({ scale: 1 }).width });
+        // Drawn in the site's own document, where pdf.js puts the file's fonts, and then copied to the preview.
+        const t = document.createElement('canvas'); t.width = Math.floor(vp.width); t.height = Math.floor(vp.height);
+        await pg.render({ canvasContext: t.getContext('2d'), viewport: vp }).promise;
+        if (!near.has(el) || el.__px !== px) return;
+        c.width = t.width; c.height = t.height; c.getContext('2d').drawImage(t, 0, 0);
+      } catch (e) { if (el.__px === px) el.__px = 0; }
+    };
+    const io = new w.IntersectionObserver((l) => l.forEach((x) => {
+      const el = x.target;
+      if (x.isIntersecting) { near.add(el); draw(el); } else { near.delete(el); el.__px = 0; $('canvas', el).width = 0; }
+    }), { root: d, rootMargin: '100% 0px' });
+    $$('.pg', d).forEach((el) => io.observe(el));
+    let t = 0; w.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => near.forEach(draw), 200); });
+  }
+  // Which state of the file the preview shows: its revision (empty when the file was not read yet), and the site's last write to it.
+  const repPvKey = (name) => ((repSt(name).live || {}).rev || '') + '|' + ((clientRep(name) || {}).editedAt || 0);
   async function loadRepPreview(fr, docId, page) {
     const gen = (fr.__gen = (fr.__gen || 0) + 1);
-    const google = () => { fr.removeAttribute('srcdoc'); fr.src = 'https://docs.google.com/document/d/' + encodeURIComponent(docId) + '/preview'; };
+    const google = () => { fr.removeAttribute('srcdoc'); fr.onload = null; fr.src = 'https://docs.google.com/document/d/' + encodeURIComponent(docId) + '/preview'; };
     if (!(GOOGLE && G.silent() && G.drive && G.drive.exportFile)) { if (!fr.getAttribute('src')) google(); return; }
+    if (!fr.getAttribute('src') && !fr.getAttribute('srcdoc')) fr.srcdoc = '<!doctype html><meta charset="utf-8"><body dir="rtl" style="font:15px sans-serif;color:#64748b;text-align:center;padding-top:60px">טוען את דפי הקובץ...</body>';
+    const show = (html, then) => {
+      let keep = 0; try { keep = fr.contentWindow.scrollY || 0; } catch (e) {}
+      fr.onload = () => {
+        if (then) then();
+        const a = document.activeElement;
+        try { fr.contentWindow.scrollTo(0, keep); } catch (e) {}
+        if (a && a.matches && a.matches('textarea[data-u]') && page.contains(a)) repFollow(page, a);
+      };
+      fr.removeAttribute('src');
+      fr.srcdoc = html;
+    };
+    try {
+      const r = await repPdfPages(fr, await G.drive.exportFile(docId, 'application/pdf'), gen);
+      if (r) show(r.html, () => repPdfDraw(fr, r.doc));
+      return;
+    } catch (e) { if (fr.__gen !== gen) return; }
     try {
       const html = new TextDecoder().decode(await G.drive.exportFile(docId, 'text/html'));
       if (fr.__gen !== gen) return;
-      let keep = 0; try { keep = fr.contentWindow.scrollY || 0; } catch (e) {}
-      fr.onload = () => {
-        const a = document.activeElement;
-        if (a && a.matches && a.matches('textarea[data-u]') && page.contains(a)) repFollow(page, a);
-        else { try { fr.contentWindow.scrollTo(0, keep); } catch (e) {} }
-      };
-      fr.removeAttribute('src');
-      fr.srcdoc = html.replace(/<\/head>/i, '<base target="_blank"><style>html{background:#fff}body{margin:0 auto!important;padding:24px!important}img{max-width:100%}</style></head>');
+      show(html.replace(/<\/head>/i, '<base target="_blank"><style>html{background:#fff}body{margin:0 auto!important;padding:24px!important}img{max-width:100%}</style></head>'));
     } catch (e) { if (fr.__gen === gen) google(); }
   }
   // ---------- Pictures in the client's report / summary (Google Docs) ----------
@@ -6262,7 +6339,7 @@ html.fm-lock { overflow: hidden; }
     const ids = Object.keys(live.pics).filter((id) => live.pics[id].uri);
     const floating = Object.keys(doc.positionedObjects || {}).length;
     const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb';
-    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})${floating ? ` · ${floating} תמונות "צפות" (מיקום חופשי בעמוד) נערכות רק ב-Google Docs` : ''}</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})${floating ? ` · עוד ${floating} "צפות" (מיקום חופשי בעמוד) מוצגות בעריכה ליד הטקסט, ונערכות רק ב-Google Docs` : ''}</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
       <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img src="${esc(live.pics[id].uri)}" alt="" loading="lazy" data-picmk="${esc(id)}"><span><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="0.8" title="הקטנה">−</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="1.25" title="הגדלה">+</button></span>${live.pics[id].w ? `<small style="color:#cfe0f5">${Math.round(live.pics[id].w / 72 * 2.54 * 10) / 10} ס"מ רוחב</small>` : ''}</div>`).join('')
         : '<div class="crep-pg-empty">אין בקובץ תמונות שאפשר לסמן. מוסיפים תמונה ב-➕ תמונה ליד תא, או ב-⋯ של שורה ← "🖼 הוספת תמונה".</div>'}</div>`;
     document.body.appendChild(bg);
@@ -6284,15 +6361,23 @@ html.fm-lock { overflow: hidden; }
     }
     $$('[data-pics]', page).forEach((box) => {
       const u = live && CDoc.unitAt(live, box.dataset.pics);
-      const ids = (u && u.imgs) || [];
-      const sig = ids.map((id) => id + '@' + ((live.pics[id] || {}).uri || '')).join(',') || (live ? '-' : '');
+      const ids = (u && u.imgs) || [], fl = ((u && u.fl) || []).filter((id) => live.floats[id]);
+      const sig = ids.map((id) => id + '@' + ((live.pics[id] || {}).uri || '')).concat(fl.map((id) => id + '@' + live.floats[id].uri)).join(',') || (live ? '-' : '');
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
       if (!live) return;
-      box.innerHTML = ids.map((id) => { const p = live.pics[id] || {};
+      const flHtml = fl.map((id) => `<a class="crep-pic" href="${esc(live.floats[id].uri)}" target="_blank" rel="noopener" title="תמונה צפה (מיקום חופשי בעמוד). לחיצה מגדילה. עריכה, הזזה ומחיקה שלה: ב-Google Docs"><img src="${esc(live.floats[id].uri)}" alt="תמונה מהקובץ"></a>`).join('');
+      if (box.matches('.crep-fl')) {
+        box.innerHTML = flHtml;
+        const ta = box.parentNode.querySelector('textarea[data-u]'); if (ta && box.parentNode.matches('.crep-cell')) { growTa(ta); $$('img', box).forEach((im) => im.addEventListener('load', () => growTa(ta))); }
+        return;
+      }
+      box.innerHTML = flHtml + ids.map((id) => { const p = live.pics[id] || {};
         return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<span class="crep-picbar"><button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום">✏️ סימון</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span></span>`; }).join('')
         + `<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>`;
     });
+    // Google's links to the pictures last about half an hour: when one no longer opens, the file is read again (once a minute at most).
+    if (live) $$('.crep-pic img', page).forEach((im) => { im.onerror = () => { if (st.live !== live || Date.now() - (st.picRetry || 0) < 60000) return; st.picRetry = Date.now(); st.live = null; st.picLoad = false; fillRepPics(page, name); }; });
   }
   const repRouteKey = () => (ui.clientSec === 'meet' ? SLOT_MEET + ui.clientName : ui.clientSec === 'report' ? ui.clientName : null);
   function updateRepView(name) { if (currentView() === 'client' && repRouteKey() === name) renderClientRep(content(), name); }
@@ -6523,16 +6608,16 @@ html.fm-lock { overflow: hidden; }
     return out;
   }
   const repReview = (r) => (r && r.review && r.review.on ? r.review : null);
-  // Red / black for the text marked in the row, beside the row (also in its "⋯" menu).
-  const REP_COLORS = '<span class="crep-colors"><button type="button" class="crep-col pi-red" data-fmtred title="צביעת הטקסט המסומן בשורה באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="crep-col pi-black" data-fmtblack title="החזרת הטקסט המסומן בשורה לשחור"><b>A</b></button><button type="button" class="crep-col pi-bold" data-fmtbold title="הדגשת הטקסט המסומן בשורה (Ctrl+B). לחיצה נוספת מבטלת" aria-label="הדגשה"><b>B</b></button><button type="button" class="crep-col pi-und" data-fmtund title="קו תחתון לטקסט המסומן בשורה (Ctrl+U). לחיצה נוספת מבטלת" aria-label="קו תחתון"><u>U</u></button></span>';
+  // Red / black / bold / underline for the marked text: once, in the bar above the editing (also in each row's "⋯" menu).
+  const REP_COLORS = '<span class="crep-colors"><button type="button" class="crep-col pi-red" data-fmtred title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="crep-col pi-black" data-fmtblack title="החזרת הטקסט המסומן לשחור"><b>A</b></button><button type="button" class="crep-col pi-bold" data-fmtbold title="הדגשת הטקסט המסומן (Ctrl+B). לחיצה נוספת מבטלת" aria-label="הדגשה"><b>B</b></button><button type="button" class="crep-col pi-und" data-fmtund title="קו תחתון לטקסט המסומן (Ctrl+U). לחיצה נוספת מבטלת" aria-label="קו תחתון"><u>U</u></button></span>';
   function repBlockHtml(b, i, rv, blocks) {
     const okBtn = (key, title) => rv ? (rv.ok[key] ? '<span class="crep-ok" title="נבדק">✓</span>' : `<button type="button" class="crep-keep" data-keep="${esc(key)}" title="${title || 'להשאיר כמו בדוח הקודם'}">✓ להשאיר</button>`) : '';
     if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
     if (b.t === 'p') {
-      if (!b.x && !b.b && !b.ro) return ''; // empty paragraphs stay in the file; not shown here
+      if (!b.x && !b.b && !b.ro) return `<div class="crep-pics crep-fl" data-pics="${i}"></div>`; // empty paragraphs stay in the file; only their floating pictures are shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
       if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${b.x ? fmtHtml(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
-      const ta = `<div class="crep-pw"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea>${REP_COLORS}<button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה וקו תחתון">⋯</button></div>`;
+      const ta = `<div class="crep-pw"><div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה וקו תחתון">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
         const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
@@ -6548,9 +6633,9 @@ html.fm-lock { overflow: hidden; }
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
       const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${fmtHtml(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
-        : `<textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea>`;
+        : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"></div></div>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt${b.rows.length > 1 ? ' can-del' : ''}">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}${r.c.some((c) => !c.hid && !c.ro) ? REP_COLORS : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -6620,7 +6705,11 @@ html.fm-lock { overflow: hidden; }
       $$('[data-repsync]', ed).forEach((b) => { b.disabled = !!st.busy; });
       // The preview shows the file itself: loaded again after each sync that wrote to it.
       const fr = $('[data-repframe]', ed);
-      if (fr && r && !st.busy && String(r.syncedAt || '') !== fr.dataset.at) { fr.dataset.at = String(r.syncedAt || ''); loadRepPreview(fr, r.docId, ed); }
+      if (fr && r && !st.busy && String(r.syncedAt || '') !== fr.dataset.at) {
+        // Not when the file is the same as when the preview was loaded (a file with many photos is heavy).
+        const was = fr.__key, key = repPvKey(name); fr.dataset.at = String(r.syncedAt || ''); fr.__key = key;
+        if (was !== key && !(was && was[0] === '|' && key.endsWith(was))) loadRepPreview(fr, r.docId, ed);
+      }
       fillRepPics(ed, name);
       return;
     }
@@ -6649,14 +6738,13 @@ html.fm-lock { overflow: hidden; }
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
-          <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button><span class="co-bar" data-cobar></span></div>
-          <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. צבע טקסט: מסמנים טקסט ולוחצים על A האדום או A השחור שבצד השורה, על B להדגשה או על U לקו תחתון. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
+          <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button>${REP_COLORS}<span class="hint crep-tip" title="צבע, הדגשה וקו תחתון: מסמנים טקסט ולוחצים על הכפתור. בכפתור ⋯ שליד כל שורה: פיצול, הוספה, הזזה, תמונה ומחיקה. פסקאות ריקות נשארות בקובץ ולא מוצגות כאן.">מסמנים טקסט ולוחצים על צבע או הדגשה. שאר הפעולות ב-⋯ שליד השורה. השינויים נשמרים בקובץ לבד.</span><span class="co-bar" data-cobar></span></div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
           <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
-            <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">הקובץ עצמו, בעיצוב שלו. מתעדכן אחרי כל שמירה, ועובר לבד למקום שעורכים.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
+            <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">דפי הקובץ כמו ב-PDF. מתעדכנים אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
               <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}"></iframe></div></div>`}
       ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
         <div class="card-head"><h2>📂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)} (${hist.length})</h2></div>
@@ -6666,7 +6754,7 @@ html.fm-lock { overflow: hidden; }
     </div>`;
     const page = $('.crep-page', el);
     fillRepPics(page, name);
-    const rfr = $('[data-repframe]', page); if (rfr && id) loadRepPreview(rfr, id, page);
+    const rfr = $('[data-repframe]', page); if (rfr && id) { rfr.__key = repPvKey(name); loadRepPreview(rfr, id, page); }
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
     const rpb = $('[data-reppics]', page); if (rpb) rpb.addEventListener('click', () => openRepPics(name));
@@ -6733,17 +6821,19 @@ html.fm-lock { overflow: hidden; }
       });
       // The row's options, in one menu ("⋯"), so the rows are not loaded with buttons. Text color and bold work on
       // the text marked in the row (or paragraph), as in the other reports and summaries.
-      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt], .crep-col')) e.preventDefault(); }, true);
+      box.addEventListener('mousedown', (e) => { if (e.target.closest('[data-rowopt]')) e.preventDefault(); }, true);
       // The row's own text field that was last marked (else the one last typed in, when it is in this row).
       const rowField = (scope) => (fmtSel && scope.contains(fmtSel.f) && fmtSel.v === rtRaw(fmtSel.f) ? fmtSel.f : redField && scope.contains(redField) ? redField : null);
-      box.addEventListener('click', (e) => {
+      const bar = $('.crep-undo', page);
+      bar.addEventListener('mousedown', (e) => { if (e.target.closest('.crep-col')) e.preventDefault(); }, true);
+      bar.addEventListener('click', (e) => {
         const cb = e.target.closest('.crep-col'); if (!cb) return;
         e.preventDefault(); e.stopPropagation();
-        const scope = cb.closest('tr') || cb.closest('.crep-pw'); const f = rowField(scope);
-        const [fn, msg] = cb.matches('[data-fmtred]') ? [redToggle, 'סמנו קודם בשורה את הטקסט שיהיה באדום, ואז לחצו על A האדום']
-          : cb.matches('[data-fmtbold]') ? [boldToggle, 'סמנו קודם בשורה את הטקסט להדגשה, ואז לחצו על B']
-          : cb.matches('[data-fmtund]') ? [undToggle, 'סמנו קודם בשורה את הטקסט לקו תחתון, ואז לחצו על U']
-          : [blackSet, 'סמנו בשורה טקסט אדום שיחזור לשחור, ואז לחצו על A השחור'];
+        const f = rowField(box);
+        const [fn, msg] = cb.matches('[data-fmtred]') ? [redToggle, 'סמנו קודם את הטקסט שיהיה באדום, ואז לחצו על A האדום']
+          : cb.matches('[data-fmtbold]') ? [boldToggle, 'סמנו קודם את הטקסט להדגשה, ואז לחצו על B']
+          : cb.matches('[data-fmtund]') ? [undToggle, 'סמנו קודם את הטקסט לקו תחתון, ואז לחצו על U']
+          : [blackSet, 'סמנו טקסט אדום שיחזור לשחור, ואז לחצו על A השחור'];
         if (!f || !fn(f)) toast(msg);
       }, true);
       // Pictures: marking one that is in the file, or adding one.
@@ -13305,7 +13395,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       x = at.length ? at.reduce((r, i) => r & (m.fl[i] || 0), 7) : m.pend && m.pend.at === a ? m.pend.fl : a && m.raw[a - 1] !== '\n' ? m.fl[a - 1] || 0 : 0;
       if (m.whole) x |= F_BOLD;
     }
-    const row = m && f.closest('.pi-row, .pi-gen, tr, .crep-pw');
+    const row = m && (f.matches('.crep-in') ? $('.crep-undo', f.closest('.crep-page') || document) : f.closest('.pi-row, .pi-gen, tr'));
     $$('.pi-bold, .pi-und').forEach((b) => { const on = !!(row && row.contains(b) && x & (b.classList.contains('pi-bold') ? F_BOLD : F_UND)); if (b.classList.contains('on') !== on) b.classList.toggle('on', on); });
   }
   // Picks photos from the project's latest photos in Drive ("תיעוד ביצוע", the project's gallery), shown in host;
