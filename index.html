@@ -5084,17 +5084,18 @@ html.fm-lock { overflow: hidden; }
       modalOnClose = () => res(got);
       const f = $('[data-mpf]'); f.addEventListener('change', () => { if (f.files[0]) { got = { file: f.files[0] }; closeModal(); } });
       if (!drive) return;
-      const list = $('[data-mpl]'), q = $('[data-mpq]'); let ix = null;
+      const list = $('[data-mpl]'), q = $('[data-mpq]'); let ix = null, more = []; // more: files from outside the project's folder
       const draw = () => {
         if (!ix || !document.body.contains(list)) return;
         const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const all = ix.items.filter((it) => !it.f.folder && o.fits(it.f) && words.every((w) => it.f.name.toLowerCase().includes(w)))
+        const all = more.concat(ix.items).filter((it) => !it.f.folder && o.fits(it.f) && words.every((w) => it.f.name.toLowerCase().includes(w)))
           .sort((a, b) => o.rank(b.f) - o.rank(a.f) || (b.f.modifiedTime || '').localeCompare(a.f.modifiedTime || '')).slice(0, 120);
         list.innerHTML = all.map((it, i) => `<button type="button" class="afp-it" data-mpi="${i}"><span>${fileIc(it.f)} ${esc(it.f.name)}</span><small>${esc(it.path.map((c) => c.name).join(' › ') || 'תיקיית הפרויקט')}${it.f.modifiedTime ? ' · עודכן ' + fmtDate(it.f.modifiedTime.slice(0, 10)) : ''}</small></button>`).join('')
           + (ix.running ? '<div class="hint">סורק את תיקיות הפרויקט...</div>' : all.length ? '' : '<div class="hint">לא נמצאו קבצים מתאימים</div>');
         $$('[data-mpi]', list).forEach((b) => b.addEventListener('click', () => { got = { drive: all[Number(b.dataset.mpi)].f }; closeModal(); }));
       };
       q.addEventListener('input', draw);
+      if (o.more) o.more().then((x) => { more = x; draw(); }).catch((e) => console.warn('more files', e));
       projDriveIndex(p, (x) => { ix = x; draw(); }).then((x) => { ix = x; draw(); }).catch((e) => { list.innerHTML = `<div class="hint">לא ניתן לקרוא את תיקיות הפרויקט (${esc(gErr(e))})</div>`; });
     });
   }
@@ -5175,22 +5176,39 @@ html.fm-lock { overflow: hidden; }
       ['pointerup', 'pointercancel'].forEach((n) => host.addEventListener(n, () => { from = null; if (box && (box.w <= 0.02 || box.h <= 0.02)) { box = null; rect.remove(); } }));
     });
   }
-  // The 3D model: the file stays in the project's Drive folder (so every user gets it), with a copy in this browser.
-  const MODEL_MAX = 150 * 1048576, MODEL_DIR = 'מודל תלת מימד';
+  // The 3D model: the file is kept in Drive (so every user gets it), with a copy in this browser. All the models are in
+  // one folder (modelsFolderId in google-config.js), with a folder for each project, by its name.
+  const MODEL_MAX = 150 * 1048576, MODEL_DIR = 'מודל תלת מימד', MODELS_ROOT = (window.FEMY_GOOGLE && window.FEMY_GOOGLE.modelsFolderId) || '';
+  const modelsDrive = (p) => !!(MODELS_ROOT && GOOGLE && G.valid() && G.drive) || pmapDrive(p);
+  // create: false only looks for the project's folder ('' when it has no models yet).
+  async function modelFolder(p, create) {
+    if (MODELS_ROOT) {
+      try { return await G.drive.subfolder(MODELS_ROOT, String(p.name || '').replace(/\s+/g, ' ').trim() || 'ללא שם', create); }
+      catch (e) { console.warn('models folder', e); if (!p.driveFolder) throw e; }
+    }
+    return G.drive.subfolder(p.driveFolder, MODEL_DIR, create); // no access to the models folder: in the project's own folder
+  }
   async function pmapPickModel(p, exts) {
     const r = await pmapPick(p, {
       title: 'מודל תלת מימד', accept: exts.map((x) => '.' + x).join(','), hint: exts.map((x) => x.toUpperCase()).join(', ') + '. קובץ אחד שכולל בתוכו את החומרים (GLB) נראה הכי טוב.',
-      fits: (f) => exts.includes(extOf(f.name)), rank: (f) => (extOf(f.name) === 'glb' ? 1 : 0),
+      fits: (f) => exts.includes(extOf(f.name)), rank: (f) => (f.filed ? 2 : 0) + (extOf(f.name) === 'glb' ? 1 : 0),
+      more: MODELS_ROOT ? async () => { const id = await modelFolder(p, false); return !id ? [] : (await G.drive.browse(id)).files.map((f) => ({ f: Object.assign(f, { filed: true }), path: [{ name: 'תיקיית המודלים' }] })); } : null,
     });
     if (!r) return null;
     const name = r.file ? r.file.name : r.drive.name, ext = extOf(name);
     if (!exts.includes(ext)) { toast('סוג הקובץ לא נתמך. אפשר ' + exts.join(', ')); return null; }
     if (Number(r.file ? r.file.size : r.drive.size || 0) > MODEL_MAX) { toast('המודל גדול מדי (עד 150MB). כדאי לייצא אותו שוב עם פחות פרטים'); return null; }
-    if (r.drive) return { id: r.drive.id, name, ext };
+    if (r.drive) {
+      // A file from the project's folder: a copy of it is filed with the models, and the original stays where it is.
+      if (!MODELS_ROOT || r.drive.filed) return { id: r.drive.id, name, ext };
+      toast('מתייק את המודל בתיקיית המודלים...');
+      try { return { id: (await G.drive.copy(r.drive.id, name, await modelFolder(p))).id, name, ext }; }
+      catch (e) { console.warn('model copy', e); return { id: r.drive.id, name, ext }; }
+    }
     let id = '';
-    if (pmapDrive(p)) {
+    if (modelsDrive(p)) {
       toast('מעלה את המודל ל-Drive...');
-      try { const f = await G.drive.save(name, r.file, null, await G.drive.subfolder(p.driveFolder, MODEL_DIR)); id = f.id; } catch (e) { console.warn('model upload', e); }
+      try { const f = await G.drive.save(name, r.file, null, await modelFolder(p)); id = f.id; } catch (e) { console.warn('model upload', e); }
     }
     if (!id) { id = 'local-' + uid(); setTimeout(() => toast('המודל נשמר רק במכשיר הזה. כדי שכולם יראו אותו, חברו את Google ובחרו אותו שוב'), 3500); }
     await idbDo('readwrite', (st) => st.put(r.file, 'mdl:' + id)).catch(() => { if (id.startsWith('local-')) throw new Error('אין מקום לשמור את המודל במכשיר'); });
