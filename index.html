@@ -6239,14 +6239,27 @@ html.fm-lock { overflow: hidden; }
       if (loose.length) pair(loose, Array.from(d.body.querySelectorAll('img')).filter((im) => !im.closest('table')));
       return out;
     })();
-    st.picPage = { rev: live.rev, p }; p.catch(() => { if (st.picPage && st.picPage.p === p) st.picPage = null; });
+    st.picPage = { rev: live.rev, p }; p.catch(() => {}); // a file too big to export fails once, not again for every picture
     return p;
   }
   // A picture itself, as a Blob: by its link, and else from the web page version.
   async function repPicData(name, live, id) {
     const x = live.pics[id] || live.floats[id]; if (!x) return null;
     const b = await repPicBlob(x.uri); if (b) return b;
-    try { const u = (await repPicPage(name, live))[id]; return u ? await (await fetch(u)).blob() : null; } catch (e) { return null; }
+    try { const u = (await repPicPage(name, live))[id]; if (u) return await (await fetch(u)).blob(); } catch (e) { /* a file too big to export: through a small one */ }
+    try { return await repPicVia(x.uri); } catch (e) { return null; }
+  }
+  // A picture the page can't read, in a file too big to export: Google puts it, by its link, in a small temporary
+  // document, whose web page version holds the picture itself. The temporary document is deleted at once.
+  async function repPicVia(uri) {
+    if (!uri) return null;
+    const id = await G.docs.create('femy-temp-picture-' + Date.now());
+    try {
+      await G.docs.update(id, [{ insertInlineImage: { location: { index: 1 }, uri, objectSize: { width: { magnitude: 450, unit: 'PT' } } } }]);
+      const im = new DOMParser().parseFromString(new TextDecoder().decode(await G.drive.exportFile(id, 'text/html')), 'text/html').querySelector('img');
+      const b = im ? await (await fetch(im.getAttribute('src'))).blob() : null;
+      return b && /^image\//.test(b.type) ? b : null;
+    } finally { G.drive.remove(id).catch(() => {}); }
   }
   // A picture whose link did not open in the page: loaded another way, one at a time (Google limits many at once).
   let picFixQ = Promise.resolve();
@@ -6299,6 +6312,18 @@ html.fm-lock { overflow: hidden; }
     } finally {
       ups.forEach((u) => G.drive.remove(u.id).catch(() => {}));
     }
+  }
+  // Puts pictures that are already in the file in another place of it. Google reads them by the file's own links to them
+  // (fresh in lv), so the page does not have to load them; only if Google refuses a link, the picture goes through Drive.
+  async function repPicAgain(name, docId, lv, ids, reqsFor) {
+    const uris = ids.map((id) => (lv.pics[id] || lv.floats[id] || {}).uri);
+    if (uris.every(Boolean)) {
+      try { await G.docs.update(docId, reqsFor(uris), lv.rev); return; }
+      catch (e) { if (!e || e.status !== 400 || /revision/i.test(String(e.message || ''))) throw e; }
+    }
+    const blobs = [];
+    for (const id of ids) { const b = await repPicData(name, lv, id); if (!b) throw new Error('Google לא נתן לקרוא את התמונה הזו מהקובץ, ולכן היא נשארה במקומה. אפשר להזיז אותה ישירות ב-Google Docs'); blobs.push(b); }
+    await repPicWrite(docId, lv.rev, blobs, reqsFor);
   }
   async function repPicMark(name, key, objId) {
     const rep = clientRep(name); if (!rep || !rep.docId || !window.photoMarkup) return;
@@ -6396,19 +6421,15 @@ html.fm-lock { overflow: hidden; }
     if (o.dir && !other) return;
     if (float && !key) return;
     if (float && !confirm('התמונה הזו "צפה" ליד המלל, ו-Google Docs לא מאפשר לשנות אותה כך מהאתר.\n\nלהפוך אותה לתמונה רגילה ' + (o.where === 'top' ? 'מעל' : 'מתחת ל') + (o.where === 'top' ? ' המלל' : 'מלל') + '? להחזיר אותה ליד המלל אפשר רק ב-Google Docs.')) return;
-    const blobs = [];
-    if (!o.side || float) {
-      for (const id of [objId, other].filter(Boolean)) { const b = await repPicData(name, live, id); if (!b) { toast('לא ניתן לטעון את התמונה'); return; } blobs.push(b); }
-    }
     toast('מעדכן את התמונה בקובץ...');
     const ok = await repPicOp(name, async (lv, docId) => {
       const p = lv.pics[objId], f = lv.floats[objId]; if (!f && (!p || p.at == null)) throw gone();
       const w = Math.max(40, Math.min(480, ((f || p).w || 170) * (o.f || 1)));
       const need = (r) => { if (!r) throw gone(); return r; };
       if (o.side && !f) { await G.docs.update(docId, need(CDoc.picSideRequests(lv, key, objId, o.side)), lv.rev); return; }
-      if (o.dir) { need(lv.pics[other]); await repPicWrite(docId, lv.rev, blobs, (us) => need(CDoc.picSwapRequests(lv, objId, other, us[0], us[1]))); return; }
-      if (o.where || f) { await repPicWrite(docId, lv.rev, blobs, (us) => need(CDoc.picMoveRequests(lv, key, objId, o.where || 'bottom', us[0], w))); return; }
-      await repPicWrite(docId, lv.rev, blobs, (us) => [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } },
+      if (o.dir) { need(lv.pics[other]); await repPicAgain(name, docId, lv, [objId, other], (us) => need(CDoc.picSwapRequests(lv, objId, other, us[0], us[1]))); return; }
+      if (o.where || f) { await repPicAgain(name, docId, lv, [objId], (us) => need(CDoc.picMoveRequests(lv, key, objId, o.where || 'bottom', us[0], w))); return; }
+      await repPicAgain(name, docId, lv, [objId], (us) => [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } },
         { insertInlineImage: { location: { index: p.at }, uri: us[0], objectSize: { width: { magnitude: Math.round(w), unit: 'PT' } } } }]);
     });
     if (!ok) return;
@@ -6491,7 +6512,7 @@ html.fm-lock { overflow: hidden; }
     const grp = (label, html) => `<span class="pi-phpos"><span>${label}</span>${html}</span>`;
     return (all.length > 1 ? `<span class="pi-phpos">${b('data-pnav="-1"', '›', false, 'התמונה הקודמת')}<b>תמונה ${n + 1} מתוך ${all.length}</b>${b('data-pnav="1"', '‹', false, 'התמונה הבאה')}</span>` : '')
       + (cell ? grp('מיקום התמונה:', b('data-pwhere="top"', '⬆ מעל המלל', !float && q.top, 'התמונה בשורה משלה, מעל כל המלל בתא') + b('data-pwhere="bottom"', '⬇ מתחת למלל', !float && !q.top, 'התמונה בשורה משלה, מתחת לכל המלל בתא')
-        + b('', '⬅ ליד המלל', float, float ? 'התמונה צפה ליד המלל' : 'Google Docs לא מאפשר לאתר להציב תמונה ליד המלל. עושים את זה ב-Google Docs: לחיצה על התמונה, ואז "גלישת טקסט"', !float)) : '')
+        + b('data-pbeside', '⬅ ליד המלל', float, float ? 'התמונה צפה ליד המלל' : 'נעשה ב-Google Docs: לחיצה פותחת את הקובץ עם הסבר')) : '')
       + (float ? '' : grp('יישור:', [['right', 'ימין'], ['center', 'מרכז'], ['left', 'שמאל']].map(([s, l]) => b(`data-pside="${s}"`, l, q.side === s, 'יישור התמונה ל' + l)).join('')))
       + grp('גודל:', b('data-psz="0.9"', '−', false, 'הקטנה') + `<b>${p.w ? (p.w / 72 * 2.54).toFixed(1) + ' ס"מ' : ''}</b>` + b('data-psz="1.1"', '+', false, 'הגדלה'))
       + (!float && u.imgs.length > 1 ? grp('סדר:', b('data-pdir="-1"', '▲', false, 'החלפה עם התמונה שלפניה', k < 1) + b('data-pdir="1"', '▼', false, 'החלפה עם התמונה שאחריה', k >= u.imgs.length - 1)) : '');
@@ -7014,6 +7035,10 @@ html.fm-lock { overflow: hidden; }
         const pb = bt.closest('.crep-popt').previousElementSibling, k = pb.dataset.pics, d = bt.dataset;
         const cur = st.picCur = st.picCur || {}, i = Math.min(cur[k] || 0, $$('.crep-pic', pb).length - 1), all = $$('[data-picdel]', pb).map((x) => x.dataset.picdel);
         if (d.pnav) { cur[k] = (i + Number(d.pnav) + all.length) % all.length; fillRepPics(page, name); return; }
+        if (d.pbeside != null) {
+          if (!bt.classList.contains('primary') && confirm('Google לא מאפשר לאתר להציב תמונה ליד המלל, אבל ב-Google Docs זה שתי לחיצות:\n\n1. לוחצים על התמונה בקובץ.\n2. בסרגל שמתחתיה בוחרים "גלישת טקסט" וגוררים אותה למקום.\n\nהשינוי יופיע גם כאן. לפתוח את הקובץ?')) window.open('https://docs.google.com/document/d/' + encodeURIComponent(clientRep(name).docId) + '/edit', '_blank', 'noopener');
+          return;
+        }
         const o = d.pwhere ? { where: d.pwhere } : d.pside ? { side: d.pside } : d.psz ? { f: Number(d.psz) } : d.pdir ? { dir: Number(d.pdir) } : null;
         if (o && !bt.classList.contains('primary')) repPicSet(name, k, all[i], o);
       }, true);
