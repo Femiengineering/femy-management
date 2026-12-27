@@ -161,7 +161,8 @@
       const e = (doc.positionedObjects[k].positionedObjectProperties || {}).embeddedObject;
       const uri = e && e.imageProperties && (e.imageProperties.contentUri || e.imageProperties.sourceUri);
       const pt = (d) => (d && d.magnitude ? (d.unit === 'EMU' ? d.magnitude / 12700 : d.magnitude) : 0);
-      if (uri) floats[k] = { uri, w: pt(e.size && e.size.width), h: pt(e.size && e.size.height) };
+      // A drawing made in Google Docs has no picture to load (uri ''): it is shown as a box, so it is not missed.
+      if (e) floats[k] = { uri: uri || '', w: pt(e.size && e.size.width), h: pt(e.size && e.size.height) };
     });
     readParagraph.at = null;
     Object.keys(pics).forEach((k) => { if (at[k] != null) pics[k].at = at[k]; });
