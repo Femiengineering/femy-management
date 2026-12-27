@@ -1056,6 +1056,8 @@
   // ---------- Google Docs: reading a document's structure and editing it in place (the client's status report) ----------
   // Needs "Google Docs API" enabled in the site's Google Cloud project (docs/GOOGLE-SETUP.md); the drive scope covers it.
   const DOCS = 'https://docs.googleapis.com/v1/documents/';
+  // A new, empty document in the user's Drive -> its id.
+  async function docCreate(name) { return (await json(`${DAPI}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.document' }) })).id; }
   async function docGet(id) { return json(DOCS + encodeURIComponent(id)); }
   // rev: the document's revision the requests were computed on; Google refuses them if the document changed since.
   async function docUpdate(id, requests, rev) {
@@ -1094,7 +1096,7 @@
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads,
       signature, sigBlock, hasSig, fixDraftSigs },
-    docs: { get: docGet, update: docUpdate },
+    docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
     drive: { exportFile, copy, rename, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
       shared: { find: sharedFind, list: sharedList, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
