@@ -676,6 +676,14 @@
       threads: full.filter(Boolean).map((t) => threadRow(t, labelIds)),
     };
   }
+  // One thread as a row, by its id or by the id of a mail in it (a link may have either).
+  async function threadOf(id) {
+    const get = async (x) => threadRow(await json(GM + '/threads/' + encodeURIComponent(x) + '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date'));
+    try { return await get(id); } catch (e) {
+      if (e.status !== 404 && e.status !== 400) throw e;
+      return get((await json(GM + '/messages/' + encodeURIComponent(id) + '?format=minimal')).threadId);
+    }
+  }
   function threadRow(t, inLabels) {
     const msgs = t.messages || [];
     // The date and snippet are of the newest mail in the view (in Sent: the newest mail sent).
@@ -1093,7 +1101,7 @@
     calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
-    gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, searchLink,
+    gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
