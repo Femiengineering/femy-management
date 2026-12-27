@@ -1022,6 +1022,12 @@
     const p = new URLSearchParams({ q, orderBy: 'createdTime', pageSize: '5', fields: `files(${SHARED_FIELDS})`, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
     return ((await json(DAPI + '?' + p)).files || [])[0] || null;
   }
+  // The files whose name starts with prefix and that changed after since (ISO time).
+  async function sharedList(prefix, since) {
+    const q = `'${qs(await sharedFolder())}' in parents and name contains '${qs(prefix)}' and modifiedTime > '${since}' and trashed=false`;
+    const p = new URLSearchParams({ q, pageSize: '50', fields: `files(${SHARED_FIELDS})`, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+    return ((await json(DAPI + '?' + p, { cache: 'no-store' })).files || []).filter((f) => f.name.startsWith(prefix));
+  }
   const sharedMeta = (id) => meta(id, SHARED_FIELDS);
   async function sharedRead(id) { return (await api(await token(), `${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { cache: 'no-store' })).text(); }
   // Replaces the file's content (fileId), or makes it in the shared folder.
@@ -1090,7 +1096,7 @@
     docs: { get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
     drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
-      shared: { find: sharedFind, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
+      shared: { find: sharedFind, list: sharedList, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
       mine: { find: mineFind, read: sharedRead, write: mineWrite } },
   };
 })();
