@@ -6742,10 +6742,16 @@ html.fm-lock { overflow: hidden; }
     return '';
   }
   function applyNewDates(r) {
-    const rv = r && r.review; if (!rv || !rv.day || rv.datesDone || !r.blocks) return false;
-    moveRepDates(r.blocks, rv.day);
+    const rv = r && r.review; if (!rv || rv.datesDone || !r.blocks) return false;
+    if (rv.day) moveRepDates(r.blocks, rv.day); headDateToday(r.blocks);
     rv.datesDone = true;
     return true;
+  }
+  // The date in the report's heading (its first line of text) is the report's own, also when it is not the one in the file's name.
+  function headDateToday(blocks) {
+    const units = [].concat(...blocks.map((b) => (b.t === 'p' ? [b] : b.t === 'tbl' && b.rows[0] ? b.rows[0].c.filter((c) => !c.hid) : [])));
+    const u = units.find((x) => CDoc.plain(x.x || '').trim()); if (!u || u.ro) return;
+    const m = CDoc.plain(u.x).match(/(?:^|[^\d])(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2}))(?!\d)/); if (m) u.x = moveDates(u.x, titleDay(m[1]));
   }
   function moveRepDates(blocks, day) {
     const fix = (u) => { if (!u || u.ro) return; const x = moveDates(u.x, day); if (x !== u.x) u.x = x; };
@@ -6761,7 +6767,7 @@ html.fm-lock { overflow: hidden; }
     try { await G.token(); await G.drive.rename(id, nm); }
     catch (e) { toast('התאריך לא עודכן: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לשנות את שם הקובץ' : gErr(e))); return; }
     const cur = clientRep(name); if (!cur || cur.docId !== id) return;
-    moveRepDates(cur.blocks, titleDay(was)); cur.title = nm; cur.editedAt = Date.now();
+    moveRepDates(cur.blocks, titleDay(was)); headDateToday(cur.blocks); cur.title = nm; cur.editedAt = Date.now();
     // The lists show it at once, before Drive is read again.
     dprot.items.forEach((it) => { if ((it.files || []).some((f) => f.id === id)) { it.title = nextRepName(it.title); it.date = todayStr(); } });
     save(); render();
@@ -6775,25 +6781,32 @@ html.fm-lock { overflow: hidden; }
     if (!r || !r.docId) { toast('קודם בוחרים בנתיב את קובץ ה-Docs שממנו ממשיכים'); openSlotPath(name); return; }
     openNewClientRep(name);
   }
-  function openNewClientRep(name) {
-    const r = clientRep(name); if (!r || !r.docId) return;
-    if (r.blocks && !CDoc.isClean(r.blocks)) { toast('יש שינויים שעוד לא נכתבו לדוח הנוכחי. לחצו "שמירה" ואז צרו דוח חדש'); return; }
-    const from = r.title || 'הדוח הקודם';
-    openModal((slotIsMeet(name) ? 'סיכום פגישה חדש ל' : 'דוח סטטוס חדש ל') + slotClient(name), `
-      <div class="field full"><label>שם הקובץ החדש</label><input class="input" name="rname" value="${esc(nextRepName(r.title || (slotLabel(name) + ' ' + slotClient(name))))}">
-        <span class="hint">נוצר עותק של "${esc(from)}" באותה תיקייה ב-Drive, עם כל העיצוב שלו. כל סעיף נטען כמו בדוח הקודם, ועוברים עליהם: משאירים (✓) או עורכים. הדוח הקודם נשאר כמו שהוא.</span></div>`,
-    async (data) => {
-      const nm = String((data && data.rname) || '').trim() || nextRepName(from);
-      try {
-        const f = await G.drive.copy(r.docId, nm, r.folder || '');
-        clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from, day: titleDay(from) || ((slotHist(name).find((it) => (it.files || []).some((x) => x.id === r.docId)) || {}).date || '') } });
-        repState[name] = {}; save();
-        if (location.hash !== slotHref(name)) location.hash = slotHref(name); else render();
-        toast('נוצר ' + (slotIsMeet(name) ? 'סיכום' : 'דוח') + ' חדש: ' + nm);
-        syncClientRep(name, { interactive: true });
-      } catch (e) { toast('הדוח החדש לא נוצר: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה ליצור קובץ בתיקייה של הדוח' : gErr(e))); }
-    });
-    $('#modalForm button[type=submit]').textContent = 'יצירה';
+  // At once, without a form: the copy opens for editing. Its name can be changed in Drive, or its date by "📅 עדכון תאריך להיום".
+  const repMaking = new Set();
+  async function openNewClientRep(name) {
+    const r0 = clientRep(name); if (!r0 || !r0.docId || repMaking.has(name)) return;
+    const what = slotIsMeet(name) ? 'סיכום' : 'דוח', from = r0.title || 'הדוח הקודם', nm = nextRepName(r0.title || (slotLabel(name) + ' ' + slotClient(name)));
+    if (r0.title && nm === r0.title && !confirm('ה' + what + ' הנוכחי כבר בתאריך של היום: ' + nm + '\n\nליצור עוד ' + what + ' מהיום?')) return;
+    repMaking.add(name);
+    try {
+      toast('יוצר ' + what + ' חדש מהקודם, בתאריך של היום...');
+      await G.token();
+      // What was not written yet to the previous report is written first, so the copy has it too.
+      if (!(await repPicFlush(name))) throw new Error(repSt(name).picErr || 'התמונות עוד לא נשמרו בדוח הנוכחי');
+      if (r0.blocks && !CDoc.isClean(r0.blocks)) { await waitRepIdle(name); await syncClientRep(name, { interactive: true }); await waitRepIdle(name); }
+      const r = clientRep(name); if (!r || r.docId !== r0.docId) return;
+      if (r.blocks && !CDoc.isClean(r.blocks)) throw new Error(repSt(name).err || 'יש שינויים שעוד לא נכתבו לדוח הנוכחי. נסו שוב בעוד רגע');
+      const f = await G.drive.copy(r.docId, nm, r.folder || '');
+      clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from, day: titleDay(from) || ((slotHist(name).find((it) => (it.files || []).some((x) => x.id === r.docId)) || {}).date || '') } });
+      repState[name] = {}; save();
+      // In the list of the previous ones at once, before Drive is read again.
+      const at = dprot.items.findIndex((it) => (it.files || []).some((x) => x.id === r.docId));
+      if (at >= 0) { const it = dprot.items[at]; dprot.items.splice(at, 0, Object.assign({}, it, { id: f.id, title: nm, date: todayStr(), files: [Object.assign({}, gdocOf(it), { id: f.id, name: nm, url: docUrlOf(f.id) })] })); }
+      if (location.hash !== slotHref(name)) location.hash = slotHref(name); else render();
+      toast('נוצר ' + what + ' חדש: ' + nm);
+      syncClientRep(name, { interactive: true });
+    } catch (e) { toast('ה' + what + ' החדש לא נוצר: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה ליצור קובץ בתיקייה של הדוח' : e && !e.status && e.message ? e.message : gErr(e))); }
+    finally { repMaking.delete(name); }
   }
   function openClientRepForm(name) {
     const r = clientRep(name);
@@ -6937,7 +6950,7 @@ html.fm-lock { overflow: hidden; }
     const hist = slotHist(name);
     const rvw = repReview(r);
     const cname = slotClient(name);
-    const sig = repSig(name) + '|' + (repOldDate(r) ? 'd' : '') + (st.conflict ? '|c' : '') + '|' + hist.map((it) => it.id).join(',') + (rvw ? '|rv' + Object.keys(rvw.ok).length : '');
+    const sig = repSig(name) + '|' + (repOldDate(r) ? 'd' : '') + (st.conflict ? '|c' : '') + '|' + hist.map((it) => it.id + it.title).join(',') + (st.prev ? '|p' : '') + (rvw ? '|rv' + Object.keys(rvw.ok).length : '');
     const ed = $('.crep-page', el);
     if (ed && ed.dataset.name === name && ed.dataset.sig === sig) {
       // Same layout: refresh the texts that are not being edited, and the status line.
@@ -6968,12 +6981,17 @@ html.fm-lock { overflow: hidden; }
           ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repmail title="שליחה במייל מחלון המייל של האתר, עם ה-PDF מצורף">✉️ שליחה</button>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
+          ${hist.length ? `<button type="button" class="btn sm" data-repprev aria-expanded="${!!st.prev}" title="${slotIsMeet(name) ? 'כל הסיכומים הכלליים' : 'כל דוחות הסטטוס'} של ${esc(cname)}, מהאחרון לראשון">🗂 ${st.prev ? 'סגירת הקודמים' : 'קודמים (' + hist.length + ')'}</button>` : ''}
           ${GOOGLE && repOldDate(r) ? '<button type="button" class="btn sm" data-reptoday title="תאריך הדוח הוא התאריך שבשם הקובץ. לחיצה מעדכנת אותו להיום, בשם הקובץ ובתוך הדוח">📅 עדכון תאריך להיום</button>' : ''}
           ${id && GOOGLE && r.blocks ? '<button type="button" class="btn sm" data-reppics title="כל התמונות שבקובץ: סימון על תמונה (עט, עיגול, ריבוע, חץ), שנשמר בקובץ במקומה">🖼 עריכת תמונות</button>' : ''}
           <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
           ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
         </div>
       </div>
+      ${hist.length && (st.prev || !id) ? `<div class="crep-prev">
+        <div class="group-head"><h2>🗂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)}</h2><span class="count">${hist.length} מסמכים</span></div>
+        ${pinnedDocList(hist, id || '', (it) => (gdocOf(it) || {}).id, (it, pin) => driveProtoHtml(it, { hideProject: true, pinned: pin, edit: pin ? 'href="#" data-repprev' : '', use: true }), (it) => it.date || dpListDate(it), 'href="#" data-repprev', slotIsMeet(name) ? '' : 'הדוחות הקודמים')}
+      </div>` : ''}
       ${!id ? `<div class="card card-pad crep-empty">
           <h2>${slotIcon(name)} ${slotLabel(name)} של ${esc(cname)}</h2>
           <p>${slotIsMeet(name) ? 'סיכום הפגישה הכללי של הלקוח נערך כאן, בתוך קובץ ה-Google Docs שלו ובעיצוב שלו.' : 'דוח הסטטוס הכללי של הלקוח נערך כאן, בתוך קובץ ה-Google Docs שלו ובעיצוב שלו.'} עוד לא נבחר קובץ. בוחרים ב"נתיב" את התיקייה ואת קובץ ה-Docs שבתוכה, או יוצרים בה קובץ חדש מעותק של קובץ Docs אחר.</p>
@@ -6989,11 +7007,6 @@ html.fm-lock { overflow: hidden; }
           <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
             <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">דפי הקובץ כמו ב-PDF. מתעדכנים אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
               <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}"></iframe></div></div>`}
-      ${hist.length ? `<div class="card card-pad" style="margin-bottom:18px">
-        <div class="card-head"><h2>📂 ${slotIsMeet(name) ? 'סיכומי הפגישות הכלליים' : 'דוחות הסטטוס'} של ${esc(cname)} (${hist.length})</h2></div>
-        ${hist.map((it) => { const g = gdocOf(it); const curDoc = g && id && g.id === id;
-          return `<div class="dp-line"><small>${fmtDate(it.date)}</small><a href="${esc(dpUrl(g || it.files[0]))}" target="_blank" rel="noopener">${esc(it.title)}</a>${curDoc ? '<span class="pill blue">נערך כאן</span>' : g && GOOGLE ? `<button type="button" class="btn sm" data-repuse="${esc(g.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : `<span class="hint">${esc((it.files[0] || {}).ext || '')}</span>`}</div>`; }).join('')}
-      </div>` : ''}
     </div>`;
     const page = $('.crep-page', el);
     fillRepPics(page, name);
@@ -7027,6 +7040,7 @@ html.fm-lock { overflow: hidden; }
       if (left && !confirm('נשארו ' + left + ' סעיפים שלא נבדקו. הם יישארו כמו בדוח הקודם. לסיים?')) return;
       cur.review = null; save(); renderClientRep(el, name);
     });
+    $$('[data-repprev]', page).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); st.prev = !st.prev; renderClientRep(el, name); }));
     $$('[data-repuse]', page).forEach((b) => b.addEventListener('click', () => {
       const cur = clientRep(name);
       if (cur && cur.blocks && !CDoc.isClean(cur.blocks) && !confirm('יש שינויים שעוד לא נכתבו לקובץ הנוכחי. לעבור לקובץ אחר בכל זאת?')) return;
@@ -11737,7 +11751,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}${ed ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
-      <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
+      <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : o.use && g0 && GOOGLE ? `<button type="button" class="btn sm primary" data-repuse="${esc(g0.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
     </div>`;
   }
@@ -11745,7 +11759,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // A list of summaries / reports: the Google Docs file being edited (the one every new one is written into) always
   // first, pinned, then a separator, then all the others newest first. docId: that file; gid(x): the Google Doc of x.
   // edit: the attributes of a link back to the site's edit panel (the placeholder card below uses it too).
-  function pinnedDocList(items, docId, gid, cardFn, dateOf, edit) {
+  function pinnedDocList(items, docId, gid, cardFn, dateOf, edit, word) {
     const pin = docId ? items.find((x) => gid(x) === docId) : null;
     const rest = items.filter((x) => x !== pin).sort((a, b) => (dateOf(b) || '').localeCompare(dateOf(a) || ''));
     if (!docId) return rest.map(cardFn).join('');
@@ -11754,7 +11768,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>קובץ ה-Google Docs של הסיכומים</div>
           <div class="proto-sub">כל סיכום חדש נכתב בקובץ הזה</div></div></a>
         <div class="dp-acts">${edit ? `<a class="btn sm primary" ${edit}>✏️ עריכה</a><a class="btn sm" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">Google Docs</a>` : `<a class="btn sm primary" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">✏️ עריכה</a>`}</div></div>`;
-    return top + (rest.length ? `<div class="pin-sep"><span>כל הסיכומים, מהאחרון לראשון (${rest.length})</span></div>` + rest.map((x) => cardFn(x, false)).join('') : '');
+    return top + (rest.length ? `<div class="pin-sep"><span>${word || 'כל הסיכומים'}, מהאחרון לראשון (${rest.length})</span></div>` + rest.map((x) => cardFn(x, false)).join('') : '');
   }
 
   // ---------- Where the summaries sit in Drive: the folder and the Google Doc of a project / client ----------
@@ -11943,7 +11957,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <button class="btn sm" data-slotnew="${esc(openS)}">➕ ${slotIsMeet(openS) ? 'סיכום חדש' : 'דוח חדש'}</button>
           ${r && r.pdfLink && r.pdfFor === r.docId ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)}>📑 PDF</a>` : ''}
           <button class="btn sm" data-slotmore="${esc(openS)}">⋯</button></div>
-        ${pinnedDocList(items, (r && r.docId) || ((items.length ? dpWhere(items).doc : null) || {}).id || '', (it) => (gdocOf(it) || {}).id, (it, pin) => driveProtoHtml(it, { hideProject: true, pinned: pin, edit: `href="${slotHref(openS)}"` }), dpListDate, `href="${slotHref(openS)}"`) || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
+        ${pinnedDocList(items, (r && r.docId) || ((items.length ? dpWhere(items).doc : null) || {}).id || '', (it) => (gdocOf(it) || {}).id, (it, pin) => driveProtoHtml(it, { hideProject: true, pinned: pin, edit: `href="${slotHref(openS)}"` }), dpListDate, `href="${slotHref(openS)}"`, slotIsMeet(openS) ? '' : 'הדוחות הקודמים') || '<div class="card empty">אין עדיין מסמכים בתיקייה</div>'}`;
     } else if (openP) {
       // One project: all of its documents.
       const items = all.filter((e) => e.p === openP);
