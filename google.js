@@ -984,6 +984,7 @@
   // A copy of a file (with all its design), in parentId when given, else next to the original.
   async function copy(id, name, parentId) { return json(`${DAPI}/${encodeURIComponent(id)}/copy?fields=id,name,webViewLink,parents&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parentId ? { name, parents: [parentId] } : { name }) }); }
   async function meta(id, fields) { return json(`${DAPI}/${encodeURIComponent(id)}?fields=${encodeURIComponent(fields || 'id,name,parents')}&supportsAllDrives=true`); }
+  async function rename(id, name) { return json(`${DAPI}/${encodeURIComponent(id)}?fields=id,name&supportsAllDrives=true`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }); }
   async function folderName(id) { return (await json(`${DAPI}/${encodeURIComponent(id)}?fields=name&supportsAllDrives=true`)).name || ''; }
   // Downloads a Google file converted to another format (for example a Sheet as .xlsx).
   // Google's export endpoint refuses files over 10MB (a report with many photos, 403): those go through the file's
@@ -1095,7 +1096,7 @@
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
-    drive: { exportFile, copy, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
+    drive: { exportFile, copy, rename, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
       shared: { find: sharedFind, list: sharedList, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
       mine: { find: mineFind, read: sharedRead, write: mineWrite } },
   };
