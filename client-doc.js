@@ -95,7 +95,10 @@
     const last = all[all.length - 1];
     // Floating pictures (text wraps around them): held by the paragraph, not in its text, so it can still be edited.
     const fl = par.positionedObjectIds || [];
-    return { ro, only, fl, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
+    const ps = par.paragraphStyle || {}, al = ps.alignment || 'START';
+    // Where the pictures stand on the line, as it is seen (START is the right side in a right-to-left paragraph).
+    const side = al === 'CENTER' ? 'center' : (al === 'END') === (ps.direction === 'RIGHT_TO_LEFT') ? 'left' : 'right';
+    return { ro, only, fl, lines, s: all.length ? all[0].startIndex : 0, side, bullet: !!par.bullet, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
       imgs, end: last ? last.endIndex - 1 : 0, filled: !!text || imgs.length > 0 };
   }
   const rgb = (c) => {
@@ -128,6 +131,10 @@
         const lines = [].concat(...tp.map((p) => p.lines));
         const lp = pars[pars.length - 1];
         return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold),
+          s: pars[0] ? pars[0].s : 0, bullets: [!!(pars[0] && pars[0].bullet), !!(lp && lp.bullet)],
+          // Every inline picture's paragraph: its range, whether the picture is alone in it, and its place in the cell.
+          par: Object.assign({}, ...pars.map((p, k) => Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: p.only && p.imgs.length === 1 && content.length === pars.length,
+            first: !k, last: k === pars.length - 1, top: pars.findIndex(isTxt) > k } }))))),
           imgs: [].concat(...pars.map((p) => p.imgs)), fl: [].concat(...pars.map((p) => p.fl)), end: lp ? lp.end : 0, filled: !!(lp && lp.filled) };
       }),
     }));
@@ -143,7 +150,7 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, imgs: p.imgs, fl: p.fl, end: p.end, filled: p.filled });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, imgs: p.imgs, fl: p.fl, s: p.s, par: Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: false } }))), end: p.end, filled: p.filled });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
@@ -185,6 +192,46 @@
     if (u.filled) { out.push({ insertText: { location: { index: at }, text: cell ? '\n' : '\u000b' } }); at += 1; }
     uris.slice().reverse().forEach((uri) => out.push({ insertInlineImage: { location: { index: at }, uri, objectSize: { width: { magnitude: width, unit: 'PT' } } } }));
     return out;
+  }
+
+  // ---------- A picture's place, side and order ----------
+  const insPic = (at, uri, w) => ({ insertInlineImage: { location: { index: at }, uri, objectSize: { width: { magnitude: Math.round(w), unit: 'PT' } } } });
+  const cut = (a, b) => ({ deleteContentRange: { range: { startIndex: a, endIndex: b } } });
+  // Takes an inline picture out: with its line, when it is alone on it.
+  function picCut(live, key, id) {
+    const p = live.pics[id], u = key && unitAt(live, key), q = u && u.par && u.par[id];
+    if (!p || p.at == null) return null;
+    if (q && q.alone && !q.last) return cut(q.s, q.e);
+    if (q && q.alone && !q.first) return cut(q.s - 1, q.e - 1);
+    return cut(p.at, p.at + 1);
+  }
+  // Puts a picture of a cell above all of its text ('top') or under it ('bottom'), on a line of its own. A floating one becomes a regular one.
+  function picMoveRequests(live, key, id, where, uri, w) {
+    const u = unitAt(live, key); if (!u || u.hid || String(key).indexOf('.') < 0) return null;
+    const del = live.floats[id] ? { deletePositionedObject: { objectId: id } } : picCut(live, key, id); if (!del) return null;
+    const plainPar = (at) => ({ deleteParagraphBullets: { range: { startIndex: at, endIndex: at + 1 } } });
+    // From the later place to the earlier one, so the indexes stay right.
+    if (where === 'top') return [del, { insertText: { location: { index: u.s }, text: '\n' } }].concat(u.bullets[0] ? [plainPar(u.s)] : [], [insPic(u.s, uri, w)]);
+    const nl = u.filled ? 1 : 0;
+    return (nl ? [{ insertText: { location: { index: u.end }, text: '\n' } }] : []).concat(u.bullets[1] ? [plainPar(u.end + nl)] : [], [insPic(u.end + nl, uri, w), del]);
+  }
+  // The side of the line it stands on: 'right' / 'center' / 'left'. Beside text in a cell, it first gets a line of its own.
+  function picSideRequests(live, key, id, side) {
+    const u = unitAt(live, key), q = u && u.par && u.par[id], p = live.pics[id]; if (!q || !p || p.at == null) return null;
+    const out = []; let a = q.s, b = q.e;
+    if (!q.only && String(key).indexOf('.') > 0) {
+      const after = u.lines.some((l) => l.text.trim() && l.s >= q.s && l.e <= p.at);
+      out.push({ insertText: { location: { index: after ? p.at : p.at + 1 }, text: '\n' } });
+      a = after ? p.at + 1 : q.s; b = a + 1;
+    }
+    out.push({ updateParagraphStyle: { range: { startIndex: a, endIndex: b }, paragraphStyle: { direction: 'RIGHT_TO_LEFT', alignment: side === 'center' ? 'CENTER' : side === 'left' ? 'END' : 'START' }, fields: 'direction,alignment' } });
+    return out;
+  }
+  // Two inline pictures change places. ua, ub: links to them.
+  function picSwapRequests(live, a, b, ua, ub) {
+    const A = live.pics[a], B = live.pics[b]; if (!A || !B || A.at == null || B.at == null) return null;
+    const one = (at, uri, w) => [cut(at, at + 1), insPic(at, uri, w || 170)];
+    return A.at > B.at ? one(A.at, ub, B.w).concat(one(B.at, ua, A.w)) : one(B.at, ua, A.w).concat(one(A.at, ub, B.w));
   }
 
   // ---------- The site's model ----------
@@ -475,7 +522,7 @@
     return any;
   }
 
-  const api = { shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
+  const api = { picCut, picMoveRequests, picSideRequests, picSwapRequests, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
