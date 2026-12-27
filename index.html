@@ -5887,6 +5887,12 @@ html.fm-lock { overflow: hidden; }
       if (!rep.blocks || o.reload) {
         loadAnew();
         const r0 = cur(); if (r0 && applyNewDates(r0)) { save(); st.again = true; }
+        // A new meeting summary: its texts come from the latest status, in the summary's own design.
+        if (r0 && r0.review && r0.review.fill) {
+          try { await fillFromStatus(name, id); st.again = true; }
+          catch (e) { toast('המלל לא נטען מהסטטוס האחרון: ' + docsErr(e) + '. אפשר לנסות שוב בכפתור "📥 מלל מהסטטוס"'); }
+          const r1 = cur(); if (r1 && r1.review) { delete r1.review.fill; save(); }
+        }
         if (o.interactive) toast('התוכן נטען מהקובץ');
         return;
       }
@@ -6747,10 +6753,38 @@ html.fm-lock { overflow: hidden; }
     rv.datesDone = true;
     return true;
   }
+  // The client's latest status report (its Google Doc), the one a meeting summary takes its texts from.
+  function statusForMeet(name) {
+    const k = slotClient(name), r = clientRep(k), lt = slotLatestGdoc(k), at = r && r.docId ? titleDay(r.title) || r.made || '' : '';
+    return r && r.docId && (!lt || lt.id === r.docId || at >= (lt.date || '')) ? { id: r.docId, title: r.title || slotLabel(k), k } : lt ? { id: lt.id, title: lt.title, k } : null;
+  }
+  // The summary's sections get the text of the same projects in the latest status. Only the text: the design, the
+  // headings and the "באחריות" column stay. A project that is not in the status keeps its text from the previous meeting.
+  async function fillFromStatus(name, docId) {
+    const s = statusForMeet(name); if (!s) throw new Error('לא נמצא סטטוס של הלקוח ב-Google Docs');
+    // What was edited in the status here and is not in its file yet is written first.
+    const sr = clientRep(s.k); if (sr && sr.docId === s.id && sr.blocks && !CDoc.isClean(sr.blocks)) { await syncClientRep(s.k); await waitRepIdle(s.k); }
+    const [from, live] = [CDoc.fromDoc(await G.docs.get(s.id)), CDoc.fromDoc(await G.docs.get(docId))];
+    const r = clientRep(name); if (!r || r.docId !== docId || !r.blocks) return null;
+    if (!CDoc.sameStruct(r.blocks, live)) throw new Error('המבנה של הסיכום השתנה. טענו את הקובץ מחדש ונסו שוב');
+    const st = repSt(name), snap = () => { const ok = r.review && r.review.ok ? Object.keys(r.review.ok) : [], blocks = clone(r.blocks); return { docId, blocks, ok, sig: String(Date.now()) }; };
+    const was = snap(), res = CDoc.fillFrom(r.blocks, live, from);
+    if (!res.rows.length) throw new Error('לא נמצאו בסטטוס "' + s.title + '" פרויקטים שמופיעים בסיכום');
+    const rv = repReview(r); if (rv) { res.rows.forEach((k) => { rv.ok[k] = true; }); rv.status = s.title; rv.kept = res.kept; headDateToday(r.blocks); }
+    st.undo = st.undo || {}; (st.undo.stack = st.undo.stack || []).push([was, snap()]);
+    r.editedAt = Date.now(); save();
+    const pg = $('.crep-page'); if (pg && pg.dataset.name === name) pg.dataset.sig = '';
+    toast('המלל נלקח מ' + s.title + (res.kept.length ? '. לא נמצאו בסטטוס ונשארו כמו שהיו: ' + res.kept.join(', ') : ''));
+    return res;
+  }
   // The date in the report's heading (its first line of text) is the report's own, also when it is not the one in the file's name.
   function headDateToday(blocks) {
     const units = [].concat(...blocks.map((b) => (b.t === 'p' ? [b] : b.t === 'tbl' && b.rows[0] ? b.rows[0].c.filter((c) => !c.hid) : [])));
-    const u = units.find((x) => CDoc.plain(x.x || '').trim()); if (!u || u.ro) return;
+    let u = units.find((x) => CDoc.plain(x.x || '').trim());
+    // A meeting summary opens with a table of details: the date is in the cell beside "תאריך:".
+    const dt = blocks.filter((b) => b.t === 'tbl').slice(0, 1).map((b) => b.rows.find((row) => row.c[0] && /^\s*תאריך\s*:?\s*$/.test(CDoc.plain(row.c[0].x || ''))))[0];
+    if (dt) u = dt.c.slice(1).find((c) => !c.hid && CDoc.plain(c.x || '').trim()) || u;
+    if (!u || u.ro) return;
     const m = CDoc.plain(u.x).match(/(?:^|[^\d])(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2}))(?!\d)/); if (m) u.x = moveDates(u.x, titleDay(m[1]));
   }
   function moveRepDates(blocks, day) {
@@ -6797,7 +6831,7 @@ html.fm-lock { overflow: hidden; }
       const r = clientRep(name); if (!r || r.docId !== r0.docId) return;
       if (r.blocks && !CDoc.isClean(r.blocks)) throw new Error(repSt(name).err || 'יש שינויים שעוד לא נכתבו לדוח הנוכחי. נסו שוב בעוד רגע');
       const f = await G.drive.copy(r.docId, nm, r.folder || '');
-      clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, from, day: titleDay(from) || ((slotHist(name).find((it) => (it.files || []).some((x) => x.id === r.docId)) || {}).date || '') } });
+      clientReps()[name] = Object.assign({}, r.folder ? { folder: r.folder, manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, fill: slotIsMeet(name) && !!statusForMeet(name) || undefined, from, day: titleDay(from) || ((slotHist(name).find((it) => (it.files || []).some((x) => x.id === r.docId)) || {}).date || '') } });
       repState[name] = {}; save();
       // In the list of the previous ones at once, before Drive is read again.
       const at = dprot.items.findIndex((it) => (it.files || []).some((x) => x.id === r.docId));
@@ -6981,6 +7015,7 @@ html.fm-lock { overflow: hidden; }
           ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repmail title="שליחה במייל מחלון המייל של האתר, עם ה-PDF מצורף">✉️ שליחה</button>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
+          ${slotIsMeet(name) && id && GOOGLE && r.blocks && statusForMeet(name) ? `<button type="button" class="btn sm" data-repfill title="המלל של כל פרויקט בסיכום מוחלף במלל שלו ב${esc(statusForMeet(name).title)}. העיצוב נשאר">📥 מלל מהסטטוס</button>` : ''}
           ${hist.length ? `<button type="button" class="btn sm" data-repprev aria-expanded="${!!st.prev}" title="${slotIsMeet(name) ? 'כל הסיכומים הכלליים' : 'כל דוחות הסטטוס'} של ${esc(cname)}, מהאחרון לראשון">🗂 ${st.prev ? 'סגירת הקודמים' : 'קודמים (' + hist.length + ')'}</button>` : ''}
           ${GOOGLE && repOldDate(r) ? '<button type="button" class="btn sm" data-reptoday title="תאריך הדוח הוא התאריך שבשם הקובץ. לחיצה מעדכנת אותו להיום, בשם הקובץ ובתוך הדוח">📅 עדכון תאריך להיום</button>' : ''}
           ${id && GOOGLE && r.blocks ? '<button type="button" class="btn sm" data-reppics title="כל התמונות שבקובץ: סימון על תמונה (עט, עיגול, ריבוע, חץ), שנשמר בקובץ במקומה">🖼 עריכת תמונות</button>' : ''}
@@ -7001,7 +7036,7 @@ html.fm-lock { overflow: hidden; }
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
           <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button>${REP_COLORS}<span class="hint crep-tip" title="צבע, הדגשה וקו תחתון: מסמנים טקסט ולוחצים על הכפתור. בכפתור ⋯ שליד כל שורה: פיצול, הוספה, הזזה, תמונה ומחיקה. פסקאות ריקות נשארות בקובץ ולא מוצגות כאן.">מסמנים טקסט ולוחצים על צבע או הדגשה. שאר הפעולות ב-⋯ שליד השורה. השינויים נשמרים בקובץ לבד.</span><span class="co-bar" data-cobar></span></div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
-            return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
+            return `<div class="card card-pad crep-review"><div><b>${slotIsMeet(name) ? 'סיכום חדש מהסיכום הקודם' : 'דוח חדש מהדוח הקודם'}${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> ${rvw.status ? 'המלל של הפרויקטים נלקח מ' + esc(rvw.status) + ', בעיצוב של הסיכום.' + ((rvw.kept || []).length ? ' לא נמצאו בסטטוס, ונשארו מהפגישה הקודמת: ' + esc(rvw.kept.join(', ')) + '.' : '') : 'כל סעיף נטען כמו שהיה.'} עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
               <div class="crep-rv-bar"><span class="crep-rv-n">נבדקו ${done} מתוך ${parts.length}</span><div class="progress"><span style="width:${parts.length ? Math.round(done * 100 / parts.length) : 100}%"></span></div>
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
           <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
@@ -7015,6 +7050,13 @@ html.fm-lock { overflow: hidden; }
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
     const rpb = $('[data-reppics]', page); if (rpb) rpb.addEventListener('click', () => openRepPics(name));
     const rtd = $('[data-reptoday]', page); if (rtd) rtd.addEventListener('click', () => repDateToday(name));
+    const flb = $('[data-repfill]', page); if (flb) flb.addEventListener('click', async () => {
+      const s = statusForMeet(name), cur = clientRep(name); if (!s || !cur) return;
+      if (!confirm('להחליף את המלל של הפרויקטים בסיכום במלל שבסטטוס האחרון?\n\n' + s.title + '\n\nהעיצוב, הכותרות והעמודה "באחריות" נשארים. אפשר לבטל ב"ביטול פעולה".')) return;
+      flb.disabled = true; toast('קורא את הסטטוס האחרון...');
+      try { await G.token(); await waitRepIdle(name); if (!CDoc.isClean(cur.blocks)) { await syncClientRep(name, { interactive: true }); await waitRepIdle(name); } await fillFromStatus(name, cur.docId); renderClientRep(el, name); syncClientRep(name, { interactive: true }); }
+      catch (e) { flb.disabled = false; toast('המלל לא עודכן: ' + docsErr(e)); }
+    });
     const rnb = $('[data-repnew]', page); if (rnb) rnb.addEventListener('click', () => newSlotDoc(name));
     const pvb = $('[data-reppv]', page);
     if (pvb) pvb.addEventListener('click', () => { const sp = pvb.closest('.crep-split'); const off = sp.classList.toggle('pv-off'); pvb.textContent = off ? 'הצגה' : 'הסתרה'; });
