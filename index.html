@@ -2885,6 +2885,7 @@ html.fm-lock { overflow: hidden; }
       if (manual) toast('סנכרון ההגדרות בין המשתמשים נכשל: ' + ss.err);
     } finally {
       ss.busy = false; ssStore();
+      if (ss.synced && !ss.err) setTimeout(mergeProjects, 0);
       if (ss.synced && !ss.err) setTimeout(placeMapModels, 0); // over what the shared file has now, also when nothing changed in it
       if (localChanged) {
         mergeContacts();
@@ -9431,6 +9432,38 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     lk.forEach((k) => delete logos[k]);
     save(); render();
   }
+  // One project that was entered twice (mergeProjects in drive-projects.json: from, to, set): everything linked to
+  // "from" moves to "to", which takes the fields in set, and "from" is removed. It runs after every sync, over the
+  // shared projects, so an old copy in one browser does not overwrite newer edits. The links are moved also when
+  // another user already merged the projects, since each browser keeps some of its own (sheetMap, tasks not synced yet).
+  let mergeList = null;
+  async function mergeProjects() {
+    if (!isAdmin() || db.demo) return;
+    if (!mergeList) {
+      try { mergeList = (await (await fetch('projects/drive-projects.json', { cache: 'no-cache' })).json()).mergeProjects || []; } catch (e) { return; }
+    }
+    let n = 0;
+    mergeList.forEach(({ from, to, set }) => {
+      const a = byId(db.projects, from), b = byId(db.projects, to);
+      if (!b) return;
+      [db.tasks, db.invoices, db.protocols].forEach((arr) => (arr || []).forEach((x) => { if (x.projectId === from) { x.projectId = to; n++; } }));
+      const st = settings(), map = st.sheetMap || {}, threads = st.reportThreads || {};
+      Object.keys(map).forEach((k) => { if (map[k] === from) { map[k] = to; n++; } });
+      Object.keys(threads).filter((k) => k.includes('|p:' + from + ':')).forEach((k) => {
+        const k2 = k.replace('|p:' + from + ':', '|p:' + to + ':');
+        if (!threads[k2]) threads[k2] = threads[k];
+        delete threads[k]; n++;
+      });
+      if (!a) return;
+      // What only the duplicate has (a team, a file, a place on the map) is kept too.
+      const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+      Object.keys(a).forEach((k) => { if (empty(b[k]) && !empty(a[k])) b[k] = a[k]; });
+      Object.assign(b, JSON.parse(JSON.stringify(set || {})));
+      db.projects = db.projects.filter((p) => p !== a); n++;
+      if (ui.projectId === from) { ui.projectId = to; if (currentView() === 'project') location.hash = 'project/' + encodeURIComponent(to); }
+    });
+    if (n) { save(); ssRedraw(currentView()); }
+  }
   // 3D models placed by the coordinates of the project's own drawings (mapModels in drive-projects.json). Each is put
   // on the map once for everyone: the project keeps the mark (map.set), so what is changed or removed later stays so.
   // It runs after a sync, over the shared projects, so an old copy in one browser does not bring it back.
@@ -9459,6 +9492,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     catch (e) { if (manual) toast('טעינת רשימת הפרויקטים מה-Drive נכשלה'); return; }
     if (!data || !Array.isArray(data.projects)) return;
     purgeRemoved(data); // on every load, not once per version
+    if (!PSHARE) mergeProjects(); // with shared projects it runs after the sync
     if (!manual && settings().driveImport === data.version) return;
     if (db.demo) db = emptyDb(); // replace the sample data with the real projects
     const norm = (x) => (x || '').replace(/\s+/g, ' ').trim();
