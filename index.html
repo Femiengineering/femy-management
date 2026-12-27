@@ -1135,6 +1135,14 @@ details[open]::details-content { height: auto; opacity: 1; }
 .dproto.st-edit { border-inline-start: 4px solid #f0a020; }
 .ctile.st-edit, .ptk.st-edit { background: var(--amber-soft); border-inline-start: 4px solid #f0a020; }
 .ctile.st-edit b, .ptk.st-edit .lab { color: #c2410c; }
+/* In editing: the whole card is orange, everywhere such a document is shown. */
+:is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit { background: #fdbf6f; border-color: #e8912d; border-inline-start: 4px solid #d9730d; --muted: #5c3d12; --amber: #7c2d00; }
+:is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit:hover { border-color: #c2620a; }
+:is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit :is(.proto-title, .ed-txt, .pc-ed, .prtile-st, .t, .lab, b) { color: #7c2d00; }
+:is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit .proto-sub a, :is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit .proto-sub { color: #5c3d12; }
+:is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit .prtile-last { border-top-color: #e8a552; }
+:is(.proto, .dproto, .prtile, .ctile, .ptk).st-edit .prtile-act { background: #fff; }
+.proto.st-edit .proto-body { background: var(--surface); border-radius: 0 0 12px 12px; }
 .nav .badge.ed { background: #f0a020; color: #fff; }
 .pc-acts { display: flex; gap: 6px; margin-top: 8px; }
 .pc-acts .btn.primary { flex: 1; justify-content: center; text-align: center; }
