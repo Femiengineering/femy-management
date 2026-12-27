@@ -182,7 +182,9 @@
     if (ri == null || isNaN(ri)) return b.t === 'p' ? b : null;
     return (b.t === 'tbl' && b.rows[ri] && b.rows[ri].cells[ci]) || null;
   }
-  // Requests that put pictures (public links, in order) at the end of a unit, on a line of their own.
+  // The side of the line that pictures stand on, as it is seen.
+  const sideReq = (a, b, side) => ({ updateParagraphStyle: { range: { startIndex: a, endIndex: b }, paragraphStyle: { direction: 'RIGHT_TO_LEFT', alignment: side === 'center' ? 'CENTER' : side === 'left' ? 'END' : 'START' }, fields: 'direction,alignment' } });
+  // Requests that put pictures (public links, in order) at the end of a unit, on a line of their own (in a cell: on the left).
   // width: in pt (the height follows the picture's proportions).
   function imageInsertRequests(live, key, uris, width) {
     const u = unitAt(live, key); if (!u || u.hid) return null;
@@ -191,6 +193,7 @@
     // A new line first (a paragraph in a cell, a soft break in a paragraph of the body, so the layout stays the same).
     if (u.filled) { out.push({ insertText: { location: { index: at }, text: cell ? '\n' : '\u000b' } }); at += 1; }
     uris.slice().reverse().forEach((uri) => out.push({ insertInlineImage: { location: { index: at }, uri, objectSize: { width: { magnitude: width, unit: 'PT' } } } }));
+    if (cell && uris.length) out.push(sideReq(at, at + uris.length, 'left'));
     return out;
   }
 
@@ -209,11 +212,13 @@
   function picMoveRequests(live, key, id, where, uri, w) {
     const u = unitAt(live, key); if (!u || u.hid || String(key).indexOf('.') < 0) return null;
     const del = live.floats[id] ? { deletePositionedObject: { objectId: id } } : picCut(live, key, id); if (!del) return null;
+    // It keeps the side it had on its line; one that stood beside the text goes to the left.
+    const q = u.par && u.par[id], side = q && q.only ? q.side : 'left';
     const plainPar = (at) => ({ deleteParagraphBullets: { range: { startIndex: at, endIndex: at + 1 } } });
     // From the later place to the earlier one, so the indexes stay right.
-    if (where === 'top') return [del, { insertText: { location: { index: u.s }, text: '\n' } }].concat(u.bullets[0] ? [plainPar(u.s)] : [], [insPic(u.s, uri, w)]);
+    if (where === 'top') return [del, { insertText: { location: { index: u.s }, text: '\n' } }].concat(u.bullets[0] ? [plainPar(u.s)] : [], [insPic(u.s, uri, w), sideReq(u.s, u.s + 1, side)]);
     const nl = u.filled ? 1 : 0;
-    return (nl ? [{ insertText: { location: { index: u.end }, text: '\n' } }] : []).concat(u.bullets[1] ? [plainPar(u.end + nl)] : [], [insPic(u.end + nl, uri, w), del]);
+    return (nl ? [{ insertText: { location: { index: u.end }, text: '\n' } }] : []).concat(u.bullets[1] ? [plainPar(u.end + nl)] : [], [insPic(u.end + nl, uri, w), sideReq(u.end + nl, u.end + nl + 1, side), del]);
   }
   // The side of the line it stands on: 'right' / 'center' / 'left'. Beside text in a cell, it first gets a line of its own.
   function picSideRequests(live, key, id, side) {
@@ -224,7 +229,7 @@
       out.push({ insertText: { location: { index: after ? p.at : p.at + 1 }, text: '\n' } });
       a = after ? p.at + 1 : q.s; b = a + 1;
     }
-    out.push({ updateParagraphStyle: { range: { startIndex: a, endIndex: b }, paragraphStyle: { direction: 'RIGHT_TO_LEFT', alignment: side === 'center' ? 'CENTER' : side === 'left' ? 'END' : 'START' }, fields: 'direction,alignment' } });
+    out.push(sideReq(a, b, side));
     return out;
   }
   // Two inline pictures change places. ua, ub: links to them.
