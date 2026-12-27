@@ -6853,22 +6853,20 @@ html.fm-lock { overflow: hidden; }
     try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
     catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
     const st = settings(), client = slotClient(k), what = meet ? 'סיכום הפגישה' : 'דוח הסטטוס';
-    // The site's text for a general meeting summary until it became the reports' text (docMailBody).
-    const plain = (t, title) => 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף ' : 'מצורף ') + what + (title ? ': ' + title : '') + '.';
     const no = () => (reportNosIn((clientRep(k) || r).title)[0] || {}).s || '';
     const list = (x) => cleanEmails(x || '').split(',').filter(Boolean).join(', ');
     const word = meet ? 'סיכום' : 'סטטוס', cq = client.replace(/["()]/g, ' ').trim(), first = cleanEmails(r.emailTo).split(',')[0];
     reportMail({
       slot: 'c:' + k, head: meet ? docMailSubject(client, r.title || slotLabel(k)) : `${slotLabel(k)} · ${client}`,
-      queries: [cq && `subject:"${cq}" ${word}`, meet && cq && `subject:"${cq}"`, cq && `"${cq}" ${word}`, first && `to:${first} ${word}`],
-      no, plain: () => (meet ? [true, false].map((t) => plain(t, (clientRep(k) || r).title)) : []),
+      queries: [cq && `subject:"${cq}" ${word}`, meet && cq && `subject:"${cq}"`, cq && `"${cq}" ${word}`, ...mailNames(cq).slice(1).map((n) => `"${n}" ${word}`), first && `to:${first} ${word}`],
+      kind: meet ? 'meeting' : 'status', names: mailNames(cq), skip: clientProjNames(client), no,
       day: () => { const m = /(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/.exec((clientRep(k) || r).title || ''); return m ? [m[3].length === 2 ? '20' + m[3] : m[3], m[2].padStart(2, '0'), m[1].padStart(2, '0')].join('-') : todayStr(); },
       fields: (t, opens) => {
         const cur = clientRep(k) || r, rc = t ? replyAllOf(t) : { to: '', cc: '' };
         const to = rc.to || list(cur.emailTo || st.emailTo), has = cleanEmails(to).toLowerCase().split(',');
         return { to, cc: cleanEmails([rc.cc, st.emailCc].filter(Boolean).join(',')).split(',').filter((x) => x && !has.includes(x.toLowerCase())).join(', '),
           subject: t && t.subject ? reSubject(t.subject) : meet ? docMailSubject(client, cur.title || slotLabel(k)) : cur.title || slotLabel(k) + ' - ' + client,
-          text: meet ? docMailBody({ what: 'סיכום פגישה' + (no() ? ' מס\' ' + no() : ''), title: cur.title, where: ' בפרויקטים של ' + client, inThread: !!t, next: opens ? 'הסיכומים הבאים' : '' }) : plain(t, cur.title) };
+          text: meet ? docMailBody({ what: 'סיכום פגישה' + (no() ? ' מס\' ' + no() : ''), title: cur.title, where: ' בפרויקטים של ' + client, inThread: !!t, next: opens ? 'הסיכומים הבאים' : '' }) : 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף ' : 'מצורף ') + what + (cur.title ? ': ' + cur.title : '') + '.' };
       },
       files: async () => {
         const now = clientRep(k) || r;
@@ -12035,18 +12033,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const slotKey = p ? '' : Object.keys(clientReps()).find((k) => slotHist(k).some((x) => x.id === it.id)) || '', rep = slotKey ? clientRep(slotKey) : null;
     const who = p ? p.name : slotKey ? slotClient(slotKey) : (it.group || '').split(' · ')[0], q = who.replace(/["()]/g, ' ').trim();
     const last = p ? protoPrevEmails(p.id, it.kind === 'report' ? 'supervision' : 'meeting') : (rep && rep.emailTo) || '', first = list(last)[0];
-    const plain = (t) => 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף: ' : 'מצורף: ') + it.title + '.', no = (reportNosIn(it.title || '')[0] || {}).s || '';
+    const no = (reportNosIn(it.title || '')[0] || {}).s || '';
     const label = it.label || (it.kind === 'report' ? 'דוח' : 'סיכום פגישה');
     const what = (/^(דוח|סיכום|פרוטוקול)/.test(label) ? '' : /^פיקוח/.test(label) ? 'דוח ' : /^פגיש/.test(label) ? 'סיכום ' : 'פרוטוקול ') + label + (no ? ' מס\' ' + no : '');
     reportMail({
       slot: p ? 'p:' + p.id + ':' + it.kind : 'c:' + (slotKey || who + ':' + it.kind), head: docMailSubject(who, it.title),
       queries: [q && `subject:"${q}" ${word}`, !status && q && `subject:"${q}"`, q && `"${q}" ${word}`, first && `to:${first} ${word}`],
-      no: () => no, plain: () => (status ? [] : [plain(true), plain(false)]), day: () => it.date || todayStr(),
+      kind: status ? 'status' : it.kind, names: mailNames(q), skip: p ? [] : clientProjNames(who), no: () => no, day: () => it.date || todayStr(),
       fields: (t, opens) => {
         const st = settings(), rc = t ? replyAllOf(t) : { to: '', cc: '' }, to = list(rc.to || last || st.emailTo), has = to.map((x) => x.toLowerCase());
         return { to: to.join(', '), cc: list([rc.cc, st.emailCc].filter(Boolean).join(',')).filter((x) => !has.includes(x.toLowerCase())).join(', '),
           subject: t && t.subject ? reSubject(t.subject) : docMailSubject(who, it.title),
-          text: status ? plain(t) : docMailBody({ what, title: it.title, where: p ? ' בפרויקט ' + p.name : slotKey ? ' בפרויקטים של ' + who : '', inThread: !!t,
+          text: status ? 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף: ' : 'מצורף: ') + it.title + '.' : docMailBody({ what, title: it.title, where: p ? ' בפרויקט ' + p.name : slotKey ? ' בפרויקטים של ' + who : '', inThread: !!t,
             next: opens ? (it.kind === 'report' ? 'הדוחות הבאים' : 'הסיכומים הבאים') + (p ? ' של הפרויקט' : '') : '' }) };
       },
       files: async () => {
@@ -16117,8 +16115,43 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     return b.innerHTML;
   }
+  // What a mail sent is about, by its files' names, else by how its text starts: 'report', 'meeting', 'status', or '' when not clear.
+  function sentMailKind(m) {
+    const text = m.text || new DOMParser().parseFromString(m.html || '', 'text/html').body.textContent || '';
+    for (const x of [m.files.map((f) => f.name).join(' '), text.trim().slice(0, 400)]) {
+      const meet = /סיכום|פרוטוקול|פגיש|סיור/.test(x), rep = /דוח|דו["״'׳]{1,2}ח|פיקוח/.test(x);
+      if (meet && !rep) return 'meeting';
+      if (/סטטוס/.test(x)) return 'status';
+      if (rep && !meet) return 'report';
+    }
+    return '';
+  }
+  // The text of the previous mail of the same kind, for a new mail and for a reply alike: the last one sent in the
+  // linked thread, else (no thread yet, or it holds only the other kind) the last one a search finds that names the
+  // project / client. textOf(last): prevReportHtml. '' when there is none.
+  async function prevMailText(o, linked, textOf) {
+    const from = async (id, sure) => {
+      const sent = (await G.gmail.conversation(id)).filter((m) => m.labels.includes('SENT') && !m.labels.includes('DRAFT'));
+      const about = (m) => { const x = [m.subject, m.files.map((f) => f.name).join(' '), m.text || m.html].join(' '); return (o.names || []).some((n) => n && x.includes(n)) && !(o.skip || []).some((n) => (m.subject + ' ' + m.files.map((f) => f.name).join(' ')).includes(n)); };
+      const fits = sent.filter((m) => { const k = sentMailKind(m); return k === o.kind ? sure || (m.files.length && about(m)) : sure && !k; });
+      // Newest first; a mail with a file before one without (a short answer in the same thread).
+      for (const m of fits.filter((x) => x.files.length).reverse().concat(fits.filter((x) => !x.files.length).reverse())) {
+        const html = textOf({ html: m.html, text: m.text, date: m.date, files: m.files.map((f) => f.name), sent: sent.slice(-10).map((x) => x.html).filter(Boolean) });
+        if (html) return html;
+      }
+      return '';
+    };
+    if (linked) { const t = await from(linked, true).catch(() => ''); if (t) return t; }
+    const found = await mailThCandidates(o.queries).catch(() => []);
+    for (const c of found.filter((x) => x.id !== linked).slice(0, 6)) { const t = await from(c.id, false).catch(() => ''); if (t) return t; }
+    return '';
+  }
+  // The name of a client as mails call it: also without "עיריית" and the like.
+  const mailNames = (x) => [x, x.replace(/^(עיריית|עירית|מועצה מקומית|מועצה אזורית|חברת|עמותת)\s+/, '')].map((y) => y.trim()).filter((y, i, a) => y && a.indexOf(y) === i);
+  // The client's projects by name: a mail about one of them is not the previous mail of the client's general document.
+  const clientProjNames = (client) => db.projects.filter((p) => clientKey(p) === client).map((p) => (p.name || '').trim()).filter((n) => n && !mailNames(client).includes(n));
   // o: { slot, head, old: thread ids linked before, queries, fields(thread | null, opens) -> { to, cc, subject, text },
-  //      day() -> the report's date, no() -> its number or '', plain() -> the site's earlier texts (optional), files() -> [{ name, blob }], sent(to): after Gmail took the mail, retry() }
+  //      day() -> the report's date, no() -> its number or '', kind: 'report' | 'meeting' | 'status', names: of the project / client as mails call it, skip: names that rule a found mail out (optional), files() -> [{ name, blob }], sent(to): after Gmail took the mail, retry() }
   function reportMail(o) {
     openModal('שליחה במייל', `<div class="field full rm">
       <p class="rm-head">${esc(o.head)}</p>
@@ -16161,13 +16194,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         toast('מכין את המייל עם ה-PDF...');
         closeModal(true);
         const th = inThread ? await G.gmail.thread(link.id) : null;
-        // The text is the previous report's, in a new mail too when a thread is linked.
-        const from = th || (link && !link.guess ? await G.gmail.thread(link.id).catch(() => null) : null);
         const files = await o.files(), f = o.fields(th, opens);
-        let same = from && from.mine ? prevReportHtml(from.last, o.day(), await G.gmail.signature(), o.no()) : '';
-        // o.plain: the site's own earlier texts. A previous mail that had only that goes on with the present text.
-        const bare = (x) => String(x || '').replace(/[\s\d./\u200e\u200f\u202a-\u202e]+/g, '');
-        if (same && o.plain && o.plain().some((x) => bare(x) === bare(new DOMParser().parseFromString(same, 'text/html').body.textContent))) same = '';
+        const sig = await G.gmail.signature();
+        const same = await prevMailText(o, link && (inThread || !link.guess) ? link.id : '', (last) => prevReportHtml(last, o.day(), sig, o.no()));
+        if (!same) toast('לא נמצא מייל קודם מהסוג הזה, ולכן נכתב מלל רגיל');
         mbCompose({ to: f.to, cc: f.cc, subject: f.subject, text: f.text, html: same, fwdFiles: files.map((x) => ({ name: x.name, blob: x.blob, size: x.blob.size })),
           threadId: th ? th.id : undefined, inReplyTo: th ? th.messageId : undefined, references: th ? th.references : undefined, draftNow: true,
           kind: th ? 'replyall' : undefined, quote: th && th.last ? mbQuote(th.last) : '', foldQuote: true,
@@ -16236,7 +16266,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       slot: slot(kind), head: [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - '),
       old: [mt[kind], mt.any, other && other.tid],
       queries: [name && `subject:"${name}" ${word}`, name && `subject:"${name}"`, name && `"${name}" ${word}`, first && `to:${first} ${word}`],
-      day: () => pr.date || todayStr(),
+      kind, names: mailNames(name), day: () => pr.date || todayStr(),
       no: () => protoNo(pr) || (reportNosIn(protoAutoPdfName(pr))[0] || {}).s || '',
       fields: (t, opens) => {
         const st = settings(), rc = t ? replyAllOf(t) : { to: '', cc: '' };
