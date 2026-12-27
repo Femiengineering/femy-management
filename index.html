@@ -414,11 +414,15 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 6px; gap: 10px; justify-content: flex-end; }
 .crep-pics .crep-pic img { width: auto; height: auto; max-width: 100%; max-height: 150px; object-fit: contain; cursor: zoom-in; }
 /* The options of the chosen picture, as in the site's other reports: in a row under the cell's text and pictures. */
-.crep-cell { flex-wrap: wrap; }
-/* The text is always at the top, on the right; the pictures are on its left. */
+.crep-cell { flex-wrap: nowrap; }
+/* The text is always at the top, on the right; the pictures are on its left, also on a phone. */
 .crep-cell { direction: rtl; }
 .crep-cell > .crep-in { direction: rtl; text-align: right; align-self: flex-start; }
 .crep-ro { direction: rtl; text-align: right; }
+.crep-ro.pic { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.crep-rot { flex: 1 1 0; min-width: 0; }
+.crep-rot:empty { display: none; }
+.crep-ro.pic > .crep-pics { flex: 0 1 auto; max-width: 45%; justify-content: flex-end; margin: 2px; }
 .crep-pe { background: var(--surface); color: var(--text); border-radius: 12px; padding: 14px 16px; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; direction: rtl; box-shadow: 0 20px 60px rgba(0, 0, 0, .4); }
 .lb.crep-pe-lb { background: rgba(10, 14, 20, .5); }
 .crep-pe-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
@@ -441,7 +445,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-cell.nopic > .crep-fl { max-width: 100%; margin: 0 4px 4px; }
 .crep-cell.nopic .crep-picadd { opacity: .55; }
 .crep-cell.nopic:hover .crep-picadd, .crep-cell.nopic:focus-within .crep-picadd { opacity: 1; }
-@media (max-width: 560px) { .crep-cell { flex-wrap: nowrap; flex-direction: column; align-items: stretch; } .crep-cell > .crep-in { flex: none; align-self: stretch; } .crep-cell > .crep-fl { max-width: 100%; justify-content: flex-start; } }
+@media (max-width: 560px) { .crep-cell { gap: 2px; } .crep-cell:not(.nopic) > .crep-fl { max-width: 42%; margin: 4px 0 4px 4px; } .crep-pics .crep-pic .btn.sm, .crep-pics > .crep-picadd { padding: 2px 5px; font-size: 11px; white-space: normal; } }
 .crep-pv { position: sticky; top: 66px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .crep-pv iframe { width: 100%; height: calc(100vh - 190px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
@@ -6856,7 +6860,7 @@ html.fm-lock { overflow: hidden; }
     if (b.t === 'p') {
       if (!b.x && !b.b && !b.ro) return `<div class="crep-pics crep-fl" data-pics="${i}"></div>`; // empty paragraphs stay in the file; only their floating pictures are shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
-      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה באמצע הטקסט או רכיב מיוחד: הטקסט נערך רק ב-Google Docs">${b.x ? fmtHtml(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
+      if (b.ro) return `<div class="crep-ro pic${hc}" title="פסקה עם תמונה באמצע הטקסט או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${b.x ? fmtHtml(b.x) : ''}</div><span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
       const ta = `<div class="crep-pw"><div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה וקו תחתון">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
@@ -6872,7 +6876,7 @@ html.fm-lock { overflow: hidden; }
     const rows = b.rows.map((r, ri) => `<tr${rowCls(r, ri) ? ` class="${rowCls(r, ri)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
-      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה באמצע הטקסט, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs">${fmtHtml(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
+      const inner = c.ro ? `<div class="crep-ro pic" title="תא עם תמונה באמצע הטקסט, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${fmtHtml(c.x)}</div><span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
         : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"${ci && !r.c.slice(ci + 1).some((x) => !x.hid) ? ' data-canadd' : ''}></div></div>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
     }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
