@@ -61,16 +61,25 @@
   // A paragraph -> { ro, lines: [{ s, e, text, style }] }. A paragraph with anything but plain text runs
   // (an image, a chip, a footnote...) is read-only: its indexes can't be mapped to its text.
   function readParagraph(par) {
-    const els = par.elements || [];
-    const ro = els.some((e) => !e.textRun);
+    const all = par.elements || [];
+    // Pictures before all of the text, or after all of it: the text beside them is still edited (it is a range of its own).
+    let els = all, only = false;
+    if (all.some((e) => !e.textRun) && all.every((e) => e.textRun || e.inlineObjectElement)) {
+      const has = all.map((e) => !!(e.textRun && (e.textRun.content || '').trim())), pic = all.map((e) => !e.textRun);
+      if (!has.some(Boolean)) { els = []; only = true; }
+      else if (has.lastIndexOf(true) < pic.indexOf(true)) els = all.slice(0, pic.indexOf(true));
+      else if (has.indexOf(true) > pic.lastIndexOf(true)) els = all.slice(pic.lastIndexOf(true) + 1);
+    }
+    const ro = only || els.some((e) => !e.textRun);
     let text = ''; const runs = [];
     els.forEach((e) => {
       if (!e.textRun) return;
       runs.push({ s: e.startIndex, e: e.endIndex, style: e.textRun.textStyle || {}, red: isRed(e.textRun.textStyle), bold: !!(e.textRun.textStyle || {}).bold, und: !!(e.textRun.textStyle || {}).underline && !(e.textRun.textStyle || {}).link });
       text += e.textRun.content || '';
     });
-    const s0 = els.length ? els[0].startIndex : 0;
+    const s0 = els.length ? els[0].startIndex : all.length ? all[0].startIndex : 0;
     if (text.endsWith('\n')) text = text.slice(0, -1);
+    if (els !== all && !only) text = text.replace(/\u000b+$/, ''); // the line break before the picture stays with it
     const styleAt = (i) => { const r = runs.find((x) => i >= x.s && i < x.e) || runs[runs.length - 1]; return r ? r.style : {}; };
     const lines = []; let off = 0;
     const runAt = (i) => runs.find((x) => i >= x.s && i < x.e) || {};
@@ -81,12 +90,12 @@
     const named = (par.paragraphStyle && par.paragraphStyle.namedStyleType) || '';
     const m = named.match(/^HEADING_(\d)$/);
     // Pictures: the paragraph's inline images (their object ids), and where new content goes at its end.
-    const imgs = els.filter((e) => e.inlineObjectElement).map((e) => e.inlineObjectElement.inlineObjectId);
-    els.forEach((e) => { if (e.inlineObjectElement && readParagraph.at) readParagraph.at[e.inlineObjectElement.inlineObjectId] = e.startIndex; });
-    const last = els[els.length - 1];
+    const imgs = all.filter((e) => e.inlineObjectElement).map((e) => e.inlineObjectElement.inlineObjectId);
+    all.forEach((e) => { if (e.inlineObjectElement && readParagraph.at) readParagraph.at[e.inlineObjectElement.inlineObjectId] = e.startIndex; });
+    const last = all[all.length - 1];
     // Floating pictures (text wraps around them): held by the paragraph, not in its text, so it can still be edited.
     const fl = par.positionedObjectIds || [];
-    return { ro, fl, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
+    return { ro, only, fl, lines, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
       imgs, end: last ? last.endIndex - 1 : 0, filled: !!text || imgs.length > 0 };
   }
   const rgb = (c) => {
@@ -103,9 +112,20 @@
         for (let i = 0; i < rs; i++) for (let j = 0; j < sp; j++) if (i || j) cover[(r + i) + ',' + (c + j)] = true;
         const content = cell.content || [];
         const pars = content.filter((x) => x.paragraph).map((x) => readParagraph(x.paragraph));
-        const ro = content.some((x) => !x.paragraph) || pars.some((p) => p.ro);
+        // A cell's text: its paragraphs without those that hold only pictures, when these are before or after all of the text.
+        const isTxt = (p) => !p.only && p.lines.some((l) => l.text.trim());
+        let tp = pars;
+        if (pars.some((p) => p.only)) {
+          const a = pars.findIndex(isTxt), z = pars.length - 1 - pars.slice().reverse().findIndex(isTxt);
+          if (a < 0) { const f = pars.find((p) => !p.only) || pars[0]; tp = [Object.assign({}, f, { ro: false, lines: f.lines.slice(0, 1) })]; }
+          else {
+            const pre = pars.slice(0, a).map((p) => p.only).lastIndexOf(true), post = pars.findIndex((p, k) => k > z && p.only);
+            tp = pars.slice(pre + 1, post < 0 ? pars.length : post);
+          }
+        }
+        const ro = content.some((x) => !x.paragraph) || tp.some((p) => p.ro);
         // A cell's lines: its paragraphs, each split at its soft line breaks.
-        const lines = [].concat(...pars.map((p) => p.lines));
+        const lines = [].concat(...tp.map((p) => p.lines));
         const lp = pars[pars.length - 1];
         return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold),
           imgs: [].concat(...pars.map((p) => p.imgs)), fl: [].concat(...pars.map((p) => p.fl)), end: lp ? lp.end : 0, filled: !!(lp && lp.filled) };
@@ -135,12 +155,13 @@
       const w = e.size && e.size.width && e.size.width.magnitude, h = e.size && e.size.height && e.size.height.magnitude;
       pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0, h: h ? (e.size.height.unit === 'EMU' ? h / 12700 : h) : 0 };
     });
-    // The floating pictures, only to be shown: Google Docs lets a program neither move nor add one.
+    // The floating pictures: a program can replace or delete one, but not move, resize or add one.
     const floats = {};
     Object.keys(doc.positionedObjects || {}).forEach((k) => {
       const e = (doc.positionedObjects[k].positionedObjectProperties || {}).embeddedObject;
       const uri = e && e.imageProperties && (e.imageProperties.contentUri || e.imageProperties.sourceUri);
-      if (uri) floats[k] = { uri };
+      const pt = (d) => (d && d.magnitude ? (d.unit === 'EMU' ? d.magnitude / 12700 : d.magnitude) : 0);
+      if (uri) floats[k] = { uri, w: pt(e.size && e.size.width), h: pt(e.size && e.size.height) };
     });
     readParagraph.at = null;
     Object.keys(pics).forEach((k) => { if (at[k] != null) pics[k].at = at[k]; });
@@ -259,7 +280,7 @@
         reqs.push({ insertText: { location: { index: ds }, text: ins } });
         // At the start of a line the new text could take the style of what is before it (the line above):
         // give it the line's own style back.
-        if (p === 0) {
+        if (p === 0 && o.style && Object.keys(o.style).length) {
           const style = {}; STYLE_KEYS.forEach((k) => { if (o.style && o.style[k] != null) style[k] = o.style[k]; });
           reqs.push({ updateTextStyle: { range: { startIndex: ds, endIndex: ds + ins.length }, textStyle: style, fields: STYLE_KEYS.join(',') } });
         }

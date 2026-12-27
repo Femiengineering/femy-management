@@ -411,8 +411,16 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-fl:empty { display: none; }
 .crep-cell { display: flex; align-items: flex-start; gap: 6px; }
 .crep-cell > .crep-in { flex: 1 1 0; min-width: 0; }
-.crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 4px; justify-content: flex-end; }
-.crep-fl .crep-pic img { max-width: 100%; max-height: 150px; }
+.crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 6px; gap: 10px; justify-content: flex-end; }
+.crep-pics .crep-pic img { width: auto; height: auto; max-width: 100%; max-height: 150px; object-fit: contain; cursor: zoom-in; }
+.crep-pics .crep-picbar button { position: static; width: 24px; height: 22px; line-height: 20px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); font-size: 14px; }
+.crep-pics > .crep-picadd { align-self: flex-end; }
+/* No picture yet: only the "add" button, under the text. */
+.crep-cell.nopic { flex-direction: column; align-items: stretch; gap: 0; }
+.crep-cell.nopic > .crep-in { flex: none; }
+.crep-cell.nopic > .crep-fl { max-width: 100%; margin: 0 4px 4px; }
+.crep-cell.nopic .crep-picadd { opacity: .55; }
+.crep-cell.nopic:hover .crep-picadd, .crep-cell.nopic:focus-within .crep-picadd { opacity: 1; }
 @media (max-width: 560px) { .crep-cell { flex-direction: column; } .crep-cell > .crep-in { flex: none; } .crep-cell > .crep-fl { max-width: 100%; } }
 .crep-pv { position: sticky; top: 66px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -6234,16 +6242,30 @@ html.fm-lock { overflow: hidden; }
     const rep = clientRep(name); if (!rep || !rep.docId || !window.photoMarkup) return;
     toast('טוען את התמונה...');
     let blob = null, live;
-    try { live = CDoc.fromDoc(await G.docs.get(rep.docId)); const pic = live.pics[objId]; if (pic && pic.uri) blob = await repPicBlob(pic.uri); }
+    try { live = CDoc.fromDoc(await G.docs.get(rep.docId)); const pic = live.pics[objId] || live.floats[objId]; if (pic && pic.uri) blob = await repPicBlob(pic.uri); }
     catch (e) { toast(docsErr(e)); return; }
     if (!blob) { toast('לא ניתן לטעון את התמונה לסימון'); return; }
     const file = new File([blob], 'picture.jpg', { type: blob.type || 'image/jpeg' });
     const r = await window.photoMarkup.edit(file, { saveLabel: '✓ שמירה בקובץ', noSkip: true, needMark: true });
     if (!r || r.cancel || !r.file) return;
     toast('שומר את התמונה בקובץ...');
+    let moved = false;
     const ok = await repPicOp(name, async (lv, docId) => {
       const u = key ? CDoc.unitAt(lv, key) : null;
-      if (key ? !u || !(u.imgs || []).includes(objId) : !lv.pics[objId]) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
+      const float = lv.floats[objId];
+      if (key ? !u || !(u.imgs || []).concat(u.fl || []).includes(objId) : !lv.pics[objId] && !float) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
+      if (float) {
+        // A floating picture stays in its place and frame; a cropped one is put whole inside the frame.
+        const f = r.cropped ? await fitFrame(r.file, float.w / float.h) : r.file;
+        try { await repPicWrite(docId, lv.rev, [f], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]); }
+        catch (e) {
+          // Google did not replace it where it is: the new picture goes to the end of the same text, in place of the old one.
+          if (!key || !e || !e.cause || e.cause.status !== 400) throw e;
+          await repPicWrite(docId, lv.rev, [r.file], (uris) => CDoc.imageInsertRequests(lv, key, uris, Math.round(float.w || 170)).concat([{ deletePositionedObject: { objectId: objId } }]));
+          moved = true;
+        }
+        return;
+      }
       const p = lv.pics[objId];
       // A cropped picture has another shape, and Google Docs would cut it again to fill the old frame: it is put anew in
       // the same place, inside the old picture's width and height.
@@ -6257,13 +6279,34 @@ html.fm-lock { overflow: hidden; }
       }
       await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]);
     });
-    if (ok) toast('התמונה נשמרה בקובץ');
+    if (ok) toast(moved ? 'התמונה נשמרה בקובץ, בסוף הטקסט של הסעיף' : 'התמונה נשמרה בקובץ');
+  }
+  // The picture whole inside a frame of the given proportions (width / height), the rest transparent.
+  async function fitFrame(file, ratio) {
+    const im = await createImageBitmap(file);
+    try {
+      if (!(ratio > 0) || !isFinite(ratio)) return file;
+      const k = Math.min(1, 1600 / Math.max(im.width, im.height)), w = Math.round(im.width * k), h = Math.round(im.height * k);
+      const c = document.createElement('canvas'); c.width = Math.max(w, Math.round(h * ratio)); c.height = Math.max(h, Math.round(w / ratio));
+      c.getContext('2d').drawImage(im, Math.round((c.width - w) / 2), Math.round((c.height - h) / 2), w, h);
+      const b = await new Promise((res) => c.toBlob(res, 'image/png')); return b ? new File([b], 'picture.png', { type: 'image/png' }) : file;
+    } finally { im.close(); }
+  }
+  async function repPicRemove(name, objId) {
+    if (!confirm('להסיר את התמונה? היא תימחק גם מקובץ ה-Google Docs')) return;
+    toast('מסיר את התמונה מהקובץ...');
+    const ok = await repPicOp(name, async (lv, docId) => {
+      const p = lv.pics[objId];
+      if (!lv.floats[objId] && (!p || p.at == null)) throw new Error('התמונה כבר לא נמצאת בקובץ. טענו מחדש ונסו שוב');
+      await G.docs.update(docId, [lv.floats[objId] ? { deletePositionedObject: { objectId: objId } } : { deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } }], lv.rev);
+    });
+    if (ok) toast('התמונה הוסרה מהקובץ');
   }
   // The width for a new picture: as the pictures already in the same place, else as the others in the file.
   function repPicWidth(live, u, cell) {
-    const ws = (ids) => ids.map((id) => (live.pics[id] || {}).w).filter((w) => w > 0);
-    const own = ws(u.imgs || []); if (own.length) return Math.round(own[own.length - 1]);
-    const all = ws(Object.keys(live.pics)).sort((a, b) => a - b);
+    const ws = (ids) => ids.map((id) => (live.pics[id] || live.floats[id] || {}).w).filter((w) => w > 0);
+    const own = ws((u.fl || []).concat(u.imgs || [])); if (own.length) return Math.round(own[own.length - 1]);
+    const all = ws(Object.keys(live.pics).concat(Object.keys(live.floats))).sort((a, b) => a - b);
     if (all.length) return Math.round(all[Math.floor(all.length / 2)]);
     return cell ? 170 : 300;
   }
@@ -6344,11 +6387,10 @@ html.fm-lock { overflow: hidden; }
     let doc;
     try { await G.token(); doc = await G.docs.get(rep.docId); } catch (e) { toast(docsErr(e)); return; }
     const live = CDoc.fromDoc(doc); repSt(name).live = live;
-    const ids = Object.keys(live.pics).filter((id) => live.pics[id].uri);
-    const floating = Object.keys(doc.positionedObjects || {}).length;
+    const all = Object.assign({}, live.floats, live.pics), ids = Object.keys(all).filter((id) => all[id].uri);
     const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb';
-    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})${floating ? ` · עוד ${floating} "צפות" (מיקום חופשי בעמוד) מוצגות בעריכה ליד הטקסט, ונערכות רק ב-Google Docs` : ''}</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
-      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img src="${esc(live.pics[id].uri)}" alt="" loading="lazy" data-picmk="${esc(id)}"><span><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="0.8" title="הקטנה">−</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="1.25" title="הגדלה">+</button></span>${live.pics[id].w ? `<small style="color:#cfe0f5">${Math.round(live.pics[id].w / 72 * 2.54 * 10) / 10} ס"מ רוחב</small>` : ''}</div>`).join('')
+    bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
+      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img src="${esc(all[id].uri)}" alt="" loading="lazy" data-picmk="${esc(id)}"><span><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button>${live.floats[id] ? '' : ` <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="0.8" title="הקטנה">−</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="1.25" title="הגדלה">+</button>`}</span>${all[id].w ? `<small style="color:#cfe0f5">${Math.round(all[id].w / 72 * 2.54 * 10) / 10} ס"מ רוחב</small>` : ''}</div>`).join('')
         : '<div class="crep-pg-empty">אין בקובץ תמונות שאפשר לסמן. מוסיפים תמונה ב-➕ תמונה ליד תא, או ב-⋯ של שורה ← "🖼 הוספת תמונה".</div>'}</div>`;
     document.body.appendChild(bg);
     const close = () => { document.removeEventListener('keydown', key, true); bg.parentNode && bg.parentNode.removeChild(bg); };
@@ -6374,15 +6416,14 @@ html.fm-lock { overflow: hidden; }
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
       if (!live) return;
-      const flHtml = fl.map((id) => `<a class="crep-pic" href="${esc(live.floats[id].uri)}" target="_blank" rel="noopener" title="תמונה צפה (מיקום חופשי בעמוד). לחיצה מגדילה. עריכה, הזזה ומחיקה שלה: ב-Google Docs"><img src="${esc(live.floats[id].uri)}" alt="תמונה מהקובץ"></a>`).join('');
-      if (box.matches('.crep-fl')) {
-        box.innerHTML = flHtml;
-        const ta = box.parentNode.querySelector('textarea[data-u]'); if (ta && box.parentNode.matches('.crep-cell')) { growTa(ta); $$('img', box).forEach((im) => im.addEventListener('load', () => growTa(ta))); }
-        return;
-      }
-      box.innerHTML = flHtml + ids.map((id) => { const p = live.pics[id] || {};
-        return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<span class="crep-picbar"><button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום">✏️ סימון</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span></span>`; }).join('')
-        + `<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>`;
+      // As in the site's other reports: the picture itself (a click enlarges it), ✏️ marks or crops it, ✕ takes it out.
+      const pic = (id, p, float) => `<span class="crep-pic pi-ph">${p.uri ? `<img src="${esc(p.uri)}" alt="תמונה מהקובץ" data-piczoom title="לחיצה: הגדלה">` : '🖼️'}<button type="button" data-picdel="${esc(id)}" title="הסרת התמונה (גם מהקובץ)" aria-label="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום" aria-label="עריכת התמונה">✏️</button>${float ? '' : `<span class="crep-picbar"><button type="button" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span>`}</span>`;
+      const n = ids.length + fl.length, cellBox = box.matches('.crep-fl');
+      box.innerHTML = fl.map((id) => pic(id, live.floats[id], true)).join('') + ids.map((id) => pic(id, live.pics[id] || {})).join('')
+        + (!cellBox || (box.dataset.canadd != null) || (n && box.dataset.pics.includes('.')) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>' : '');
+      const cell = cellBox && box.closest('.crep-cell'); if (!cell) return;
+      cell.classList.toggle('nopic', !n);
+      const ta = $('textarea[data-u]', cell); if (ta) { growTa(ta); $$('img', box).forEach((im) => im.addEventListener('load', () => growTa(ta))); }
     });
     // Google's links to the pictures last about half an hour: when one no longer opens, the file is read again (once a minute at most).
     if (live) $$('.crep-pic img', page).forEach((im) => { im.onerror = () => { if (st.live !== live || Date.now() - (st.picRetry || 0) < 60000) return; st.picRetry = Date.now(); st.live = null; st.picLoad = false; fillRepPics(page, name); }; });
@@ -6644,7 +6685,7 @@ html.fm-lock { overflow: hidden; }
     if (b.t === 'p') {
       if (!b.x && !b.b && !b.ro) return `<div class="crep-pics crep-fl" data-pics="${i}"></div>`; // empty paragraphs stay in the file; only their floating pictures are shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
-      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${b.x ? fmtHtml(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
+      if (b.ro) return `<div class="crep-ro${hc}" title="פסקה עם תמונה באמצע הטקסט או רכיב מיוחד: הטקסט נערך רק ב-Google Docs">${b.x ? fmtHtml(b.x) + ' ' : ''}<span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
       const ta = `<div class="crep-pw"><div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה וקו תחתון">⋯</button></div>`;
       if (!rv) return ta;
       if (b.h) {
@@ -6660,8 +6701,8 @@ html.fm-lock { overflow: hidden; }
     const rows = b.rows.map((r, ri) => `<tr${rowCls(r, ri) ? ` class="${rowCls(r, ri)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
-      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs. בתמונות: ✏️ סימון, ➕ הוספה">${fmtHtml(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
-        : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"></div></div>`;
+      const inner = c.ro ? `<div class="crep-ro" title="תא עם תמונה באמצע הטקסט, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs">${fmtHtml(c.x)}<span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
+        : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"${ci && !r.c.slice(ci + 1).some((x) => !x.hid) ? ' data-canadd' : ''}></div></div>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
     }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
@@ -6868,10 +6909,12 @@ html.fm-lock { overflow: hidden; }
       }, true);
       // Pictures: marking one that is in the file, or adding one.
       box.addEventListener('click', (e) => {
-        const mk = e.target.closest('[data-picmk]'), ad = e.target.closest('[data-picadd]'), sz = e.target.closest('[data-picsz]'); if (!mk && !ad && !sz) return;
+        const mk = e.target.closest('[data-picmk]'), ad = e.target.closest('[data-picadd]'), sz = e.target.closest('[data-picsz]'), rm = e.target.closest('[data-picdel]'), zm = e.target.closest('[data-piczoom]'); if (!mk && !ad && !sz && !rm && !zm) return;
         e.preventDefault(); e.stopPropagation();
         const key = (e.target.closest('[data-pics]') || {}).dataset; if (!key) return;
-        if (sz) repPicResize(name, sz.dataset.picsz, Number(sz.dataset.f));
+        if (zm) { const all = $$('[data-piczoom]', box); openPhotoView(all, all.indexOf(zm)); }
+        else if (rm) repPicRemove(name, rm.dataset.picdel);
+        else if (sz) repPicResize(name, sz.dataset.picsz, Number(sz.dataset.f));
         else if (mk) repPicMark(name, key.pics, mk.dataset.picmk); else repPicSource(name, key.pics, ad);
       }, true);
       let lastTa = null;
@@ -6944,6 +6987,9 @@ html.fm-lock { overflow: hidden; }
           const hz = (row, k) => row.c.some((c, q) => q < k && !c.hid && q + (c.sp || 1) > k); // hidden under a cell to its side
           const headOf = (r0, k) => { let a = r0; while (a > 0 && tb.rows[a].c[k] && tb.rows[a].c[k].hid && !hz(tb.rows[a], k)) a--; return a; };
           const shared = (k) => { const ga = headOf(ri, k), gb = headOf(j, k); const h = tb.rows[Math.min(ga, gb)].c[k]; return ga === gb || (h && h.rs > 1 && Math.min(ga, gb) + h.rs > Math.max(ri, j)); };
+          const lv = repSt(name).live && CDoc.sameStruct(cur.blocks, repSt(name).live) ? repSt(name).live : null;
+          const pics = (row) => !!lv && lv.blocks[i].rows[row].cells.some((c) => c.imgs.length || c.fl.length);
+          if (pics(ri) || pics(j)) { toast('בשורות האלה יש תמונות, והן לא זזות עם הטקסט. מזיזים אותן ב-Google Docs'); return; }
           const swap = A.c.map((c, k) => !c.hid && !B.c[k].hid && !(c.rs > 1) && !(B.c[k].rs > 1));
           const ok = A.c.length === B.c.length && A.c.every((c, k) => swap[k] ? !c.ro && !B.c[k].ro && (c.sp || 1) === (B.c[k].sp || 1) : (hz(A, k) && hz(B, k)) || shared(k)) && swap.some(Boolean);
           if (!ok) { toast('את השורה הזו אפשר להזיז רק ב-Google Docs (תאים ממוזגים או עם תמונה)'); return; }
