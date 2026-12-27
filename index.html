@@ -413,10 +413,22 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-cell > .crep-in { flex: 1 1 0; min-width: 0; }
 .crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 6px; gap: 10px; justify-content: flex-end; }
 .crep-pics .crep-pic img { width: auto; height: auto; max-width: 100%; max-height: 150px; object-fit: contain; cursor: zoom-in; }
-.crep-pics .crep-pic.cur img { outline: 3px solid var(--primary); outline-offset: 1px; }
 /* The options of the chosen picture, as in the site's other reports: in a row under the cell's text and pictures. */
 .crep-cell { flex-wrap: wrap; }
-.crep-cell > .crep-popt { flex: 1 1 100%; }
+/* The text is always at the top, on the right; the pictures are on its left. */
+.crep-cell { direction: rtl; }
+.crep-cell > .crep-in { direction: rtl; text-align: right; align-self: flex-start; }
+.crep-ro { direction: rtl; text-align: right; }
+.crep-pe { background: var(--surface); color: var(--text); border-radius: 12px; padding: 14px 16px; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; direction: rtl; box-shadow: 0 20px 60px rgba(0, 0, 0, .4); }
+.lb.crep-pe-lb { background: rgba(10, 14, 20, .5); }
+.crep-pe-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.crep-pe-img { display: flex; justify-content: center; align-items: center; min-height: 120px; background: var(--surface-2); border-radius: 8px; padding: 8px; }
+.crep-pe-img img { max-width: 100%; max-height: 240px; object-fit: contain; }
+.crep-pe .crep-popt { flex-direction: column; align-items: stretch; gap: 10px; margin: 12px 0 0; }
+.crep-pe .crep-popt .pi-phpos > span:first-child { min-width: 92px; }
+.crep-pe .crep-popt .btn.sm { padding: 5px 10px; font-size: 13px; }
+.crep-pe-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.crep-pe.busy .crep-popt, .crep-pe.busy .crep-pe-act { opacity: .5; pointer-events: none; }
 .crep-popt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 2px 4px 6px; color: var(--text); }
 .crep-popt:empty { display: none; }
 .crep-popt .pi-phpos { flex-wrap: wrap; }
@@ -429,7 +441,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-cell.nopic > .crep-fl { max-width: 100%; margin: 0 4px 4px; }
 .crep-cell.nopic .crep-picadd { opacity: .55; }
 .crep-cell.nopic:hover .crep-picadd, .crep-cell.nopic:focus-within .crep-picadd { opacity: 1; }
-@media (max-width: 560px) { .crep-cell { flex-wrap: nowrap; flex-direction: column; align-items: stretch; } .crep-cell > .crep-in, .crep-cell > .crep-popt { flex: none; } .crep-cell > .crep-fl { max-width: 100%; justify-content: flex-start; } }
+@media (max-width: 560px) { .crep-cell { flex-wrap: nowrap; flex-direction: column; align-items: stretch; } .crep-cell > .crep-in { flex: none; align-self: stretch; } .crep-cell > .crep-fl { max-width: 100%; justify-content: flex-start; } }
 .crep-pv { position: sticky; top: 66px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .crep-pv iframe { width: 100%; height: calc(100vh - 190px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
@@ -6517,6 +6529,48 @@ html.fm-lock { overflow: hidden; }
       + grp('גודל:', b('data-psz="0.9"', '−', false, 'הקטנה') + `<b>${p.w ? (p.w / 72 * 2.54).toFixed(1) + ' ס"מ' : ''}</b>` + b('data-psz="1.1"', '+', false, 'הגדלה'))
       + (!float && u.imgs.length > 1 ? grp('סדר:', b('data-pdir="-1"', '▲', false, 'החלפה עם התמונה שלפניה', k < 1) + b('data-pdir="1"', '▼', false, 'החלפה עם התמונה שאחריה', k >= u.imgs.length - 1)) : '');
   }
+  // "✏️ עריכת תמונה": one window with everything that can be done with a picture. It stays open, so a few changes can be made.
+  function openPicEdit(name, key, objId) {
+    const st = repSt(name), cur = (st.picCur = st.picCur || {});
+    const pics = () => { const u = st.live && CDoc.unitAt(st.live, key); return u ? { u, all: (u.fl || []).filter((id) => st.live.floats[id]).concat(u.imgs || []) } : { all: [] }; };
+    cur[key] = Math.max(0, pics().all.indexOf(objId));
+    const bg = document.createElement('div'); bg.className = 'lb crep-pe-lb';
+    bg.innerHTML = '<div class="crep-pe" role="dialog" aria-label="עריכת תמונה"></div>';
+    document.body.appendChild(bg);
+    const box = $('.crep-pe', bg); let id = '', busy = false;
+    const close = () => { document.removeEventListener('keydown', esck, true); bg.remove(); };
+    const esck = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', esck, true);
+    const draw = () => {
+      const { u, all } = pics(); if (!all.length) { close(); return; }
+      cur[key] = Math.min(cur[key] || 0, all.length - 1); id = all[cur[key]];
+      const live = st.live, uri = (live.pics[id] || live.floats[id] || {}).uri;
+      box.innerHTML = `<div class="crep-pe-top"><b>✏️ עריכת תמונה</b><button type="button" class="btn sm" data-peclose>✓ סיום</button></div>
+        <div class="crep-pe-img"><img ${uri ? `src="${esc(uri)}"` : ''} alt="תמונה מהקובץ" referrerpolicy="no-referrer"></div>
+        <div class="crep-popt">${repPicOpts(live, key, u, all, id)}</div>
+        <div class="crep-pe-act"><button type="button" class="btn sm primary" data-pemark>✏️ סימון וחיתוך</button><button type="button" class="btn sm danger" data-pedel>🗑 הסרת התמונה</button></div>`;
+      const im = $('img', box), at = id; if (uri) im.onerror = () => repPicFix(im, name, live, at); else repPicFix(im, name, live, at);
+    };
+    const run = async (fn) => { busy = true; box.classList.add('busy'); try { await fn(); } finally { busy = false; box.classList.remove('busy'); if (bg.isConnected) draw(); } };
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg) { close(); return; }
+      const bt = e.target.closest('button'); if (!bt) return;
+      const d = bt.dataset;
+      if (d.peclose != null) { close(); return; }
+      if (busy) return;
+      if (d.pemark != null) { close(); repPicMark(name, key, id); return; }
+      if (d.pedel != null) { run(() => repPicRemove(name, key, id)); return; }
+      if (d.pnav) { const n = pics().all.length; cur[key] = (cur[key] + Number(d.pnav) + n) % n; draw(); return; }
+      if (bt.classList.contains('primary')) return;
+      if (d.pbeside != null) {
+        if (confirm('Google לא מאפשר לאתר להציב תמונה ליד המלל, אבל ב-Google Docs זה שתי לחיצות:\n\n1. לוחצים על התמונה בקובץ.\n2. בסרגל שמתחתיה בוחרים "גלישת טקסט" וגוררים אותה למקום.\n\nהשינוי יופיע גם כאן. לפתוח את הקובץ?')) window.open('https://docs.google.com/document/d/' + encodeURIComponent(clientRep(name).docId) + '/edit', '_blank', 'noopener');
+        return;
+      }
+      const o = d.pwhere ? { where: d.pwhere } : d.pside ? { side: d.pside } : d.psz ? { f: Number(d.psz) } : d.pdir ? { dir: Number(d.pdir) } : null;
+      if (o) run(() => repPicSet(name, key, id, o));
+    });
+    draw();
+  }
   // The pictures of the units that hold them: small, each with "✏️ סימון", and "➕" to add one more there.
   function fillRepPics(page, name) {
     const st = repSt(name); const r = clientRep(name);
@@ -6530,20 +6584,16 @@ html.fm-lock { overflow: hidden; }
     $$('[data-pics]', page).forEach((box) => {
       const u = live && CDoc.unitAt(live, box.dataset.pics);
       const ids = (u && u.imgs) || [], fl = ((u && u.fl) || []).filter((id) => live.floats[id]);
-      const sig = ids.map((id) => id + '@' + ((live.pics[id] || {}).uri || '')).concat(fl.map((id) => id + '@' + live.floats[id].uri)).join(',') + ids.map((id) => ((u.par || {})[id] || {}).side + ((u.par || {})[id] || {}).top).join() + '#' + ((st.picCur || {})[box.dataset.pics] || 0) || (live ? '-' : '');
+      const sig = ids.map((id) => id + '@' + ((live.pics[id] || {}).uri || '')).concat(fl.map((id) => id + '@' + live.floats[id].uri)).join(',') + ids.map((id) => ((u.par || {})[id] || {}).side + ((u.par || {})[id] || {}).top).join() || (live ? '-' : '');
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
       if (!live) return;
-      // As in the site's other reports: the picture itself (a click enlarges it), ✏️ marks or crops it, ✕ takes it out.
-      const key = box.dataset.pics, all = fl.concat(ids), cur = all[Math.min((st.picCur || {})[key] || 0, all.length - 1)];
-      const pic = (id, p) => `<span class="crep-pic pi-ph${all.length > 1 && id === cur ? ' cur' : ''}"><img ${p.uri ? `src="${esc(p.uri)}"` : ''} alt="תמונה מהקובץ" loading="lazy" referrerpolicy="no-referrer" data-piczoom data-picid="${esc(id)}" title="לחיצה: הגדלה"><button type="button" data-picdel="${esc(id)}" title="הסרת התמונה (גם מהקובץ)" aria-label="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום" aria-label="עריכת התמונה">✏️</button></span>`;
+      // As in the site's other reports: the picture itself (a click enlarges it), with one button for all of its options (openPicEdit).
+      const pic = (id, p) => `<span class="crep-pic"><img ${p.uri ? `src="${esc(p.uri)}"` : ''} alt="תמונה מהקובץ" loading="lazy" referrerpolicy="no-referrer" data-piczoom data-picid="${esc(id)}" title="לחיצה: הגדלה"><button type="button" class="btn sm" data-picedit="${esc(id)}" title="סימון, חיתוך, מיקום, יישור, גודל, סדר והסרה">✏️ עריכת תמונה</button></span>`;
       const n = ids.length + fl.length, cellBox = box.matches('.crep-fl');
       box.innerHTML = fl.map((id) => pic(id, live.floats[id])).join('') + ids.map((id) => pic(id, live.pics[id] || {})).join('')
         + (!cellBox || (box.dataset.canadd != null) || (n && box.dataset.pics.includes('.')) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>' : '');
       $$('img[data-picid]', box).forEach((im) => { const id = im.dataset.picid; if (im.hasAttribute('src')) im.onerror = () => repPicFix(im, name, live, id); else repPicFix(im, name, live, id); });
-      let opt = box.nextElementSibling && box.nextElementSibling.matches('.crep-popt') ? box.nextElementSibling : null;
-      if (!opt) { opt = document.createElement('div'); opt.className = 'crep-popt'; box.after(opt); }
-      opt.innerHTML = cur ? repPicOpts(live, key, u, all, cur) : '';
       const cell = cellBox && box.closest('.crep-cell'); if (!cell) return;
       cell.classList.toggle('nopic', !n);
       const ta = $('textarea[data-u]', cell); if (ta) { growTa(ta); $$('img', box).forEach((im) => im.addEventListener('load', () => growTa(ta))); }
@@ -7030,26 +7080,12 @@ html.fm-lock { overflow: hidden; }
       }, true);
       // Pictures: marking one that is in the file, or adding one.
       box.addEventListener('click', (e) => {
-        const bt = e.target.closest('.crep-popt button'); if (!bt) return;
-        e.preventDefault(); e.stopPropagation();
-        const pb = bt.closest('.crep-popt').previousElementSibling, k = pb.dataset.pics, d = bt.dataset;
-        const cur = st.picCur = st.picCur || {}, i = Math.min(cur[k] || 0, $$('.crep-pic', pb).length - 1), all = $$('[data-picdel]', pb).map((x) => x.dataset.picdel);
-        if (d.pnav) { cur[k] = (i + Number(d.pnav) + all.length) % all.length; fillRepPics(page, name); return; }
-        if (d.pbeside != null) {
-          if (!bt.classList.contains('primary') && confirm('Google לא מאפשר לאתר להציב תמונה ליד המלל, אבל ב-Google Docs זה שתי לחיצות:\n\n1. לוחצים על התמונה בקובץ.\n2. בסרגל שמתחתיה בוחרים "גלישת טקסט" וגוררים אותה למקום.\n\nהשינוי יופיע גם כאן. לפתוח את הקובץ?')) window.open('https://docs.google.com/document/d/' + encodeURIComponent(clientRep(name).docId) + '/edit', '_blank', 'noopener');
-          return;
-        }
-        const o = d.pwhere ? { where: d.pwhere } : d.pside ? { side: d.pside } : d.psz ? { f: Number(d.psz) } : d.pdir ? { dir: Number(d.pdir) } : null;
-        if (o && !bt.classList.contains('primary')) repPicSet(name, k, all[i], o);
-      }, true);
-      box.addEventListener('click', (e) => {
-        const mk = e.target.closest('[data-picmk]'), ad = e.target.closest('[data-picadd]'), sz = e.target.closest('[data-picsz]'), rm = e.target.closest('[data-picdel]'), zm = e.target.closest('[data-piczoom]'); if (!mk && !ad && !sz && !rm && !zm) return;
+        const ed = e.target.closest('[data-picedit]'), ad = e.target.closest('[data-picadd]'), zm = e.target.closest('[data-piczoom]'); if (!ed && !ad && !zm) return;
         e.preventDefault(); e.stopPropagation();
         const key = (e.target.closest('[data-pics]') || {}).dataset; if (!key) return;
         if (zm) { const all = $$('[data-piczoom]', box); if (zm.getAttribute('src')) openPhotoView(all, all.indexOf(zm)); }
-        else if (rm) repPicRemove(name, key.pics, rm.dataset.picdel);
-        else if (sz) repPicSet(name, key.pics, sz.dataset.picsz, { f: Number(sz.dataset.f) });
-        else if (mk) repPicMark(name, key.pics, mk.dataset.picmk); else repPicSource(name, key.pics, ad);
+        else if (ed) openPicEdit(name, key.pics, ed.dataset.picedit);
+        else repPicSource(name, key.pics, ad);
       }, true);
       let lastTa = null;
       box.addEventListener('focusin', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) { lastTa = ta; repFollow(page, ta); } });
