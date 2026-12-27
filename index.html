@@ -414,6 +414,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 6px; gap: 10px; justify-content: flex-end; }
 .crep-pics .crep-pic img { width: auto; height: auto; max-width: 100%; max-height: 150px; object-fit: contain; cursor: zoom-in; }
 .crep-pics .crep-picbar button { position: static; width: 24px; height: 22px; line-height: 20px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); font-size: 14px; }
+.crep-draw { display: block; padding: 14px 12px; border: 1px dashed var(--muted); border-radius: 6px; background: #fff; color: var(--muted); font-size: 12px; text-align: center; }
 .crep-pics > .crep-picadd { align-self: flex-end; }
 /* No picture yet: only the "add" button, under the text. */
 .crep-cell.nopic { flex-direction: column; align-items: stretch; gap: 0; }
@@ -6417,7 +6418,7 @@ html.fm-lock { overflow: hidden; }
       box.dataset.sig = sig;
       if (!live) return;
       // As in the site's other reports: the picture itself (a click enlarges it), ✏️ marks or crops it, ✕ takes it out.
-      const pic = (id, p, float) => `<span class="crep-pic pi-ph">${p.uri ? `<img src="${esc(p.uri)}" alt="תמונה מהקובץ" data-piczoom title="לחיצה: הגדלה">` : '🖼️'}<button type="button" data-picdel="${esc(id)}" title="הסרת התמונה (גם מהקובץ)" aria-label="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום" aria-label="עריכת התמונה">✏️</button>${float ? '' : `<span class="crep-picbar"><button type="button" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span>`}</span>`;
+      const pic = (id, p, float) => `<span class="crep-pic pi-ph">${p.uri ? `<img src="${esc(p.uri)}" alt="תמונה מהקובץ" data-piczoom title="לחיצה: הגדלה">` : '<span class="crep-draw">🖼️ שרטוט של Google Docs<br>נראה בתצוגה המקדימה</span>'}<button type="button" data-picdel="${esc(id)}" title="הסרת התמונה (גם מהקובץ)" aria-label="הסרת התמונה">✕</button>${p.uri ? `<button type="button" class="pi-phmk" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום" aria-label="עריכת התמונה">✏️</button>` : ''}${float || !p.uri ? '' : `<span class="crep-picbar"><button type="button" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span>`}</span>`;
       const n = ids.length + fl.length, cellBox = box.matches('.crep-fl');
       box.innerHTML = fl.map((id) => pic(id, live.floats[id], true)).join('') + ids.map((id) => pic(id, live.pics[id] || {})).join('')
         + (!cellBox || (box.dataset.canadd != null) || (n && box.dataset.pics.includes('.')) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>' : '');
