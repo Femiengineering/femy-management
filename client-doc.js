@@ -98,7 +98,11 @@
     const ps = par.paragraphStyle || {}, al = ps.alignment || 'START';
     // Where the pictures stand on the line, as it is seen (START is the right side in a right-to-left paragraph).
     const side = al === 'CENTER' ? 'center' : (al === 'END') === (ps.direction === 'RIGHT_TO_LEFT') ? 'left' : 'right';
-    return { ro, only, fl, lines, s: all.length ? all[0].startIndex : 0, side, bullet: !!par.bullet, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
+    // The text as it is written (its parts with their styles), to write it again when the cell is laid out anew.
+    const parts = []; let left = text.length;
+    els.forEach((e) => { if (!e.textRun || left <= 0) return; const t = (e.textRun.content || '').slice(0, left); left -= t.length; if (t) parts.push({ t, st: e.textRun.textStyle || {} }); });
+    const src = { t: text, parts, ps, bul: par.bullet ? { ord: !!(readParagraph.ord && readParagraph.ord(par.bullet)) } : null };
+    return { ro, only, fl, src, lines, s: all.length ? all[0].startIndex : 0, side, bullet: !!par.bullet, h: m ? Number(m[1]) : named === 'TITLE' ? 1 : named === 'SUBTITLE' ? 2 : 0, bold: !!(runs[0] && runs[0].style.bold),
       imgs, end: last ? last.endIndex - 1 : 0, filled: !!text || imgs.length > 0 };
   }
   const rgb = (c) => {
@@ -106,14 +110,30 @@
     const h = (n) => Math.round((n || 0) * 255).toString(16).padStart(2, '0');
     return '#' + h(v.red) + h(v.green) + h(v.blue);
   };
+  // Pictures beside the text: Google Docs has no request that puts a floating picture, so the site lays them out in a table
+  // of its own inside the cell, without borders: the pictures on the left, the text on the right. It is read as one cell.
+  function besideOf(content) {
+    const tb = content.filter((x) => x.table);
+    if (tb.length !== 1 || content.some((x) => !x.table && !x.paragraph)) return null;
+    const rows = tb[0].table.tableRows || [], cs = rows.length === 1 ? rows[0].tableCells || [] : [];
+    if (cs.length !== 2 || cs.some((c) => (c.content || []).some((x) => !x.paragraph))) return null;
+    const empty = (x) => (x.paragraph.elements || []).every((e) => e.inlineObjectElement || (e.textRun && !(e.textRun.content || '').trim()));
+    const pic = (x) => (x.paragraph.elements || []).some((e) => e.inlineObjectElement);
+    const only = (c) => c.content.every(empty) && c.content.some(pic), i = only(cs[1] || {}) ? 1 : only(cs[0]) ? 0 : -1;
+    if (i < 0 || !content.every((x) => x.table || empty(x))) return null;
+    return { pics: cs[i].content, text: cs[1 - i].content, out: content.filter((x) => x.paragraph) };
+  }
   function readTable(el) {
+    const colW = (((el.table || {}).tableStyle || {}).tableColumnProperties || []).map((x) => (x.width && x.width.magnitude) || 0), pad = (d) => (d ? d.magnitude || 0 : 5);
     const t = el.table; const cover = {}; // "r,c" -> true for cells hidden under a merged cell
     const rows = (t.tableRows || []).map((row, r) => ({
       cells: (row.tableCells || []).map((cell, c) => {
         const st = cell.tableCellStyle || {};
         const sp = st.columnSpan || 1, rs = st.rowSpan || 1;
         for (let i = 0; i < rs; i++) for (let j = 0; j < sp; j++) if (i || j) cover[(r + i) + ',' + (c + j)] = true;
-        const content = cell.content || [];
+        const all = cell.content || [], bs = besideOf(all), content = bs ? bs.text : all;
+        const near = bs ? bs.pics.map((x) => readParagraph(x.paragraph)) : [], under = bs ? bs.out.map((x) => readParagraph(x.paragraph)) : [];
+        const W = (colW.slice(c, c + sp).reduce((n, w) => n + w, 0) || 0) - pad(st.paddingLeft) - pad(st.paddingRight);
         const pars = content.filter((x) => x.paragraph).map((x) => readParagraph(x.paragraph));
         // A cell's text: its paragraphs without those that hold only pictures, when these are before or after all of the text.
         const isTxt = (p) => !p.only && p.lines.some((l) => l.text.trim());
@@ -135,15 +155,19 @@
           // Every inline picture's paragraph: its range, whether the picture is alone in it, and its place in the cell.
           par: Object.assign({}, ...pars.map((p, k) => Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: p.only && p.imgs.length === 1 && content.length === pars.length,
             first: !k, last: k === pars.length - 1, top: pars.findIndex(isTxt) > k } }))))),
-          imgs: [].concat(...pars.map((p) => p.imgs)), fl: [].concat(...pars.map((p) => p.fl)), end: lp ? lp.end : 0, filled: !!(lp && lp.filled) };
+          // Its whole range, its width (pt), its text to write again, and the pictures beside it.
+          s0: all.length ? all[0].startIndex : 0, e0: all.length ? all[all.length - 1].endIndex : 0, W: W > 0 ? W : 0, src: tp.map((p) => p.src), beside: [].concat(...near.map((p) => p.imgs)),
+          imgs: [].concat(...near.concat(pars, under).map((p) => p.imgs)), fl: [].concat(...near.concat(pars, under).map((p) => p.fl)), end: under.length ? under[under.length - 1].end : lp ? lp.end : 0, filled: under.length ? under[under.length - 1].filled : !!(lp && lp.filled) };
       }),
     }));
-    return { t: 'tbl', start: el.startIndex, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
+    const sum = colW.reduce((a, b) => a + b, 0);
+    return { t: 'tbl', start: el.startIndex, w: sum && colW.every(Boolean) ? colW.map((w) => Math.round(w / sum * 1000) / 10) : null, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
   }
   // The document's body (its first tab) -> { rev, title, blocks }.
   function fromDoc(doc) {
     // Where each inline picture is in the document (object id -> index), filled while the paragraphs are read.
     const at = {}; readParagraph.at = at;
+    readParagraph.ord = (b) => { const l = (doc.lists || {})[b.listId], n = l && l.listProperties && (l.listProperties.nestingLevels || [])[b.nestingLevel || 0]; return !!(n && n.glyphType && n.glyphType !== 'GLYPH_TYPE_UNSPECIFIED' && n.glyphType !== 'NONE'); };
     const body = doc.body || (doc.tabs && doc.tabs[0] && doc.tabs[0].documentTab && doc.tabs[0].documentTab.body) || { content: [] };
     const blocks = [];
     (body.content || []).forEach((el) => {
@@ -156,11 +180,12 @@
     });
     // The document's inline images: object id -> { uri (a short-lived link to the picture), w (its width, pt) }.
     const pics = {};
+    const cropOf = (e) => { const c = (e.imageProperties || {}).cropProperties || {}; const o = ['offsetLeft', 'offsetTop', 'offsetRight', 'offsetBottom'].map((x) => c[x] || 0); return o.some((x) => x > 0.001) && !c.angle ? o : null; };
     Object.keys(doc.inlineObjects || {}).forEach((k) => {
       const e = doc.inlineObjects[k].inlineObjectProperties && doc.inlineObjects[k].inlineObjectProperties.embeddedObject;
       if (!e || !e.imageProperties) return;
       const w = e.size && e.size.width && e.size.width.magnitude, h = e.size && e.size.height && e.size.height.magnitude;
-      pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0, h: h ? (e.size.height.unit === 'EMU' ? h / 12700 : h) : 0 };
+      pics[k] = { crop: cropOf(e), uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0, h: h ? (e.size.height.unit === 'EMU' ? h / 12700 : h) : 0 };
     });
     // The floating pictures: a program can replace or delete one, but not move, resize or add one.
     const floats = {};
@@ -169,9 +194,13 @@
       const uri = e && e.imageProperties && (e.imageProperties.contentUri || e.imageProperties.sourceUri);
       const pt = (d) => (d && d.magnitude ? (d.unit === 'EMU' ? d.magnitude / 12700 : d.magnitude) : 0);
       // A drawing made in Google Docs has no picture to load (uri ''): it is shown as a box, so it is not missed.
-      if (e) floats[k] = { uri: uri || '', w: pt(e.size && e.size.width), h: pt(e.size && e.size.height) };
+      const ly = ((doc.positionedObjects[k].positionedObjectProperties || {}).positioning || {}).layout;
+      // bg: behind or in front of the text (a letterhead, a watermark): not one of the report's pictures, and never touched.
+      if (e) floats[k] = { bg: /^(BEHIND_TEXT|IN_FRONT_OF_TEXT)$/.test(ly || ''), crop: cropOf(e), uri: uri || '', w: pt(e.size && e.size.width), h: pt(e.size && e.size.height) };
     });
-    readParagraph.at = null;
+    readParagraph.at = readParagraph.ord = null;
+    const noBg = (x) => { if (x.fl.some((id) => floats[id] && floats[id].bg)) { x.bg = true; x.fl = x.fl.filter((id) => !(floats[id] && floats[id].bg)); } };
+    blocks.forEach((b) => { if (b.t === 'p') noBg(b); else if (b.t === 'tbl') b.rows.forEach((row) => row.cells.forEach((c) => { const col = c.bg; c.bg = false; noBg(c); c.held = c.bg; c.bg = col; })); });
     Object.keys(pics).forEach((k) => { if (at[k] != null) pics[k].at = at[k]; });
     return { rev: doc.revisionId || '', title: doc.title || '', blocks, pics, floats };
   }
@@ -197,7 +226,7 @@
     return out;
   }
 
-  // ---------- A picture's place, side and order ----------
+  // ---------- Pictures ----------
   const insPic = (at, uri, w) => ({ insertInlineImage: { location: { index: at }, uri, objectSize: { width: { magnitude: Math.round(w), unit: 'PT' } } } });
   const cut = (a, b) => ({ deleteContentRange: { range: { startIndex: a, endIndex: b } } });
   // Takes an inline picture out: with its line, when it is alone on it.
@@ -208,35 +237,65 @@
     if (q && q.alone && !q.first) return cut(q.s - 1, q.e - 1);
     return cut(p.at, p.at + 1);
   }
-  // Puts a picture of a cell above all of its text ('top') or under it ('bottom'), on a line of its own. A floating one becomes a regular one.
-  function picMoveRequests(live, key, id, where, uri, w) {
-    const u = unitAt(live, key); if (!u || u.hid || String(key).indexOf('.') < 0) return null;
-    const del = live.floats[id] ? { deletePositionedObject: { objectId: id } } : picCut(live, key, id); if (!del) return null;
-    // It keeps the side it had on its line; one that stood beside the text goes to the left.
-    const q = u.par && u.par[id], side = q && q.only ? q.side : 'left';
-    const plainPar = (at) => ({ deleteParagraphBullets: { range: { startIndex: at, endIndex: at + 1 } } });
-    // From the later place to the earlier one, so the indexes stay right.
-    if (where === 'top') return [del, { insertText: { location: { index: u.s }, text: '\n' } }].concat(u.bullets[0] ? [plainPar(u.s)] : [], [insPic(u.s, uri, w), sideReq(u.s, u.s + 1, side)]);
-    const nl = u.filled ? 1 : 0;
-    return (nl ? [{ insertText: { location: { index: u.end }, text: '\n' } }] : []).concat(u.bullets[1] ? [plainPar(u.end + nl)] : [], [insPic(u.end + nl, uri, w), sideReq(u.end + nl, u.end + nl + 1, side), del]);
-  }
-  // The side of the line it stands on: 'right' / 'center' / 'left'. Beside text in a cell, it first gets a line of its own.
-  function picSideRequests(live, key, id, side) {
-    const u = unitAt(live, key), q = u && u.par && u.par[id], p = live.pics[id]; if (!q || !p || p.at == null) return null;
-    const out = []; let a = q.s, b = q.e;
-    if (!q.only && String(key).indexOf('.') > 0) {
-      const after = u.lines.some((l) => l.text.trim() && l.s >= q.s && l.e <= p.at);
-      out.push({ insertText: { location: { index: after ? p.at : p.at + 1 }, text: '\n' } });
-      a = after ? p.at + 1 : q.s; b = a + 1;
-    }
-    out.push(sideReq(a, b, side));
+  // ---------- A cell's pictures and text, laid out as in the site's inspection reports ----------
+  const TEXT_KEYS = STYLE_KEYS.concat(['link', 'smallCaps']);
+  const PAR_KEYS = ['alignment', 'direction', 'lineSpacing', 'spacingMode', 'spaceAbove', 'spaceBelow', 'indentStart', 'indentEnd', 'indentFirstLine'];
+  const pick = (o, keys) => { const x = {}; keys.forEach((k) => { if (o && o[k] != null) x[k] = o[k]; }); return x; };
+  // Writes paragraphs (src, as read) into an empty paragraph at an index.
+  function writeText(at, pars) {
+    const text = pars.map((p) => p.t).join('\n'), out = [], bul = []; if (text) out.push({ insertText: { location: { index: at }, text } });
+    let a = at;
+    pars.forEach((p) => {
+      const range = { startIndex: a, endIndex: a + p.t.length + 1 };
+      out.push({ updateParagraphStyle: { range, paragraphStyle: Object.assign({ namedStyleType: p.ps.namedStyleType || 'NORMAL_TEXT' }, p.bul ? pick(p.ps, PAR_KEYS.slice(0, 6)) : pick(p.ps, PAR_KEYS)), fields: ['namedStyleType'].concat(p.bul ? PAR_KEYS.slice(0, 6) : PAR_KEYS).join(',') } });
+      let i = a; p.parts.forEach((r) => { out.push({ updateTextStyle: { range: { startIndex: i, endIndex: i + r.t.length }, textStyle: pick(r.st, TEXT_KEYS), fields: TEXT_KEYS.join(',') } }); i += r.t.length; });
+      const last = bul[bul.length - 1];
+      if (p.bul) { if (last && last.e === a && last.ord === p.bul.ord) last.e = range.endIndex; else bul.push({ s: a, e: range.endIndex, ord: p.bul.ord }); }
+      a = range.endIndex;
+    });
+    bul.forEach((b) => out.push({ createParagraphBullets: { range: { startIndex: b.s, endIndex: b.e }, bulletPreset: b.ord ? 'NUMBERED_DECIMAL_ALPHA_ROMAN' : 'BULLET_DISC_CIRCLE_SQUARE' } }));
     return out;
   }
-  // Two inline pictures change places. ua, ub: links to them.
-  function picSwapRequests(live, a, b, ua, ub) {
-    const A = live.pics[a], B = live.pics[b]; if (!A || !B || A.at == null || B.at == null) return null;
-    const one = (at, uri, w) => [cut(at, at + 1), insPic(at, uri, w || 170)];
-    return A.at > B.at ? one(A.at, ub, B.w).concat(one(B.at, ua, A.w)) : one(B.at, ua, A.w).concat(one(A.at, ub, B.w));
+  // Can the cell be laid out anew: all of its text is known, and nothing else is tied to it.
+  const canLay = (u) => !!u && !u.hid && !u.ro && !u.held && Array.isArray(u.src);
+  // The widest that a picture can be in a cell, and the usual width (100%), as in the inspection reports.
+  const picBase = (u) => Math.round(0.42 * (u.W || 400));
+  // left, under: the pictures [{ uri, w }] beside the text (at its left) and under it, in order. All in one update of the file.
+  function layRequests(live, key, left, under) {
+    const u = unitAt(live, key); if (!canLay(u)) return null;
+    const s = u.s0, out = [], small = (a, b) => [{ updateParagraphStyle: { range: { startIndex: a, endIndex: b }, paragraphStyle: { namedStyleType: 'NORMAL_TEXT', lineSpacing: 100, spaceAbove: { magnitude: 0, unit: 'PT' }, spaceBelow: { magnitude: 0, unit: 'PT' } }, fields: 'namedStyleType,lineSpacing,spaceAbove,spaceBelow,indentStart,indentEnd,indentFirstLine' } },
+      { updateTextStyle: { range: { startIndex: a, endIndex: b }, textStyle: { fontSize: { magnitude: 1, unit: 'PT' } }, fields: 'fontSize' } }];
+    // The text is always at the top of the cell.
+    const [bi, ri, ci] = String(key).split('.').map(Number);
+    out.push({ updateTableCellStyle: { tableRange: { tableCellLocation: { tableStartLocation: { index: live.blocks[bi].start }, rowIndex: ri, columnIndex: ci }, rowSpan: 1, columnSpan: 1 }, tableCellStyle: { contentAlignment: 'TOP' }, fields: 'contentAlignment' } });
+    const txt = u.src.slice();
+    // The empty lines under a text were room for a picture beside it.
+    if (left.length) while (txt.length > 1 && !txt[txt.length - 1].t.trim()) txt.pop();
+    u.fl.forEach((id) => out.push({ deletePositionedObject: { objectId: id } }));
+    if (u.e0 - 1 > s) out.push(cut(s, u.e0 - 1));
+    out.push({ deleteParagraphBullets: { range: { startIndex: s, endIndex: s + 1 } } });
+    const W = u.W || 400, fit = (w, max) => Math.max(20, Math.min(max, w));
+    const row = (at, list, max) => list.slice().reverse().forEach((x) => out.push(insPic(at, x.uri, fit(x.w, max))));
+    if (!left.length) {
+      const n = txt.reduce((k, p) => k + p.t.length + 1, 0) - 1, has = txt.some((p) => p.t);
+      if (under.length && has) out.push({ insertText: { location: { index: s }, text: '\n' } });
+      if (under.length) { const at = has ? s + 1 : s; row(at, under, W); out.push(sideReq(at, at + under.length, 'left')); }
+      if (has || !under.length) out.push(...writeText(s, txt));
+      return n >= 0 ? out : null;
+    }
+    // In a right-to-left line the table's first column is on the right: the text there, the pictures in the second one.
+    // [an empty line][the table: s + 1, its text's cell: s + 4, its pictures' cell: s + 6][the last line: s + 8]
+    out.push({ updateParagraphStyle: { range: { startIndex: s, endIndex: s + 1 }, paragraphStyle: { direction: 'RIGHT_TO_LEFT', alignment: 'START' }, fields: 'direction,alignment' } }, ...small(s, s + 1), { insertTable: { location: { index: s }, rows: 1, columns: 2 } });
+    if (under.length) { row(s + 8, under, W); out.push(sideReq(s + 8, s + 8 + under.length, 'left')); }
+    const pw = Math.max(...left.map((x) => fit(x.w, W * 0.7))) + 8, tab = { index: s + 1 }, pt = (n) => ({ magnitude: n, unit: 'PT' });
+    const none = { width: pt(0), dashStyle: 'SOLID', color: { color: { rgbColor: { red: 1, green: 1, blue: 1 } } } };
+    out.push({ updateTableCellStyle: { tableStartLocation: tab, tableCellStyle: { borderTop: none, borderBottom: none, borderLeft: none, borderRight: none, paddingTop: pt(0), paddingBottom: pt(0), paddingLeft: pt(0), paddingRight: pt(0), contentAlignment: 'TOP' }, fields: 'borderTop,borderBottom,borderLeft,borderRight,paddingTop,paddingBottom,paddingLeft,paddingRight,contentAlignment' } });
+    [[1, pw], [0, W - pw]].forEach(([c, w]) => out.push({ updateTableColumnProperties: { tableStartLocation: tab, columnIndices: [c], tableColumnProperties: { widthType: 'FIXED_WIDTH', width: pt(Math.round(w * 10) / 10) }, fields: 'widthType,width' } }));
+    if (left.length > 1) out.push({ insertText: { location: { index: s + 6 }, text: '\n'.repeat(left.length - 1) } });
+    for (let i = left.length - 1; i >= 0; i--) out.push(insPic(s + 6 + i, left[i].uri, fit(left[i].w, W * 0.7)));
+    out.push(sideReq(s + 6, s + 6 + left.length * 2, 'left'));
+    out.push(...writeText(s + 4, txt));
+    return out;
   }
 
   // ---------- The site's model ----------
@@ -527,7 +586,7 @@
     return any;
   }
 
-  const api = { picCut, picMoveRequests, picSideRequests, picSwapRequests, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
+  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

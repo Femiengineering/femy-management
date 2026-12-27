@@ -410,11 +410,15 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 /* A text with floating pictures: they stand beside it, as in the file. */
 .crep-fl:empty { display: none; }
 .crep-cell { display: flex; align-items: flex-start; gap: 6px; }
-.crep-cell > .crep-in { flex: 1 1 0; min-width: 0; }
+.crep-cell > .crep-in { flex: 1 1 0; min-width: 0; width: 0; }
 .crep-cell > .crep-fl { flex: 0 1 auto; max-width: 45%; margin: 6px; gap: 10px; justify-content: flex-end; }
 .crep-pics .crep-pic img { width: auto; height: auto; max-width: 100%; max-height: 150px; object-fit: contain; cursor: zoom-in; }
 /* The options of the chosen picture, as in the site's other reports: in a row under the cell's text and pictures. */
-.crep-cell { flex-wrap: nowrap; }
+.crep-cell { flex-wrap: wrap; }
+.crep-under { flex: 1 1 100%; min-width: 0; }
+.crep-under:empty { display: none; }
+.crep-under .crep-pics { margin: 6px; gap: 10px; justify-content: flex-end; }
+.crep-pics img.wait { min-width: 90px; min-height: 60px; font-size: 11px; color: var(--muted); }
 /* The text is always at the top, on the right; the pictures are on its left, also on a phone. */
 .crep-cell { direction: rtl; }
 .crep-cell > .crep-in { direction: rtl; text-align: right; align-self: flex-start; }
@@ -423,16 +427,6 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-rot { flex: 1 1 0; min-width: 0; }
 .crep-rot:empty { display: none; }
 .crep-ro.pic > .crep-pics { flex: 0 1 auto; max-width: 45%; justify-content: flex-end; margin: 2px; }
-.crep-pe { background: var(--surface); color: var(--text); border-radius: 12px; padding: 14px 16px; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; direction: rtl; box-shadow: 0 20px 60px rgba(0, 0, 0, .4); }
-.lb.crep-pe-lb { background: rgba(10, 14, 20, .5); }
-.crep-pe-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.crep-pe-img { display: flex; justify-content: center; align-items: center; min-height: 120px; background: var(--surface-2); border-radius: 8px; padding: 8px; }
-.crep-pe-img img { max-width: 100%; max-height: 240px; object-fit: contain; }
-.crep-pe .crep-popt { flex-direction: column; align-items: stretch; gap: 10px; margin: 12px 0 0; }
-.crep-pe .crep-popt .pi-phpos > span:first-child { min-width: 92px; }
-.crep-pe .crep-popt .btn.sm { padding: 5px 10px; font-size: 13px; }
-.crep-pe-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-.crep-pe.busy .crep-popt, .crep-pe.busy .crep-pe-act { opacity: .5; pointer-events: none; }
 .crep-popt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 2px 4px 6px; color: var(--text); }
 .crep-popt:empty { display: none; }
 .crep-popt .pi-phpos { flex-wrap: wrap; }
@@ -441,11 +435,11 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-pics > .crep-picadd { align-self: flex-end; }
 /* No picture yet: only the "add" button, under the text. */
 .crep-cell.nopic { flex-wrap: nowrap; flex-direction: column; align-items: stretch; gap: 0; }
-.crep-cell.nopic > .crep-in { flex: none; }
+.crep-cell.nopic > .crep-in { flex: none; width: 100%; }
 .crep-cell.nopic > .crep-fl { max-width: 100%; margin: 0 4px 4px; }
 .crep-cell.nopic .crep-picadd { opacity: .55; }
 .crep-cell.nopic:hover .crep-picadd, .crep-cell.nopic:focus-within .crep-picadd { opacity: 1; }
-@media (max-width: 560px) { .crep-cell { gap: 2px; } .crep-cell:not(.nopic) > .crep-fl { max-width: 42%; margin: 4px 0 4px 4px; } .crep-pics .crep-pic .btn.sm, .crep-pics > .crep-picadd { padding: 2px 5px; font-size: 11px; white-space: normal; } }
+@media (max-width: 560px) { .crep-cell { gap: 2px; } .crep-cell:not(.nopic) > .crep-fl { max-width: 42%; margin: 4px 0 4px 4px; } .crep-pics > .crep-picadd { padding: 2px 5px; font-size: 11px; white-space: normal; } }
 .crep-pv { position: sticky; top: 66px; padding: 10px; margin-bottom: 18px; }
 .crep-pv .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .crep-pv iframe { width: 100%; height: calc(100vh - 190px); min-height: 420px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
@@ -6029,7 +6023,7 @@ html.fm-lock { overflow: hidden; }
     const l = repCo && repCo.name === page.dataset.name ? repCo.h.peers : [];
     coBar($('[data-cobar]', page), l); coMarks(page, l, (at) => repCoField(page.dataset.name, at));
   };
-  const repCoOn = () => { const k = currentView() === 'client' ? repRouteKey() : null, r = k && clientRep(k), page = $('.crep-page', content()); return page && r && r.docId && r.blocks && page.dataset.name === k && $('.crep', page) ? { name: k, docId: r.docId, gen: r.gen || '0' } : null; };
+  const repCoOn = () => { const k = currentView() === 'client' ? repRouteKey() : null, r = k && clientRep(k), page = $('.crep-page', content()); return page && r && r.docId && r.blocks && page.dataset.name === k && $('.crep', page) ? { name: k, docId: r.docId, gen: (r.gen || '0') + 'p' } : null; }; // p: this version also reads pictures beside a text
   // Called when the report is drawn, and by itself: opens the shared editing of what is on the screen, and closes it after.
   function repCoWatch() {
     const w = repCoOn();
@@ -6184,7 +6178,13 @@ html.fm-lock { overflow: hidden; }
   }
   // Which state of the file the preview shows: its revision (empty when the file was not read yet), and the site's last write to it.
   const repPvKey = (name) => ((repSt(name).live || {}).rev || '') + '|' + ((clientRep(name) || {}).editedAt || 0);
+  // One loading at a time (a file with many photos takes a while): what changed meanwhile is loaded once, after it.
   async function loadRepPreview(fr, docId, page) {
+    if (fr.__busy) { fr.__next = true; return; }
+    fr.__busy = true;
+    try { do { fr.__next = false; await repPreviewRun(fr, docId, page); } while (fr.__next && fr.isConnected); } finally { fr.__busy = false; }
+  }
+  async function repPreviewRun(fr, docId, page) {
     const gen = (fr.__gen = (fr.__gen || 0) + 1);
     const google = () => { fr.removeAttribute('srcdoc'); fr.onload = null; fr.src = 'https://docs.google.com/document/d/' + encodeURIComponent(docId) + '/preview'; };
     if (!(GOOGLE && G.silent() && G.drive && G.drive.exportFile)) { if (!fr.getAttribute('src')) google(); return; }
@@ -6212,258 +6212,287 @@ html.fm-lock { overflow: hidden; }
     } catch (e) { if (fr.__gen === gen) google(); }
   }
   // ---------- Pictures in the client's report / summary (Google Docs) ----------
-  // A picture that is already in the file: marked in the site's photo editor (pen, circle, arrow...) and put back in
-  // its place, at its size. A new picture: added at the end of a row's cell (or of a paragraph), on a line of its own.
-  // Google Docs takes pictures only from a public link: each one goes through a file in Drive that is open to anyone
-  // with the link for a moment, and is deleted once the picture is in the document.
+  // The same as in the site's inspection reports: every picture has ✕ and ✏️, and under them: which picture, its place
+  // (under the text / at its left), and the size. A change shows at once and is written to the file a moment later.
+  // Google Docs takes pictures only by link. A picture that is in the file goes by the file's own link to it; a new or marked
+  // one goes through a file in Drive that is open to anyone with the link for a moment, and is deleted right after.
   const waitRepIdle = async (name) => { for (let k = 0; k < 100 && repSt(name).busy; k++) await new Promise((res) => setTimeout(res, 300)); };
-  async function repPicBlob(uri) {
-    const get = async (o) => { const x = await fetch(uri, Object.assign({ referrerPolicy: 'no-referrer' }, o)); const b = x.ok ? await x.blob() : null; return b && /^image\//.test(b.type) ? b : null; };
-    if (!uri) return null;
-    try { const b = await get(); if (b) return b; } catch (e) { /* with the sign-in below */ }
-    const tok = await G.token().catch(() => '');
-    if (tok) { try { return await get({ headers: { Authorization: 'Bearer ' + (tok.token || tok) } }); } catch (e) {} }
-    return null;
+  // The page can't open Google's links to the file's pictures (Google blocks them on other sites). So the pictures are put,
+  // by these links, in a small temporary document; its web page version holds the pictures themselves. It is deleted at once.
+  // Each picture is then kept in the browser (its id in the file changes when it is replaced on the site).
+  const PIC_CACHE = 'femy-doc-pictures';
+  const picMem = new Map(); // key -> { blob, url } | Promise of it
+  const picKeyOf = (docId, id, x) => docId + '/' + id + '/' + [x.w, x.h].map((n) => Math.round(n || 0)).join('x') + (x.crop ? '/' + x.crop.map((n) => n.toFixed(3)).join('_') : '');
+  const picReq = (k) => 'https://pictures.invalid/' + encodeURIComponent(k);
+  // At most 1600 pixels, without what is cropped in the file.
+  async function picShrink(blob, crop) {
+    let im; try { im = await createImageBitmap(blob); } catch (e) { return blob; }
+    try {
+      const [l, t, r, b] = crop || [0, 0, 0, 0], sw = im.width * (1 - l - r), sh = im.height * (1 - t - b), k = Math.min(1, 1600 / Math.max(sw, sh));
+      if (!crop && k === 1 && blob.size < 1500000) return blob;
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, im.width * l, im.height * t, sw, sh, 0, 0, c.width, c.height);
+      return await new Promise((res) => c.toBlob((x) => res(x || blob), 'image/jpeg', 0.88));
+    } finally { im.close(); }
   }
-  // The file's pictures from Google's web page version of it, which holds the pictures themselves (also drawings): for
-  // those whose link does not open. -> { picture's id: data: link }. Read once for each state of the file.
+  const picHold = (k, blob) => {
+    const v = { blob, url: URL.createObjectURL(blob) }; picMem.set(k, v);
+    if (window.caches) caches.open(PIC_CACHE).then((c) => c.put(picReq(k), new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } }))).catch(() => {});
+    return v;
+  };
+  // Pictures by their links, through a temporary document -> [Blob or null], in order.
+  async function picsByLink(uris) {
+    const id = await G.docs.create('femy-temp-picture-' + Date.now());
+    try {
+      const ins = (uri) => ({ insertInlineImage: { location: { index: 1 }, uri, objectSize: { width: { magnitude: 300, unit: 'PT' } } } });
+      let done = uris.map((u, i) => i);
+      try { await G.docs.update(id, uris.slice().reverse().map(ins)); }
+      catch (e) {
+        if (!e || e.status !== 400) throw e;
+        done = []; for (let i = uris.length - 1; i >= 0; i--) { try { await G.docs.update(id, [ins(uris[i])]); done.unshift(i); } catch (x) { /* this one only */ } }
+      }
+      const out = uris.map(() => null); if (!done.length) return out;
+      const ims = Array.from(new DOMParser().parseFromString(new TextDecoder().decode(await G.drive.exportFile(id, 'text/html')), 'text/html').querySelectorAll('img'));
+      for (let k = 0; k < done.length && k < ims.length; k++) { try { const b = await (await fetch(ims[k].getAttribute('src'))).blob(); if (/^image\//.test(b.type)) out[done[k]] = b; } catch (e) { /* the others */ } }
+      return out;
+    } finally { G.drive.remove(id).catch(() => {}); }
+  }
+  // The file's pictures from Google's web page version of the whole file: only for drawings, which have no link.
+  // -> { picture's id: data: link }. Read once for each state of the file.
   function repPicPage(name, live) {
     const st = repSt(name), docId = (clientRep(name) || {}).docId;
     if (st.picPage && st.picPage.rev === live.rev) return st.picPage.p;
     const p = (async () => {
       const d = new DOMParser().parseFromString(new TextDecoder().decode(await G.drive.exportFile(docId, 'text/html')), 'text/html'), out = {};
-      const tables = Array.from(d.body.querySelectorAll('table')).filter((t) => !t.parentElement.closest('table'));
       const size = (im) => ['width', 'height'].map((k) => parseFloat(((im.parentElement && im.parentElement.style[k]) || im.style[k])) * 0.75 || 0);
-      // The same pictures in both: by their size, and else by their order.
-      const pair = (ids, ims) => {
-        const same = ids.length === ims.length, left = ims.slice(), rest = [];
-        ids.forEach((id, k) => {
-          const x = live.pics[id] || live.floats[id] || {};
-          let j = left.findIndex((im) => { const [w, h] = size(im); return x.w && x.h && Math.abs(w - x.w) < 1.5 && Math.abs(h - x.h) < 1.5; });
-          if (j < 0) { rest.push([id, k]); return; }
-          out[id] = left.splice(j, 1)[0].getAttribute('src');
-        });
-        if (same) rest.forEach(([id]) => { const im = left.shift(); if (im) out[id] = im.getAttribute('src'); });
-      };
-      let t = -1; const loose = [];
-      live.blocks.forEach((b) => {
-        if (b.t === 'p') { loose.push(...(b.fl || []), ...(b.imgs || [])); return; }
-        if (b.t !== 'tbl') return;
-        const el = tables[++t]; if (!el) return;
-        b.rows.forEach((row, ri) => { const tr = el.rows[ri]; if (!tr) return; row.cells.filter((c) => !c.hid).forEach((c, k) => { const ids = c.fl.concat(c.imgs); if (ids.length && tr.cells[k]) pair(ids, Array.from(tr.cells[k].querySelectorAll('img'))); }); });
+      const ims = Array.from(d.body.querySelectorAll('img'));
+      Object.keys(live.floats).filter((id) => !live.floats[id].uri).forEach((id) => {
+        const x = live.floats[id], j = ims.findIndex((im) => { const [w, h] = size(im); return x.w && x.h && Math.abs(w - x.w) < 1.5 && Math.abs(h - x.h) < 1.5; });
+        if (j >= 0) out[id] = ims.splice(j, 1)[0].getAttribute('src');
       });
-      if (loose.length) pair(loose, Array.from(d.body.querySelectorAll('img')).filter((im) => !im.closest('table')));
       return out;
     })();
     st.picPage = { rev: live.rev, p }; p.catch(() => {}); // a file too big to export fails once, not again for every picture
     return p;
   }
-  // A picture itself, as a Blob: by its link, and else from the web page version.
-  async function repPicData(name, live, id) {
-    const x = live.pics[id] || live.floats[id]; if (!x) return null;
-    const b = await repPicBlob(x.uri); if (b) return b;
-    try { const u = (await repPicPage(name, live))[id]; if (u) return await (await fetch(u)).blob(); } catch (e) { /* a file too big to export: through a small one */ }
-    try { return await repPicVia(x.uri); } catch (e) { return null; }
+  // A picture itself -> { blob, url } or null. Pictures asked for together are loaded together.
+  let picQueue = null, picChain = Promise.resolve();
+  function repPicGet(name, live, id) {
+    const docId = (clientRep(name) || {}).docId, x = live.pics[id] || live.floats[id]; if (!x || !docId) return Promise.resolve(null);
+    const k = picKeyOf(docId, id, x); if (picMem.has(k)) return Promise.resolve(picMem.get(k));
+    const p = new Promise((res) => {
+      const job = { name, live, id, x, k, docId, res };
+      if (picQueue) { picQueue.push(job); return; }
+      const list = picQueue = [job];
+      setTimeout(() => { picQueue = null; picChain = picChain.then(() => picLoad(list)).catch(() => {}).then(() => list.forEach((j) => j.res(null))); }, 30);
+    }).then((v) => { if (!v && picMem.get(k) === p) picMem.delete(k); return v; });
+    picMem.set(k, p); return p;
   }
-  // A picture the page can't read, in a file too big to export: Google puts it, by its link, in a small temporary
-  // document, whose web page version holds the picture itself. The temporary document is deleted at once.
-  async function repPicVia(uri) {
-    if (!uri) return null;
-    const id = await G.docs.create('femy-temp-picture-' + Date.now());
-    try {
-      await G.docs.update(id, [{ insertInlineImage: { location: { index: 1 }, uri, objectSize: { width: { magnitude: 450, unit: 'PT' } } } }]);
-      const im = new DOMParser().parseFromString(new TextDecoder().decode(await G.drive.exportFile(id, 'text/html')), 'text/html').querySelector('img');
-      const b = im ? await (await fetch(im.getAttribute('src'))).blob() : null;
-      return b && /^image\//.test(b.type) ? b : null;
-    } finally { G.drive.remove(id).catch(() => {}); }
+  async function picLoad(list) {
+    const rest = [];
+    for (const j of list) {
+      let b = null; try { const r = window.caches && await (await caches.open(PIC_CACHE)).match(picReq(j.k)); b = r ? await r.blob() : null; } catch (e) { /* loaded from the file */ }
+      if (b) { const v = { blob: b, url: URL.createObjectURL(b) }; picMem.set(j.k, v); j.res(v); } else rest.push(j);
+    }
+    if (rest.length) await G.token();
+    const keep = async (j, b) => { if (b) j.res(picHold(j.k, await picShrink(b, j.x.crop))); };
+    const linked = rest.filter((j) => j.x.uri);
+    for (let i = 0; i < linked.length; i += 5) {
+      const part = linked.slice(i, i + 5);
+      let got = await picsByLink(part.map((j) => j.x.uri));
+      // Google's links are good for half an hour: read again from the file.
+      const old = part.filter((j, k) => !got[k]);
+      if (old.length) {
+        const lv = CDoc.fromDoc(await G.docs.get(old[0].docId)), uri = (j) => (lv.pics[j.id] || lv.floats[j.id] || {}).uri || '', now = old.filter((j) => uri(j));
+        const more = now.length ? await picsByLink(now.map(uri)) : [];
+        got = part.map((j, k) => got[k] || (now.includes(j) ? more[now.indexOf(j)] : null));
+      }
+      for (let k = 0; k < part.length; k++) await keep(part[k], got[k]);
+    }
+    for (const j of rest.filter((q) => !q.x.uri)) { const u = (await repPicPage(j.name, j.live))[j.id]; if (u) await keep(j, await (await fetch(u)).blob()); }
   }
-  // A picture whose link did not open in the page: loaded another way, one at a time (Google limits many at once).
-  let picFixQ = Promise.resolve();
-  function repPicFix(im, name, live, id) {
-    im.onerror = null; im.alt = 'טוען את התמונה...';
-    picFixQ = picFixQ.then(async () => {
-      if (!im.isConnected) return;
-      const st = repSt(name), bad = () => { const s = document.createElement('span'); s.className = 'crep-draw'; s.innerHTML = '🖼️ התמונה לא נטענה<br>נראית בתצוגה המקדימה'; im.replaceWith(s); };
-      const memo = (st.picUrl = st.picUrl || {}), k = id + '@' + ((live.pics[id] || live.floats[id] || {}).uri || live.rev);
-      if (!memo[k]) { const b = await repPicData(name, live, id); if (b) memo[k] = URL.createObjectURL(b); }
-      if (!memo[k]) { bad(); return; }
-      im.onerror = bad; im.alt = 'תמונה מהקובץ'; im.src = memo[k];
-    }).catch(() => {});
+  // Shows a picture of the file in an <img>.
+  function repPicShow(im, name, live, id) {
+    const bad = () => { const s = document.createElement('span'); s.className = 'crep-draw'; s.innerHTML = '🖼️ התמונה לא נטענה<br>נראית בתצוגה המקדימה'; im.replaceWith(s); };
+    const put = (v) => { if (v) { im.onerror = bad; im.alt = 'תמונה מהקובץ'; im.classList.remove('wait'); im.src = v.url; } else if (im.isConnected) bad(); };
+    const x = live.pics[id] || live.floats[id], v = x && picMem.get(picKeyOf((clientRep(name) || {}).docId, id, x));
+    if (v && v.url) { put(v); return; }
+    im.alt = 'טוען את התמונה...'; im.classList.add('wait');
+    repPicGet(name, live, id).then(put).catch(bad);
   }
   // Writes the site's pending text first, then runs fn(live, doc id) on the document as it is now, then loads the result.
   async function repPicOp(name, fn) {
     const rep = clientRep(name); const st = repSt(name);
     if (!rep || !rep.docId || !CDoc || !GOOGLE) return false;
+    let ok = false;
     try {
       await G.token();
       await waitRepIdle(name);
       if (rep.blocks && !CDoc.isClean(rep.blocks)) { await syncClientRep(name, { interactive: true }); await waitRepIdle(name); }
       const cur = clientRep(name);
-      if (!cur || cur.docId !== rep.docId || (cur.blocks && !CDoc.isClean(cur.blocks))) { toast(st.err || 'השינויים בטקסט עוד לא נכתבו לקובץ. נסו שוב בעוד רגע'); return false; }
-      st.busy = true; updateRepView(name);
-      const live = CDoc.fromDoc(await G.docs.get(rep.docId));
-      if (cur.blocks && !CDoc.sameStruct(cur.blocks, live)) throw new Error('המבנה של הקובץ שונה ב-Google Docs. טענו את הקובץ מחדש ונסו שוב');
-      await fn(live, rep.docId);
+      if (!cur || cur.docId !== rep.docId || (cur.blocks && !CDoc.isClean(cur.blocks))) throw new Error(st.err || 'השינויים בטקסט עוד לא נכתבו לקובץ. נסו שוב בעוד רגע');
+      st.busy = true; st.picErr = ''; updateRepView(name);
+      for (let k = 0; ; k++) {
+        const live = CDoc.fromDoc(await G.docs.get(rep.docId));
+        if (cur.blocks && !CDoc.sameStruct(cur.blocks, live)) throw new Error('המבנה של הקובץ שונה ב-Google Docs. טענו את הקובץ מחדש ונסו שוב');
+        // Someone wrote to the file between the reading and the writing: once more on the file as it is now.
+        try { await fn(live, rep.docId); break; } catch (e) { if (k > 2 || !e || e.status !== 400 || !/revision/i.test(String(e.message || ''))) throw e; }
+      }
       cur.editedAt = Date.now(); save();
-      return true;
+      st.live = CDoc.fromDoc(await G.docs.get(rep.docId)); ok = true;
     } catch (e) {
-      toast(docsErr(e));
-      return false;
+      st.picErr = 'התמונה לא נשמרה בקובץ: ' + docsErr(e); toast(st.picErr);
     } finally {
       st.busy = false;
-      await syncClientRep(name, { interactive: true });
+      // Edited together with others, one of them writes and reads the file for all: here only the pictures are shown anew.
+      const r = clientRep(name);
+      if (!repFollows(name)) await syncClientRep(name);
+      else { if (ok && r) r.syncedAt = Date.now(); updateRepView(name); }
     }
+    return ok;
   }
-  // Sends requests that need a picture's link (reqs(uri) -> requests): tries each kind of public link in turn.
+  // Runs fn(links) with public links of pictures (blobs), trying each kind of link in turn.
   async function repPicWrite(docId, rev, blobs, reqsFor) {
     const ups = [];
     try {
       for (const b of blobs) ups.push(await G.drive.publicImage(b, 'femy-temp-picture-' + Date.now() + '.jpg'));
       let err = null;
-      for (let k = 0; k < ups[0].uris.length; k++) {
+      for (let k = 0; k < (ups[0] ? ups[0].uris.length : 1); k++) {
         try { await G.docs.update(docId, reqsFor(ups.map((u) => u.uris[k])), rev); return; }
         catch (e) { err = e; if (e && e.status !== 400) throw e; if (/revision/i.test(String(e.message || ''))) throw e; }
       }
-      throw Object.assign(new Error('Google Docs לא הצליח לקרוא את התמונה מ-Drive. נסו שוב, או הוסיפו אותה ישירות ב-Google Docs'), { cause: err });
+      throw Object.assign(new Error('Google Docs לא קיבל את השינוי. נסו שוב, או ערכו ישירות ב-Google Docs'), { cause: err });
     } finally {
       ups.forEach((u) => G.drive.remove(u.id).catch(() => {}));
     }
   }
-  // Puts pictures that are already in the file in another place of it. Google reads them by the file's own links to them
-  // (fresh in lv), so the page does not have to load them; only if Google refuses a link, the picture goes through Drive.
-  async function repPicAgain(name, docId, lv, ids, reqsFor) {
-    const uris = ids.map((id) => (lv.pics[id] || lv.floats[id] || {}).uri);
-    if (uris.every(Boolean)) {
-      try { await G.docs.update(docId, reqsFor(uris), lv.rev); return; }
-      catch (e) { if (!e || e.status !== 400 || /revision/i.test(String(e.message || ''))) throw e; }
-    }
-    const blobs = [];
-    for (const id of ids) { const b = await repPicData(name, lv, id); if (!b) throw new Error('Google לא נתן לקרוא את התמונה הזו מהקובץ, ולכן היא נשארה במקומה. אפשר להזיז אותה ישירות ב-Google Docs'); blobs.push(b); }
-    await repPicWrite(docId, lv.rev, blobs, reqsFor);
+  // The pictures of a cell as they are now on the site: [{ uid, id (in the file), blob + url (new or marked), w (pt), left }].
+  const repPlans = (name) => { const st = repSt(name); return (st.picPlan = st.picPlan || {}); };
+  function repPicItems(name, key) {
+    const pl = repPlans(name)[key]; if (pl) return pl.items;
+    const live = repSt(name).live, u = live && CDoc.unitAt(live, key); if (!u) return [];
+    return (u.fl || []).map((id) => [id, true]).concat((u.imgs || []).map((id) => [id, (u.beside || []).includes(id)])).filter(([id]) => live.pics[id] || live.floats[id])
+      .map(([id, left]) => ({ uid: id, id, w: (live.pics[id] || live.floats[id]).w || CDoc.picBase(u), left }));
   }
-  async function repPicMark(name, key, objId) {
-    const rep = clientRep(name); if (!rep || !rep.docId || !window.photoMarkup) return;
-    toast('טוען את התמונה...');
-    let blob = null, live;
-    try { live = CDoc.fromDoc(await G.docs.get(rep.docId)); blob = await repPicData(name, live, objId); }
-    catch (e) { toast(docsErr(e)); return; }
+  const repPicCan = (name, key) => { const lv = repSt(name).live; return !!lv && String(key).includes('.') && CDoc.canLay(CDoc.unitAt(lv, key)); };
+  // A change of a cell's pictures: fn(items) -> the new items. Shown at once, and written to the file a moment later.
+  function repPicChange(name, key, fn) {
+    const plans = repPlans(name), items = repPicItems(name, key), was = plans[key];
+    plans[key] = { items: fn(items.map((x) => Object.assign({}, x))), base: was ? was.base : items.map((x) => x.id).filter(Boolean), v: (was ? was.v : 0) + 1 };
+    repSt(name).picErr = '';
+    const page = $('.crep-page', content()); if (page && page.dataset.name === name) { fillRepPics(page, name); $$('[data-repstatus]', page).forEach((x) => { x.innerHTML = repStatusHtml(name); }); }
+    const st = repSt(name); clearTimeout(st.picT); st.picT = setTimeout(() => repPicFlush(name), 1200);
+  }
+  // Writes the changed cells to the file.
+  function repPicFlush(name) {
+    const st = repSt(name), plans = repPlans(name); clearTimeout(st.picT);
+    if (st.picRun) return st.picRun.then(() => (Object.keys(plans).length ? repPicFlush(name) : true));
+    const keys = Object.keys(plans); if (!keys.length) return Promise.resolve(true);
+    st.picRun = (async () => {
+      for (const key of keys) {
+        const pl = plans[key]; if (!pl) continue;
+        const v = pl.v;
+        const items = pl.items.slice(); let wrote = null;
+        const ok = await repPicOp(name, async (lv, docId) => {
+          const u = CDoc.unitAt(lv, key); if (!CDoc.canLay(u)) throw new Error('את התמונות בתא הזה אפשר לסדר רק ב-Google Docs');
+          const has = u.fl.concat(u.imgs), src = (id) => lv.pics[id] || lv.floats[id];
+          // Pictures that were added to or taken out of the cell in the file meanwhile stay so.
+          const list = items.filter((x) => x.blob || has.includes(x.id)).concat(has.filter((id) => !pl.base.includes(id) && !items.some((x) => x.id === id)).map((id) => ({ id, w: src(id).w, left: u.fl.includes(id) || u.beside.includes(id) })));
+          const ord = list.filter((x) => x.left).concat(list.filter((x) => !x.left)), blobs = [];
+          // By the file's own link; a new, marked or cropped picture, or a drawing: the picture itself.
+          for (const x of ord) {
+            if (x.blob) { blobs.push(x.blob); continue; }
+            const s = src(x.id); if (s.uri && !s.crop) { blobs.push(null); continue; }
+            const g = await repPicGet(name, lv, x.id); if (!g) throw new Error('לא ניתן לטעון את אחת התמונות בתא. נסו שוב בעוד רגע');
+            blobs.push(g.blob);
+          }
+          const reqs = (links) => { let k = 0; const it = ord.map((x, i) => ({ uri: blobs[i] ? links[k++] : src(x.id).uri, w: x.w })); const n = ord.filter((x) => x.left).length; return CDoc.layRequests(lv, key, it.slice(0, n), it.slice(n)); };
+          try { await repPicWrite(docId, lv.rev, blobs.filter(Boolean), reqs); }
+          catch (e) {
+            // Google refused one of the file's links: all of the cell's pictures go through Drive.
+            if (!e.cause || blobs.every(Boolean)) throw e;
+            for (let i = 0; i < ord.length; i++) if (!blobs[i]) { const g = await repPicGet(name, lv, ord[i].id); if (!g) throw e; blobs[i] = g.blob; }
+            await repPicWrite(docId, lv.rev, blobs, reqs);
+          }
+          // The pictures as the browser already holds them, for their new ids.
+          wrote = await Promise.all(ord.map(async (x) => ({ x, blob: x.blob || ((await Promise.race([repPicGet(name, lv, x.id), new Promise((r) => setTimeout(r, 50, null))])) || {}).blob })));
+        });
+        if (!ok) { delete plans[key]; continue; }
+        const lv = st.live, u = lv && CDoc.unitAt(lv, key), ids = u ? u.imgs : [], now = plans[key];
+        wrote.forEach(({ x, blob }, i) => {
+          const id = ids[i]; if (!id) return;
+          if (blob) picHold(picKeyOf(clientRep(name).docId, id, lv.pics[id]), blob);
+          if (now) now.items.forEach((y) => { if (x.uid && y.uid === x.uid && (!y.blob || y.blob === x.blob)) { y.id = id; delete y.blob; delete y.url; } });
+        });
+        if (now && now.v === v) delete plans[key]; else if (now) now.base = ids.slice();
+      }
+      const page = $('.crep-page', content()); if (page && page.dataset.name === name) { fillRepPics(page, name); $$('[data-repstatus]', page).forEach((x) => { x.innerHTML = repStatusHtml(name); }); }
+      return !st.picErr;
+    })().finally(() => { st.picRun = null; });
+    return st.picRun.then((ok) => (Object.keys(plans).length ? repPicFlush(name) : ok));
+  }
+  const picItem = (file, w, left) => ({ uid: 'n' + CDoc.rid(), blob: file, url: URL.createObjectURL(file), w, left });
+  // The place of a picture in the file: 'block' or 'block.row.column'.
+  function repPicWhere(live, id) {
+    let at = '';
+    live.blocks.forEach((b, i) => { if (b.t === 'p') { if (b.imgs.concat(b.fl).includes(id)) at = String(i); } else if (b.t === 'tbl') b.rows.forEach((r, ri) => r.cells.forEach((c, ci) => { if (c.imgs.concat(c.fl).includes(id)) at = [i, ri, ci].join('.'); })); });
+    return at;
+  }
+  async function repPicMark(name, key, uid) {
+    const st = repSt(name), rep = clientRep(name); if (!rep || !rep.docId || !st.live || !window.photoMarkup) return;
+    const it = repPicItems(name, key).find((x) => x.uid === uid); if (!it) return;
+    if (!it.blob) toast('טוען את התמונה...');
+    const blob = it.blob || ((await repPicGet(name, st.live, it.id)) || {}).blob;
     if (!blob) { toast('לא ניתן לטעון את התמונה לסימון'); return; }
-    const file = new File([blob], 'picture.jpg', { type: blob.type || 'image/jpeg' });
-    const r = await window.photoMarkup.edit(file, { saveLabel: '✓ שמירה בקובץ', noSkip: true, needMark: true });
+    const r = await window.photoMarkup.edit(new File([blob], 'picture.jpg', { type: blob.type || 'image/jpeg' }), { saveLabel: '✓ שמירה בקובץ', noSkip: true, needMark: true });
     if (!r || r.cancel || !r.file) return;
+    if (repPicCan(name, key)) { repPicChange(name, key, (l) => l.map((x) => (x.uid === uid || (it.id && x.id === it.id) ? picItem(r.file, x.w, x.left) : x))); return; }
+    // A picture in the middle of a text, or in a paragraph outside the tables: replaced where it is.
     toast('שומר את התמונה בקובץ...');
-    let moved = false;
-    const ok = await repPicOp(name, async (lv, docId) => {
-      const u = key ? CDoc.unitAt(lv, key) : null;
-      const float = lv.floats[objId];
-      if (key ? !u || !(u.imgs || []).concat(u.fl || []).includes(objId) : !lv.pics[objId] && !float) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
-      if (float) {
-        // A floating picture stays in its place and frame; a cropped one is put whole inside the frame.
-        const f = r.cropped ? await fitFrame(r.file, float.w / float.h) : r.file;
-        try { await repPicWrite(docId, lv.rev, [f], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]); }
-        catch (e) {
-          // Google did not replace it where it is: the new picture goes to the end of the same text, in place of the old one.
-          if (!key || !e || !e.cause || e.cause.status !== 400) throw e;
-          await repPicWrite(docId, lv.rev, [r.file], (uris) => CDoc.imageInsertRequests(lv, key, uris, Math.round(float.w || 170)).concat([{ deletePositionedObject: { objectId: objId } }]));
-          moved = true;
-        }
-        return;
-      }
-      const p = lv.pics[objId];
-      // A cropped picture has another shape, and Google Docs would cut it again to fill the old frame: it is put anew in
-      // the same place, inside the old picture's width and height.
-      if (r.cropped) {
-        if (!p || p.at == null) throw new Error('לא ניתן להחליף את התמונה החתוכה בקובץ. טענו מחדש ונסו שוב');
-        const im = await createImageBitmap(r.file); const ratio = im.width / im.height; im.close();
-        const w = Math.max(20, Math.round(p.w ? Math.min(p.w, p.h ? p.h * ratio : p.w) : 170));
-        await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } },
-          { insertInlineImage: { location: { index: p.at }, uri: uris[0], objectSize: { width: { magnitude: w, unit: 'PT' } } } }]);
-        return;
-      }
-      await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]);
-    });
-    if (ok) toast(moved ? 'התמונה נשמרה בקובץ, בסוף הטקסט של הסעיף' : 'התמונה נשמרה בקובץ');
+    if (await repPicOp(name, async (lv, docId) => {
+      const p = lv.pics[it.id];
+      if (!p && !lv.floats[it.id]) throw new Error('התמונה כבר לא נמצאת בקובץ. טענו מחדש ונסו שוב');
+      await repPicWrite(docId, lv.rev, [r.file], (us) => (p && p.at != null ? [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } }, { insertInlineImage: { location: { index: p.at }, uri: us[0], objectSize: { width: { magnitude: Math.round(p.w || 170), unit: 'PT' } } } }]
+        : [{ replaceImage: { imageObjectId: it.id, uri: us[0], imageReplaceMethod: 'CENTER_CROP' } }]));
+      const x = lv.floats[it.id]; if (x) picHold(picKeyOf(docId, it.id, x), r.file);
+    })) toast('התמונה נשמרה בקובץ');
   }
-  // The picture whole inside a frame of the given proportions (width / height), the rest transparent.
-  async function fitFrame(file, ratio) {
-    const im = await createImageBitmap(file);
-    try {
-      if (!(ratio > 0) || !isFinite(ratio)) return file;
-      const k = Math.min(1, 1600 / Math.max(im.width, im.height)), w = Math.round(im.width * k), h = Math.round(im.height * k);
-      const c = document.createElement('canvas'); c.width = Math.max(w, Math.round(h * ratio)); c.height = Math.max(h, Math.round(w / ratio));
-      c.getContext('2d').drawImage(im, Math.round((c.width - w) / 2), Math.round((c.height - h) / 2), w, h);
-      const b = await new Promise((res) => c.toBlob(res, 'image/png')); return b ? new File([b], 'picture.png', { type: 'image/png' }) : file;
-    } finally { im.close(); }
+  async function repPicRemove(name, key, uid) {
+    const it = repPicItems(name, key).find((x) => x.uid === uid); if (!it || !confirm('להסיר את התמונה? היא תימחק גם מקובץ ה-Google Docs')) return;
+    if (repPicCan(name, key)) { repPicChange(name, key, (l) => l.filter((x) => x.uid !== uid)); return; }
+    if (await repPicOp(name, async (lv, docId) => {
+      const rq = lv.floats[it.id] ? { deletePositionedObject: { objectId: it.id } } : CDoc.picCut(lv, key, it.id);
+      if (!rq) throw new Error('התמונה כבר לא נמצאת בקובץ. טענו מחדש ונסו שוב');
+      await G.docs.update(docId, [rq], lv.rev);
+    })) toast('התמונה הוסרה מהקובץ');
   }
-  async function repPicRemove(name, key, objId) {
-    if (!confirm('להסיר את התמונה? היא תימחק גם מקובץ ה-Google Docs')) return;
-    toast('מסיר את התמונה מהקובץ...');
-    const ok = await repPicOp(name, async (lv, docId) => {
-      const p = lv.pics[objId];
-      if (!lv.floats[objId] && (!p || p.at == null)) throw new Error('התמונה כבר לא נמצאת בקובץ. טענו מחדש ונסו שוב');
-      await G.docs.update(docId, [lv.floats[objId] ? { deletePositionedObject: { objectId: objId } } : CDoc.picCut(lv, key, objId)], lv.rev);
-    });
-    if (ok) toast('התמונה הוסרה מהקובץ');
-  }
-  // The width for a new picture: as the pictures already in the same place, else as the others in the file.
-  function repPicWidth(live, u, cell) {
-    const ws = (ids) => ids.map((id) => (live.pics[id] || live.floats[id] || {}).w).filter((w) => w > 0);
-    const own = ws((u.fl || []).concat(u.imgs || [])); if (own.length) return Math.round(own[own.length - 1]);
-    const all = ws(Object.keys(live.pics).concat(Object.keys(live.floats))).sort((a, b) => a - b);
-    if (all.length) return Math.round(all[Math.floor(all.length / 2)]);
-    return cell ? 170 : 300;
-  }
-  function repPicAdd(name, key) {
-    pickPhotos(async (files) => {
-      toast(files.length > 1 ? 'מוסיף ' + files.length + ' תמונות לקובץ...' : 'מוסיף את התמונה לקובץ...');
-      const ok = await repPicOp(name, async (lv, docId) => {
-        const u = CDoc.unitAt(lv, key); if (!u) throw new Error('המקום של התמונה לא נמצא בקובץ. טענו מחדש ונסו שוב');
-        const w = repPicWidth(lv, u, key.indexOf('.') > 0);
-        await repPicWrite(docId, lv.rev, files, (uris) => CDoc.imageInsertRequests(lv, key, uris, w));
-      });
-      if (ok) toast(files.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
-    });
-  }
-  // The options of a picture: its place in the cell, the side it stands on, its size and its order. Google Docs can't
-  // move or resize a picture in place, so the same picture is put again where it should be.
-  // o: { f: size factor } | { where: 'top' / 'bottom' } | { side } | { dir: -1 / 1 }.
-  async function repPicSet(name, key, objId, o) {
-    const rep = clientRep(name); if (!rep || !rep.docId || repSt(name).busy) return;
-    const st = repSt(name); let live;
-    try { live = CDoc.fromDoc(await G.docs.get(rep.docId)); } catch (e) { toast(docsErr(e)); return; }
-    const gone = () => new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
-    const u0 = key ? CDoc.unitAt(live, key) : null, float = !!live.floats[objId];
-    const other = o.dir && u0 ? u0.imgs[u0.imgs.indexOf(objId) + o.dir] : '';
-    if (o.dir && !other) return;
-    if (float && !key) return;
-    if (float && !confirm('התמונה הזו "צפה" ליד המלל, ו-Google Docs לא מאפשר לשנות אותה כך מהאתר.\n\nלהפוך אותה לתמונה רגילה ' + (o.where === 'top' ? 'מעל' : 'מתחת ל') + (o.where === 'top' ? ' המלל' : 'מלל') + '? להחזיר אותה ליד המלל אפשר רק ב-Google Docs.')) return;
-    toast('מעדכן את התמונה בקובץ...');
-    const ok = await repPicOp(name, async (lv, docId) => {
-      const p = lv.pics[objId], f = lv.floats[objId]; if (!f && (!p || p.at == null)) throw gone();
-      const w = Math.max(40, Math.min(480, ((f || p).w || 170) * (o.f || 1)));
-      const need = (r) => { if (!r) throw gone(); return r; };
-      if (o.side && !f) { await G.docs.update(docId, need(CDoc.picSideRequests(lv, key, objId, o.side)), lv.rev); return; }
-      if (o.dir) { need(lv.pics[other]); await repPicAgain(name, docId, lv, [objId, other], (us) => need(CDoc.picSwapRequests(lv, objId, other, us[0], us[1]))); return; }
-      if (o.where || f) { await repPicAgain(name, docId, lv, [objId], (us) => need(CDoc.picMoveRequests(lv, key, objId, o.where || 'bottom', us[0], w))); return; }
-      await repPicAgain(name, docId, lv, [objId], (us) => [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } },
-        { insertInlineImage: { location: { index: p.at }, uri: us[0], objectSize: { width: { magnitude: Math.round(w), unit: 'PT' } } } }]);
-    });
-    if (!ok) return;
-    // The same picture stays the chosen one (it has a new id in the file).
-    if (key && u0) {
-      const cur = (st.picCur = st.picCur || {}), n = u0.fl.length + u0.imgs.length;
-      if (o.dir) cur[key] = u0.fl.length + u0.imgs.indexOf(objId) + o.dir;
-      else if (o.where || float) cur[key] = o.where === 'top' ? u0.fl.length - (float ? 1 : 0) : n - 1;
-      const pg = $('.crep-page', content()); if (pg && pg.dataset.name === name) fillRepPics(pg, name);
+  // New pictures in a cell: at the left of its text (or under it, when its pictures are there). In a paragraph: at its end.
+  async function repPicPut(name, key, files) {
+    if (repPicCan(name, key)) {
+      const u = CDoc.unitAt(repSt(name).live, key);
+      repPicChange(name, key, (l) => { const last = l[l.length - 1]; return l.concat(files.map((f) => picItem(f, last ? last.w : CDoc.picBase(u), last ? last.left : !!CDoc.plain(u.text).trim()))); });
+      const n = repPicItems(name, key); (repSt(name).picCur = repSt(name).picCur || {})[key] = n[n.length - files.length].uid;
+      const page = $('.crep-page', content()); if (page && page.dataset.name === name) fillRepPics(page, name);
+      return;
     }
-    toast('התמונה עודכנה בקובץ');
+    toast(files.length > 1 ? 'מוסיף ' + files.length + ' תמונות לקובץ...' : 'מוסיף את התמונה לקובץ...');
+    if (await repPicOp(name, async (lv, docId) => {
+      if (!CDoc.unitAt(lv, key)) throw new Error('המקום של התמונה לא נמצא בקובץ. טענו מחדש ונסו שוב');
+      await repPicWrite(docId, lv.rev, files, (us) => CDoc.imageInsertRequests(lv, key, us, key.includes('.') ? 170 : 300));
+    })) toast(files.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
   }
-  // Where a new picture comes from: the computer / phone, or the documentation photos of one of the client's projects.
+  const repPicAdd = (name, key, cam) => pickPhotos((files) => repPicPut(name, key, files), cam);
+  const repPicProjs = (name) => clientData(slotClient(name)).projects.filter((p) => docOk(p));
+  // The project's photos: straight away when the client has one project, else its list.
+  function repPicProj(name, key, anchor) {
+    const projs = repPicProjs(name); if (projs.length === 1) { repDrivePick(name, key, projs[0]); return; }
+    setTimeout(() => mbMenu(anchor, projs.map((p) => ({ label: '🗂 ' + p.name, fn: () => repDrivePick(name, key, p) })), { align: 'end', title: 'תמונות מהפרויקט:' }), 0);
+  }
+  // Where a new picture comes from: the camera, the computer / phone, or the documentation photos of the client's projects.
   function repPicSource(name, key, anchor) {
-    const projs = clientData(slotClient(name)).projects.filter((p) => docOk(p));
-    if (!projs.length || !anchor) { repPicAdd(name, key); return; }
-    setTimeout(() => mbMenu(anchor, [{ label: '🖼 מהמחשב / מהגלריה / צילום', fn: () => repPicAdd(name, key) }, { sep: true }]
-      .concat(projs.map((p) => ({ label: '🗂 מתמונות הפרויקט: ' + p.name, fn: () => repDrivePick(name, key, p) }))), { align: 'end', title: 'הוספת תמונה מ:' }), 0);
+    if (!anchor) { repPicAdd(name, key); return; }
+    setTimeout(() => mbMenu(anchor, [{ label: '📷 צילום', fn: () => repPicAdd(name, key, true) }, { label: '🖼 מהגלריה', fn: () => repPicAdd(name, key) }]
+      .concat(repPicProjs(name).length ? [{ label: '🗂 מתמונות הפרויקט', fn: () => repPicProj(name, key, anchor) }] : []), { align: 'end', title: 'הוספת תמונה:' }), 0);
   }
   // The project's documentation photos in Drive: chosen ones go through the photo editor and into the file.
   async function repDrivePick(name, key, pj) {
@@ -6492,90 +6521,55 @@ html.fm-lock { overflow: hidden; }
       for (const f of chosen) { try { const b = await G.drive.readBlob(f.id); list.push(new File([b], f.name || 'photo.jpg', { type: b.type || 'image/jpeg' })); } catch (x) { toast('לא ניתן לטעון את ' + (f.name || 'התמונה')); } }
       if (list.length && window.photoMarkup) list = await window.photoMarkup.files(list);
       if (!list.length) return;
-      toast(list.length > 1 ? 'מוסיף ' + list.length + ' תמונות לקובץ...' : 'מוסיף את התמונה לקובץ...');
-      const ok = await repPicOp(name, async (lv, docId) => {
-        const u = CDoc.unitAt(lv, key); if (!u) throw new Error('המקום של התמונה לא נמצא בקובץ. טענו מחדש ונסו שוב');
-        await repPicWrite(docId, lv.rev, list, (uris) => CDoc.imageInsertRequests(lv, key, uris, repPicWidth(lv, u, key.indexOf('.') > 0)));
-      });
-      if (ok) toast(list.length > 1 ? 'התמונות נוספו לקובץ' : 'התמונה נוספה לקובץ');
+      repPicPut(name, key, list);
     });
   }
-  // All the pictures of the file in one window, wherever they are in it (also in a table inside a table): marking one
-  // puts the marked picture in its place.
+  // All the pictures of the file in one window: marking one puts the marked picture in its place.
   async function openRepPics(name) {
-    const rep = clientRep(name); if (!rep || !rep.docId) return;
-    toast('טוען את התמונות מהקובץ...');
-    let doc;
-    try { await G.token(); doc = await G.docs.get(rep.docId); } catch (e) { toast(docsErr(e)); return; }
-    const live = CDoc.fromDoc(doc); repSt(name).live = live;
-    const all = Object.assign({}, live.floats, live.pics), ids = Object.keys(all);
+    const rep = clientRep(name), st = repSt(name); if (!rep || !rep.docId) return;
+    if (!st.live) { toast('טוען את התמונות מהקובץ...'); try { await G.token(); st.live = CDoc.fromDoc(await G.docs.get(rep.docId)); } catch (e) { toast(docsErr(e)); return; } }
+    const live = st.live, all = Object.assign({}, live.floats, live.pics), ids = Object.keys(all).filter((id) => !all[id].bg && repPicWhere(live, id));
     const bg = document.createElement('div'); bg.className = 'lb crep-pics-lb';
     bg.innerHTML = `<div class="lb-top"><span class="lb-cap">🖼 התמונות בקובץ (${ids.length})</span><button type="button" class="lb-x" title="סגירה">✕</button></div>
-      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img ${all[id].uri ? `src="${esc(all[id].uri)}"` : ''} alt="" loading="lazy" referrerpolicy="no-referrer" data-picid="${esc(id)}" data-picmk="${esc(id)}"><span><button type="button" class="lb-mk lb-pri" data-picmk="${esc(id)}">✏️ סימון</button>${live.floats[id] ? '' : ` <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="0.8" title="הקטנה">−</button> <button type="button" class="lb-mk" data-picsz="${esc(id)}" data-f="1.25" title="הגדלה">+</button>`}</span>${all[id].w ? `<small style="color:#cfe0f5">${Math.round(all[id].w / 72 * 2.54 * 10) / 10} ס"מ רוחב</small>` : ''}</div>`).join('')
+      <div class="crep-pics-grid">${ids.length ? ids.map((id) => `<div class="crep-pg"><img alt="" data-picid="${esc(id)}" data-pgmk="${esc(id)}"><span><button type="button" class="lb-mk lb-pri" data-pgmk="${esc(id)}">✏️ סימון</button></span></div>`).join('')
         : '<div class="crep-pg-empty">אין בקובץ תמונות שאפשר לסמן. מוסיפים תמונה ב-➕ תמונה ליד תא, או ב-⋯ של שורה ← "🖼 הוספת תמונה".</div>'}</div>`;
     document.body.appendChild(bg);
-    $$('img[data-picid]', bg).forEach((im) => { const id = im.dataset.picid; if (im.hasAttribute('src')) im.onerror = () => repPicFix(im, name, live, id); else repPicFix(im, name, live, id); });
+    $$('img[data-picid]', bg).forEach((im) => repPicShow(im, name, live, im.dataset.picid));
     const close = () => { document.removeEventListener('keydown', key, true); bg.parentNode && bg.parentNode.removeChild(bg); };
     const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     document.addEventListener('keydown', key, true);
     $('.lb-x', bg).addEventListener('click', close);
-    bg.addEventListener('click', (e) => { if (e.target === bg) { close(); return; } const z = e.target.closest('[data-picsz]'); if (z) { close(); repPicSet(name, '', z.dataset.picsz, { f: Number(z.dataset.f) }); return; } const b = e.target.closest('[data-picmk]'); if (!b) return; close(); repPicMark(name, null, b.dataset.picmk); });
+    bg.addEventListener('click', (e) => { if (e.target === bg) { close(); return; } const b = e.target.closest('[data-pgmk]'); if (!b) return; close(); repPicMark(name, repPicWhere(live, b.dataset.pgmk), b.dataset.pgmk); });
   }
-  // The chosen picture's options, as in the site's other reports: which picture, its place, its side, its size.
-  function repPicOpts(live, key, u, all, id) {
-    const float = !!live.floats[id], p = live.pics[id] || live.floats[id] || {}, q = (u.par || {})[id] || {}, cell = key.includes('.'), n = all.indexOf(id), k = u.imgs.indexOf(id);
-    const b = (attr, label, on, title, off) => `<button type="button" class="btn sm${on ? ' primary' : ''}" ${attr} title="${title}"${off ? ' disabled' : ''}>${label}</button>`;
-    const grp = (label, html) => `<span class="pi-phpos"><span>${label}</span>${html}</span>`;
-    return (all.length > 1 ? `<span class="pi-phpos">${b('data-pnav="-1"', '›', false, 'התמונה הקודמת')}<b>תמונה ${n + 1} מתוך ${all.length}</b>${b('data-pnav="1"', '‹', false, 'התמונה הבאה')}</span>` : '')
-      + (cell ? grp('מיקום התמונה:', b('data-pwhere="top"', '⬆ מעל המלל', !float && q.top, 'התמונה בשורה משלה, מעל כל המלל בתא') + b('data-pwhere="bottom"', '⬇ מתחת למלל', !float && !q.top, 'התמונה בשורה משלה, מתחת לכל המלל בתא')
-        + b('data-pbeside', '⬅ ליד המלל', float, float ? 'התמונה צפה ליד המלל' : 'נעשה ב-Google Docs: לחיצה פותחת את הקובץ עם הסבר')) : '')
-      + (float ? '' : grp('יישור:', [['right', 'ימין'], ['center', 'מרכז'], ['left', 'שמאל']].map(([s, l]) => b(`data-pside="${s}"`, l, q.side === s, 'יישור התמונה ל' + l)).join('')))
-      + grp('גודל:', b('data-psz="0.9"', '−', false, 'הקטנה') + `<b>${p.w ? (p.w / 72 * 2.54).toFixed(1) + ' ס"מ' : ''}</b>` + b('data-psz="1.1"', '+', false, 'הגדלה'))
-      + (!float && u.imgs.length > 1 ? grp('סדר:', b('data-pdir="-1"', '▲', false, 'החלפה עם התמונה שלפניה', k < 1) + b('data-pdir="1"', '▼', false, 'החלפה עם התמונה שאחריה', k >= u.imgs.length - 1)) : '');
+  // A cell's pictures and their options, exactly as in the inspection reports' form.
+  const picPct = (u, x) => Math.round(x.w / CDoc.picBase(u) * 10) * 10;
+  function repPicBar(name, key, u, items, cur) {
+    const many = items.length > 1, same = items.every((x) => x.left === cur.left);
+    return (many ? `<span class="pi-phpos pi-phnav"><button type="button" class="btn sm" data-pnav="-1" title="התמונה הקודמת">›</button><b>תמונה ${items.indexOf(cur) + 1} מתוך ${items.length}</b><button type="button" class="btn sm" data-pnav="1" title="התמונה הבאה">‹</button></span>` : '')
+      + `<span class="pi-phpos"><span>מיקום התמונה:</span><button type="button" class="btn sm${cur.left ? '' : ' primary'}" data-ppos="">⬇ מתחת למלל</button><button type="button" class="btn sm${cur.left ? ' primary' : ''}" data-ppos="left">⬅ משמאל למלל</button>${many && !same ? '<button type="button" class="btn sm" data-pposall title="המיקום של התמונה הזו לכל התמונות כאן">לכל התמונות</button>' : ''}</span>`
+      + `<span class="pi-phpos"><span>גודל:</span><button type="button" class="btn sm" data-psz="-10" title="הקטנה">−</button><b>${picPct(u, cur)}%</b><button type="button" class="btn sm" data-psz="10" title="הגדלה">+</button></span>`
+      + `<span class="pi-phpos"><button type="button" class="btn sm" data-pcam>📷 צילום</button><button type="button" class="btn sm" data-pgal>🖼 מהגלריה</button>${repPicProjs(name).length ? '<button type="button" class="btn sm" data-pproj title="בחירה מהתמונות בתיקיית ניהול ובקרה/תיעוד ביצוע של הפרויקט ב-Drive">🗂 מתמונות הפרויקט</button>' : ''}</span>`;
   }
-  // "✏️ עריכת תמונה": one window with everything that can be done with a picture. It stays open, so a few changes can be made.
-  function openPicEdit(name, key, objId) {
-    const st = repSt(name), cur = (st.picCur = st.picCur || {});
-    const pics = () => { const u = st.live && CDoc.unitAt(st.live, key); return u ? { u, all: (u.fl || []).filter((id) => st.live.floats[id]).concat(u.imgs || []) } : { all: [] }; };
-    cur[key] = Math.max(0, pics().all.indexOf(objId));
-    const bg = document.createElement('div'); bg.className = 'lb crep-pe-lb';
-    bg.innerHTML = '<div class="crep-pe" role="dialog" aria-label="עריכת תמונה"></div>';
-    document.body.appendChild(bg);
-    const box = $('.crep-pe', bg); let id = '', busy = false;
-    const close = () => { document.removeEventListener('keydown', esck, true); bg.remove(); };
-    const esck = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    document.addEventListener('keydown', esck, true);
-    const draw = () => {
-      const { u, all } = pics(); if (!all.length) { close(); return; }
-      cur[key] = Math.min(cur[key] || 0, all.length - 1); id = all[cur[key]];
-      const live = st.live, uri = (live.pics[id] || live.floats[id] || {}).uri;
-      box.innerHTML = `<div class="crep-pe-top"><b>✏️ עריכת תמונה</b><button type="button" class="btn sm" data-peclose>✓ סיום</button></div>
-        <div class="crep-pe-img"><img ${uri ? `src="${esc(uri)}"` : ''} alt="תמונה מהקובץ" referrerpolicy="no-referrer"></div>
-        <div class="crep-popt">${repPicOpts(live, key, u, all, id)}</div>
-        <div class="crep-pe-act"><button type="button" class="btn sm primary" data-pemark>✏️ סימון וחיתוך</button><button type="button" class="btn sm danger" data-pedel>🗑 הסרת התמונה</button></div>`;
-      const im = $('img', box), at = id; if (uri) im.onerror = () => repPicFix(im, name, live, at); else repPicFix(im, name, live, at);
-    };
-    const run = async (fn) => { busy = true; box.classList.add('busy'); try { await fn(); } finally { busy = false; box.classList.remove('busy'); if (bg.isConnected) draw(); } };
-    bg.addEventListener('click', (e) => {
-      if (e.target === bg) { close(); return; }
-      const bt = e.target.closest('button'); if (!bt) return;
-      const d = bt.dataset;
-      if (d.peclose != null) { close(); return; }
-      if (busy) return;
-      if (d.pemark != null) { close(); repPicMark(name, key, id); return; }
-      if (d.pedel != null) { run(() => repPicRemove(name, key, id)); return; }
-      if (d.pnav) { const n = pics().all.length; cur[key] = (cur[key] + Number(d.pnav) + n) % n; draw(); return; }
-      if (bt.classList.contains('primary')) return;
-      if (d.pbeside != null) {
-        if (confirm('Google לא מאפשר לאתר להציב תמונה ליד המלל, אבל ב-Google Docs זה שתי לחיצות:\n\n1. לוחצים על התמונה בקובץ.\n2. בסרגל שמתחתיה בוחרים "גלישת טקסט" וגוררים אותה למקום.\n\nהשינוי יופיע גם כאן. לפתוח את הקובץ?')) window.open('https://docs.google.com/document/d/' + encodeURIComponent(clientRep(name).docId) + '/edit', '_blank', 'noopener');
-        return;
-      }
-      const o = d.pwhere ? { where: d.pwhere } : d.pside ? { side: d.pside } : d.psz ? { f: Number(d.psz) } : d.pdir ? { dir: Number(d.pdir) } : null;
-      if (o) run(() => repPicSet(name, key, id, o));
-    });
-    draw();
+  function repPicClick(name, e) {
+    const bt = e.target.closest('[data-picdel], [data-picmk], [data-pcur], [data-picadd], [data-piczoom], .crep-popt button'), box = bt && bt.closest('[data-pics], [data-pkey]'); if (!box) return;
+    e.preventDefault(); e.stopPropagation();
+    const st = repSt(name), key = box.dataset.pics || box.dataset.pkey, d = bt.dataset, page = bt.closest('.crep-page'), pc = (st.picCur = st.picCur || {});
+    const items = repPicItems(name, key), cur = items.find((x) => x.uid === pc[key]) || items[0], u = st.live && CDoc.unitAt(st.live, key);
+    if (d.piczoom != null) { const all = $$('[data-piczoom]', page).filter((x) => x.getAttribute('src')); if (bt.getAttribute('src')) openPhotoView(all, all.indexOf(bt)); return; }
+    if (d.picdel) { repPicRemove(name, key, d.picdel); return; }
+    if (d.picmk) { repPicMark(name, key, d.picmk); return; }
+    if (d.picadd != null) { repPicSource(name, key, bt); return; }
+    if (d.pcam != null) { repPicAdd(name, key, true); return; }
+    if (d.pgal != null) { repPicAdd(name, key); return; }
+    if (d.pproj != null) { repPicProj(name, key, bt); return; }
+    if (!cur || !u) return;
+    if (d.pcur || d.pnav) { pc[key] = d.pcur || items[(items.indexOf(cur) + Number(d.pnav) + items.length) % items.length].uid; fillRepPics(page, name); return; }
+    pc[key] = cur.uid;
+    if (d.ppos != null) { if (cur.left !== !!d.ppos) repPicChange(name, key, (l) => l.map((x) => (x.uid === cur.uid ? Object.assign(x, { left: !!d.ppos }) : x))); }
+    else if (d.pposall != null) repPicChange(name, key, (l) => l.map((x) => Object.assign(x, { left: cur.left })));
+    else if (d.psz) { const now = picPct(u, cur), to = Math.max(20, Math.min(cur.left ? 160 : 230, now + Number(d.psz))); if (to !== now) repPicChange(name, key, (l) => l.map((x) => Object.assign(x, { w: x.uid === cur.uid ? CDoc.picBase(u) * to / 100 : x.w * to / now }))); }
   }
-  // The pictures of the units that hold them: small, each with "✏️ סימון", and "➕" to add one more there.
+  // The pictures of the units that hold them: those beside the text at its left, those under it below, and the options.
   function fillRepPics(page, name) {
     const st = repSt(name); const r = clientRep(name);
     const live = st.live && r && r.blocks && CDoc.sameStruct(r.blocks, st.live) ? st.live : null;
@@ -6585,22 +6579,24 @@ html.fm-lock { overflow: hidden; }
       G.docs.get(r.docId).then((doc) => { const c = clientRep(name); if (c && c.docId === r.docId) { st.live = CDoc.fromDoc(doc); if (document.body.contains(page)) fillRepPics(page, name); } })
         .catch(() => {}).finally(() => { setTimeout(() => { st.picLoad = false; }, 30000); });
     }
+    // The columns as wide as in the file.
+    if (live) $$('table.crep-t[data-tb]', page).forEach((t) => { const w = (live.blocks[t.dataset.tb] || {}).w; $$('col[data-c]', t).forEach((c) => { c.style.width = w && w[c.dataset.c] ? Math.max(8, w[c.dataset.c] * 0.94) + '%' : ''; }); });
     $$('[data-pics]', page).forEach((box) => {
-      const u = live && CDoc.unitAt(live, box.dataset.pics);
-      const ids = (u && u.imgs) || [], fl = ((u && u.fl) || []).filter((id) => live.floats[id]);
-      const sig = ids.map((id) => id + '@' + ((live.pics[id] || {}).uri || '')).concat(fl.map((id) => id + '@' + live.floats[id].uri)).join(',') + ids.map((id) => ((u.par || {})[id] || {}).side + ((u.par || {})[id] || {}).top).join() || (live ? '-' : '');
+      const key = box.dataset.pics, u = live && CDoc.unitAt(live, key), items = u ? repPicItems(name, key) : [], can = !!u && repPicCan(name, key);
+      const cur = items.find((x) => x.uid === (st.picCur || {})[key]) || items[0];
+      const sig = !live ? '' : items.map((x) => [x.uid, x.id || '', x.left ? 1 : 0, Math.round(x.w)].join('@')).join(',') + '|' + (cur ? cur.uid : '') + can + '-';
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
       if (!live) return;
-      // As in the site's other reports: the picture itself (a click enlarges it), with one button for all of its options (openPicEdit).
-      const pic = (id, p) => `<span class="crep-pic"><img ${p.uri ? `src="${esc(p.uri)}"` : ''} alt="תמונה מהקובץ" loading="lazy" referrerpolicy="no-referrer" data-piczoom data-picid="${esc(id)}" title="לחיצה: הגדלה"><button type="button" class="btn sm" data-picedit="${esc(id)}" title="סימון, חיתוך, מיקום, יישור, גודל, סדר והסרה">✏️ עריכת תמונה</button></span>`;
-      const n = ids.length + fl.length, cellBox = box.matches('.crep-fl');
-      box.innerHTML = fl.map((id) => pic(id, live.floats[id])).join('') + ids.map((id) => pic(id, live.pics[id] || {})).join('')
-        + (!cellBox || (box.dataset.canadd != null) || (n && box.dataset.pics.includes('.')) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>' : '');
-      $$('img[data-picid]', box).forEach((im) => { const id = im.dataset.picid; if (im.hasAttribute('src')) im.onerror = () => repPicFix(im, name, live, id); else repPicFix(im, name, live, id); });
-      const cell = cellBox && box.closest('.crep-cell'); if (!cell) return;
-      cell.classList.toggle('nopic', !n);
-      const ta = $('textarea[data-u]', cell); if (ta) { growTa(ta); $$('img', box).forEach((im) => im.addEventListener('load', () => growTa(ta))); }
+      const many = items.length > 1, cellBox = box.matches('.crep-fl'), cell = cellBox && box.closest('.crep-cell');
+      const pic = (x) => `<span class="crep-pic pi-ph${many && can && x === cur ? ' cur' : ''}"><img data-piczoom data-pic="${esc(x.uid)}" title="לחיצה: הגדלה"><button type="button" data-picdel="${esc(x.uid)}" title="הסרת התמונה" aria-label="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-picmk="${esc(x.uid)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ" aria-label="עריכת התמונה">✏️</button>${many && can ? `<button type="button" class="pi-phwhere" data-pcur="${esc(x.uid)}" title="${x.left ? 'משמאל למלל' : 'מתחת למלל'}. לחיצה בוחרת את התמונה כדי לשנות את מיקומה">${x.left ? '⬅' : '⬇'}</button>` : ''}</span>`;
+      const left = items.filter((x) => !cell || !can || x.left), under = items.filter((x) => !left.includes(x));
+      box.innerHTML = left.map(pic).join('') + (!cellBox || (!items.length && box.dataset.canadd != null) || (items.length && !can) ? '<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן, גם בקובץ">➕ תמונה</button>' : '');
+      let opt = box.nextElementSibling && box.nextElementSibling.matches('.crep-under') ? box.nextElementSibling : null;
+      if (cell && !opt) { opt = document.createElement('div'); opt.className = 'crep-under'; opt.dataset.pkey = key; box.after(opt); }
+      if (opt) opt.innerHTML = (under.length ? `<div class="crep-pics">${under.map(pic).join('')}</div>` : '') + (can && cur ? `<div class="crep-popt">${repPicBar(name, key, u, items, cur)}</div>` : '');
+      $$('img[data-pic]', cell || box).forEach((im) => { const x = items.find((y) => y.uid === im.dataset.pic); if (!x) return; if (x.url) im.src = x.url; else repPicShow(im, name, live, x.id); });
+      if (cell) cell.classList.toggle('nopic', !left.length);
     });
   }
   const repRouteKey = () => (ui.clientSec === 'meet' ? SLOT_MEET + ui.clientName : ui.clientSec === 'report' ? ui.clientName : null);
@@ -6640,6 +6636,7 @@ html.fm-lock { overflow: hidden; }
     const st = repSt(k);
     // A sync already running (from the last typing): waited for, so its changes are in the file before the PDF.
     const idle = async () => { for (let i = 0; i < 60 && st.busy; i++) await new Promise((res) => setTimeout(res, 500)); };
+    if (!(await repPicFlush(k))) { toast('סיום העריכה נעצר: ' + (st.picErr || 'התמונות לא נשמרו בקובץ')); return; }
     await idle(); clearTimeout(repTimers[k]);
     await syncClientRep(k, { interactive: true });
     await idle();
@@ -6880,13 +6877,14 @@ html.fm-lock { overflow: hidden; }
         : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"${ci && !r.c.slice(ci + 1).some((x) => !x.hid) ? ' data-canadd' : ''}></div></div>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
     }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
-    return `<div class="crep-tw"><table class="crep-t"><tbody>${rows}</tbody></table></div>`;
+    return `<div class="crep-tw"><table class="crep-t" data-tb="${i}"><colgroup>${(b.rows[0] ? b.rows[0].c : []).map((c, k) => `<col data-c="${k}">`).join('')}<col></colgroup><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
     const r = clientRep(name), st = repSt(name);
     if (!r || !r.docId) return '<span>לא מקושר לקובץ</span>';
+    if (Object.keys(st.picPlan || {}).length) return '<span>⟳ שומר את התמונות בקובץ...</span>';
     if (st.busy) return '<span>⟳ מסנכרן עם Google Docs...</span>';
-    if (st.err) return `<span class="cl-behind">⚠ ${esc(st.err)}</span>`;
+    if (st.picErr || st.err) return `<span class="cl-behind">⚠ ${esc(st.picErr || st.err)}</span>`;
     if (!GOOGLE) return '<span>החיבור ל-Google לא הוגדר באתר</span>';
     if (st.wait || !G.silent()) return '<span>כדי לסנכרן עם הקובץ מתחברים לחשבון Google (בהגדרות) או לוחצים "שמירה"</span>';
     if (r.blocks && !CDoc.isClean(r.blocks)) return '<span>✎ שינויים ממתינים, ייכתבו לקובץ בעוד רגע</span>';
@@ -7034,7 +7032,7 @@ html.fm-lock { overflow: hidden; }
       if (cur && cur.blocks && !CDoc.isClean(cur.blocks) && !confirm('יש שינויים שעוד לא נכתבו לקובץ הנוכחי. לעבור לקובץ אחר בכל זאת?')) return;
       useClientRepDoc(name, b.dataset.repuse, b.dataset.reptitle);
     }));
-    $$('[data-repsync]', page).forEach((b) => b.addEventListener('click', () => syncClientRep(name, { interactive: true })));
+    $$('[data-repsync]', page).forEach((b) => b.addEventListener('click', async () => { await repPicFlush(name); syncClientRep(name, { interactive: true }); }));
     const box = $('.crep', page);
     if (box) {
       rtUpgrade(box); $$('textarea[data-u]', box).forEach(growTa);
@@ -7083,14 +7081,9 @@ html.fm-lock { overflow: hidden; }
         if (!f || !fn(f)) toast(msg);
       }, true);
       // Pictures: marking one that is in the file, or adding one.
-      box.addEventListener('click', (e) => {
-        const ed = e.target.closest('[data-picedit]'), ad = e.target.closest('[data-picadd]'), zm = e.target.closest('[data-piczoom]'); if (!ed && !ad && !zm) return;
-        e.preventDefault(); e.stopPropagation();
-        const key = (e.target.closest('[data-pics]') || {}).dataset; if (!key) return;
-        if (zm) { const all = $$('[data-piczoom]', box); if (zm.getAttribute('src')) openPhotoView(all, all.indexOf(zm)); }
-        else if (ed) openPicEdit(name, key.pics, ed.dataset.picedit);
-        else repPicSource(name, key.pics, ad);
-      }, true);
+      box.addEventListener('click', (e) => repPicClick(name, e), true);
+      // A text field is as high as its text, also when its width changes (a picture beside it, the window, the zoom).
+      if (window.ResizeObserver) { const seen = new WeakMap(), wo = new ResizeObserver((l) => l.forEach(({ target: t }) => { const w = Math.round(t.getBoundingClientRect().width); if (w && seen.get(t) !== w) { seen.set(t, w); growTa(t); } })); $$('textarea[data-u]', page).forEach((t) => wo.observe(t)); }
       let lastTa = null;
       box.addEventListener('focusin', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) { lastTa = ta; repFollow(page, ta); } });
       box.addEventListener('click', (e) => { const ta = e.target.closest('textarea[data-u]'); if (ta) repFollow(page, ta); });
@@ -8020,10 +8013,10 @@ html.fm-lock { overflow: hidden; }
       .concat(['supervision', 'meeting'].filter((k) => PROTO_TPL[k]).map((k) => ({ label: '➕ ' + PROTO_TPL[k].label + ' חדש עם תמונה', fn: () => pickPhotos((files) => newProtoWithPhotos(p, k, files)) })));
     mbMenu(anchor, items, { align: 'end', title: 'הוספת תמונה אל:' });
   }
-  function pickPhotos(fn) {
+  function pickPhotos(fn, cam) {
     // In the page (hidden), not only in memory: Safari on the iPhone does not always tell an input that is not in
     // the page which photos were chosen. data-nomark: the photos go through the editor here, by hand.
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; if (cam) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
     inp.setAttribute('data-nomark', ''); inp.hidden = true; document.body.appendChild(inp);
     inp.addEventListener('change', async () => { let files = Array.from(inp.files || []); inp.remove(); if (files.length && window.photoMarkup) files = await window.photoMarkup.files(files); if (files.length) fn(files); });
     inp.addEventListener('cancel', () => inp.remove());

@@ -1,5 +1,5 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v123';
+const CACHE = 'femy-v124';
 const ASSETS = [
   './',
   './firebase-config.js',
@@ -39,7 +39,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'femy-doc-pictures').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
