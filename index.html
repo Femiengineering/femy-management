@@ -6155,13 +6155,24 @@ html.fm-lock { overflow: hidden; }
     const file = new File([blob], 'picture.jpg', { type: blob.type || 'image/jpeg' });
     const r = await window.photoMarkup.edit(file, { saveLabel: '✓ שמירה בקובץ', noSkip: true, needMark: true });
     if (!r || r.cancel || !r.file) return;
-    toast('שומר את התמונה המסומנת בקובץ...');
+    toast('שומר את התמונה בקובץ...');
     const ok = await repPicOp(name, async (lv, docId) => {
       const u = key ? CDoc.unitAt(lv, key) : null;
       if (key ? !u || !(u.imgs || []).includes(objId) : !lv.pics[objId]) throw new Error('התמונה כבר לא נמצאת באותו מקום בקובץ. טענו מחדש ונסו שוב');
+      const p = lv.pics[objId];
+      // A cropped picture has another shape, and Google Docs would cut it again to fill the old frame: it is put anew in
+      // the same place, inside the old picture's width and height.
+      if (r.cropped) {
+        if (!p || p.at == null) throw new Error('לא ניתן להחליף את התמונה החתוכה בקובץ. טענו מחדש ונסו שוב');
+        const im = await createImageBitmap(r.file); const ratio = im.width / im.height; im.close();
+        const w = Math.max(20, Math.round(p.w ? Math.min(p.w, p.h ? p.h * ratio : p.w) : 170));
+        await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ deleteContentRange: { range: { startIndex: p.at, endIndex: p.at + 1 } } },
+          { insertInlineImage: { location: { index: p.at }, uri: uris[0], objectSize: { width: { magnitude: w, unit: 'PT' } } } }]);
+        return;
+      }
       await repPicWrite(docId, lv.rev, [r.file], (uris) => [{ replaceImage: { imageObjectId: objId, uri: uris[0], imageReplaceMethod: 'CENTER_CROP' } }]);
     });
-    if (ok) toast('התמונה המסומנת נשמרה בקובץ');
+    if (ok) toast('התמונה נשמרה בקובץ');
   }
   // The width for a new picture: as the pictures already in the same place, else as the others in the file.
   function repPicWidth(live, u, cell) {
@@ -6279,7 +6290,7 @@ html.fm-lock { overflow: hidden; }
       box.dataset.sig = sig;
       if (!live) return;
       box.innerHTML = ids.map((id) => { const p = live.pics[id] || {};
-        return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<span class="crep-picbar"><button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). התמונה המסומנת מחליפה אותה בקובץ, באותו מקום ובאותו גודל">✏️ סימון</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span></span>`; }).join('')
+        return `<span class="crep-pic">${p.uri ? `<img src="${esc(p.uri)}" alt="" loading="lazy" data-picmk="${esc(id)}" title="סימון על התמונה">` : '🖼️'}<span class="crep-picbar"><button type="button" class="btn sm" data-picmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בקובץ, באותו מקום">✏️ סימון</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="0.8" title="הקטנת התמונה בקובץ">−</button><button type="button" class="btn sm" data-picsz="${esc(id)}" data-f="1.25" title="הגדלת התמונה בקובץ">+</button></span></span>`; }).join('')
         + `<button type="button" class="btn sm crep-picadd" data-picadd title="הוספת תמונה כאן (בסוף התא), גם בקובץ">➕ תמונה</button>`;
     });
   }
@@ -7432,7 +7443,7 @@ html.fm-lock { overflow: hidden; }
     const bg = document.createElement('div'); bg.className = 'lb';
     const add = typeof opts.onAdd === 'function';
     bg.innerHTML = `<div class="lb-top"><span class="lb-cap"></span>
-      <button type="button" class="lb-mk${add ? ' lb-pri' : ''}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ)${add ? ' ואז ' + esc(opts.addLabel || 'הוספה') : ' והורדה'}">✏️ ${add ? 'סימון והוספה' : 'סימון והורדה'}</button>
+      <button type="button" class="lb-mk${add ? ' lb-pri' : ''}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה${add ? ' ואז ' + esc(opts.addLabel || 'הוספה') : ' והורדה'}">✏️ ${add ? 'סימון והוספה' : 'סימון והורדה'}</button>
       ${add && opts.plainAdd ? `<button type="button" class="lb-mk" data-lbadd title="בלי סימון">➕ ${esc(opts.addLabel || 'הוספה')}</button>` : ''}
       ${opts.onSel ? '<button type="button" class="lb-mk" data-lbsel title="בחירת התמונה, כדי להוסיף כמה תמונות יחד"></button>' : ''}
       <button type="button" class="lb-mk" data-lbdl title="הורדת התמונה המקורית למחשב או לטלפון">⬇ הורדה</button>
@@ -10640,7 +10651,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!blob) { toast('לא ניתן לטעון את התמונה לסימון'); return null; }
     const r = await window.photoMarkup.edit(new File([blob], 'photo.jpg', { type: blob.type || 'image/jpeg' }), { saveLabel: '✓ שמירה בדוח', noSkip: true, needMark: true });
     if (!r || r.cancel || !r.file) return null;
-    try { return await makePhoto(r.file); } catch (e) { toast('לא ניתן לשמור את התמונה המסומנת'); return null; }
+    try { return await makePhoto(r.file); } catch (e) { toast('לא ניתן לשמור את התמונה'); return null; }
   }
   // local: only this browser's copy (not from the shared Drive folder).
   async function photoGet(id, local) {
@@ -10858,7 +10869,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const photoCurSet = (ids, id) => { ids.forEach((x) => photoCur.delete(x)); photoCur.add(id); };
   const photoThumbs = (photos, pos) => {
     const ids = photoIds(photos), left = photoLeft(photos, pos), cur = photoCurOf(ids), many = ids.length > 1;
-    return ids.map((id) => `<span class="pi-ph${many && id === cur ? ' cur' : ''}">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ). המסומנת מחליפה אותה בדוח">✏️</button>${many ? `<button type="button" class="pi-phwhere" data-phcur="${esc(id)}" title="${left.includes(id) ? 'משמאל למלל' : 'מתחת למלל'}. לחיצה בוחרת את התמונה כדי לשנות את מיקומה">${left.includes(id) ? '⬅' : '⬇'}</button>` : ''}</span>`).join('');
+    return ids.map((id) => `<span class="pi-ph${many && id === cur ? ' cur' : ''}">${photoImg(id, '')}<button type="button" data-phdel="${esc(id)}" title="הסרת התמונה">✕</button><button type="button" class="pi-phmk" data-phmk="${esc(id)}" title="סימון על התמונה (עט, עיגול, ריבוע, חץ) או חיתוך שלה. התמונה הערוכה מחליפה אותה בדוח">✏️</button>${many ? `<button type="button" class="pi-phwhere" data-phcur="${esc(id)}" title="${left.includes(id) ? 'משמאל למלל' : 'מתחת למלל'}. לחיצה בוחרת את התמונה כדי לשנות את מיקומה">${left.includes(id) ? '⬅' : '⬇'}</button>` : ''}</span>`).join('');
   };
   const photoPosBar = (photos, pos, below) => {
     const ids = photoIds(photos); if (!ids.length) return '';

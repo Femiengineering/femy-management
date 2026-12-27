@@ -130,8 +130,8 @@
     Object.keys(doc.inlineObjects || {}).forEach((k) => {
       const e = doc.inlineObjects[k].inlineObjectProperties && doc.inlineObjects[k].inlineObjectProperties.embeddedObject;
       if (!e || !e.imageProperties) return;
-      const w = e.size && e.size.width && e.size.width.magnitude;
-      pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0 };
+      const w = e.size && e.size.width && e.size.width.magnitude, h = e.size && e.size.height && e.size.height.magnitude;
+      pics[k] = { uri: e.imageProperties.contentUri || e.imageProperties.sourceUri || '', w: w ? (e.size.width.unit === 'EMU' ? w / 12700 : w) : 0, h: h ? (e.size.height.unit === 'EMU' ? h / 12700 : h) : 0 };
     });
     readParagraph.at = null;
     Object.keys(pics).forEach((k) => { if (at[k] != null) pics[k].at = at[k]; });
