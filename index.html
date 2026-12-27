@@ -6530,10 +6530,30 @@ html.fm-lock { overflow: hidden; }
   }
   function applyNewDates(r) {
     const rv = r && r.review; if (!rv || !rv.day || rv.datesDone || !r.blocks) return false;
-    const fix = (u) => { if (!u || u.ro) return; const x = moveDates(u.x, rv.day); if (x !== u.x) u.x = x; };
-    r.blocks.forEach((b) => { if (b.t === 'p') fix(b); else if (b.t === 'tbl') b.rows.forEach((row) => row.c.forEach(fix)); });
+    moveRepDates(r.blocks, rv.day);
     rv.datesDone = true;
     return true;
+  }
+  function moveRepDates(blocks, day) {
+    const fix = (u) => { if (!u || u.ro) return; const x = moveDates(u.x, day); if (x !== u.x) u.x = x; };
+    blocks.forEach((b) => { if (b.t === 'p') fix(b); else if (b.t === 'tbl') b.rows.forEach((row) => row.c.forEach(fix)); });
+  }
+  // A report's date is the one in its file's name, so editing it on a later day does not change it by itself (it may
+  // already have been sent). "📅 עדכון תאריך להיום": the same file gets today's date, in its name and in its text.
+  const repOldDate = (r) => !!(r && r.docId && r.blocks && titleDay(r.title) && nextRepName(r.title) !== r.title);
+  async function repDateToday(name) {
+    const r = clientRep(name); if (!repOldDate(r)) return;
+    const was = r.title, nm = nextRepName(was), id = r.docId;
+    if (!confirm('לעדכן את תאריך הדוח להיום?\n\nשם הקובץ ב-Drive יהיה: ' + nm + '\nוגם התאריך הזה בתוך הדוח יתעדכן.')) return;
+    try { await G.token(); await G.drive.rename(id, nm); }
+    catch (e) { toast('התאריך לא עודכן: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לשנות את שם הקובץ' : gErr(e))); return; }
+    const cur = clientRep(name); if (!cur || cur.docId !== id) return;
+    moveRepDates(cur.blocks, titleDay(was)); cur.title = nm; cur.editedAt = Date.now();
+    // The lists show it at once, before Drive is read again.
+    dprot.items.forEach((it) => { if ((it.files || []).some((f) => f.id === id)) { it.title = nextRepName(it.title); it.date = todayStr(); } });
+    save(); render();
+    toast('תאריך הדוח עודכן: ' + nm);
+    syncClientRep(name, { interactive: true });
   }
   // "+ חדש": a copy of the current file (all its design and pictures), named with today's date, its dates moved to today.
   function newSlotDoc(name) {
@@ -6703,7 +6723,7 @@ html.fm-lock { overflow: hidden; }
     const hist = slotHist(name);
     const rvw = repReview(r);
     const cname = slotClient(name);
-    const sig = repSig(name) + (st.conflict ? '|c' : '') + '|' + hist.map((it) => it.id).join(',') + (rvw ? '|rv' + Object.keys(rvw.ok).length : '');
+    const sig = repSig(name) + '|' + (repOldDate(r) ? 'd' : '') + (st.conflict ? '|c' : '') + '|' + hist.map((it) => it.id).join(',') + (rvw ? '|rv' + Object.keys(rvw.ok).length : '');
     const ed = $('.crep-page', el);
     if (ed && ed.dataset.name === name && ed.dataset.sig === sig) {
       // Same layout: refresh the texts that are not being edited, and the status line.
@@ -6734,6 +6754,7 @@ html.fm-lock { overflow: hidden; }
           ${r && r.pdfLink && r.pdfFor === id ? `<a class="btn sm" href="${esc(r.pdfLink)}" target="_blank" rel="noopener"${pdfPvAttrs(r.pdfId, r.title, r.pdfLink)} title="ה-PDF שנשמר בסיום העריכה">📑 PDF</a>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repmail title="שליחה במייל מחלון המייל של האתר, עם ה-PDF מצורף">✉️ שליחה</button>` : ''}
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repnew title="עותק של הנוכחי, עם כל העיצוב והתמונות, בתאריך של היום">➕ ${slotIsMeet(name) ? 'סיכום חדש' : 'דוח חדש'}</button>` : ''}
+          ${GOOGLE && repOldDate(r) ? '<button type="button" class="btn sm" data-reptoday title="תאריך הדוח הוא התאריך שבשם הקובץ. לחיצה מעדכנת אותו להיום, בשם הקובץ ובתוך הדוח">📅 עדכון תאריך להיום</button>' : ''}
           ${id && GOOGLE && r.blocks ? '<button type="button" class="btn sm" data-reppics title="כל התמונות שבקובץ: סימון על תמונה (עט, עיגול, ריבוע, חץ), שנשמר בקובץ במקומה">🖼 עריכת תמונות</button>' : ''}
           <button type="button" class="btn sm" data-replink title="התיקייה וקובץ ה-Docs">📂 נתיב</button>
           ${id ? '<button type="button" class="btn sm" data-repmore title="עוד פעולות">⋯</button>' : ''}
@@ -6766,6 +6787,7 @@ html.fm-lock { overflow: hidden; }
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
     const rpb = $('[data-reppics]', page); if (rpb) rpb.addEventListener('click', () => openRepPics(name));
+    const rtd = $('[data-reptoday]', page); if (rtd) rtd.addEventListener('click', () => repDateToday(name));
     const rnb = $('[data-repnew]', page); if (rnb) rnb.addEventListener('click', () => newSlotDoc(name));
     const pvb = $('[data-reppv]', page);
     if (pvb) pvb.addEventListener('click', () => { const sp = pvb.closest('.crep-split'); const off = sp.classList.toggle('pv-off'); pvb.textContent = off ? 'הצגה' : 'הסתרה'; });
