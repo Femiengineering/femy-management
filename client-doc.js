@@ -541,6 +541,103 @@
   // A new row for a table: as many empty cells as the row it is added after.
   const newRow = (like) => ({ id: rid(), c: (like ? like.c : [{}]).map(() => ({ x: '', b: '' })) });
 
+  // ---------- The texts of one document's sections put into another's ----------
+  // A meeting summary filled from the latest status report: both list the same projects, each in its own design and
+  // under a slightly different name ("בית ספר – נורוק" / "בי\"ס נורוק"). Only texts move: the summary's rows, headings,
+  // colors, pictures and "באחריות" column stay.
+  const FILL_SKIP = /^(רחוב|רח|שדרת|שדרות|שד|שלב|מתחם|פרויקט|פרוייקט|סטטוס)$/;
+  function nameKey(t) {
+    const all = String(t || '').replace(/["'״׳`]/g, '').replace(/(^|[^א-ת])(בית|בתי)\s+ספר(?![א-ת])/g, '$1ביס').split(/[^א-תa-zA-Z0-9]+/).filter(Boolean);
+    // Written with or without its vowel letters it is the same name (רבינו / רבנו).
+    const w = all.filter((x) => x.length > 1 && !FILL_SKIP.test(x) && !/^ו.$/.test(x)).map((x) => { const y = x.replace(/[יו]/g, ''); return y.length > 1 ? y : x; });
+    return { w: new Set(w), one: new Set(all.filter((x) => x.length === 1 || /^ו.$/.test(x)).map((x) => x.slice(-1))) };
+  }
+  function nameScore(a, b) {
+    if (!a.w.size || !b.w.size) return 0;
+    const n = [...a.w].filter((x) => b.w.has(x)).length;
+    return n ? 2 * n / (a.w.size + b.w.size) + ([...a.one].some((x) => b.one.has(x)) ? 0.05 : 0) : 0;
+  }
+  const isStatusLabel = (t) => /^סטטוס/.test(t);
+  // The sections of a document's tables: a row with a name alone, and the rows below it up to the next name.
+  // cells(row): its cells as { t (plain text), hid }.
+  function sections(tables, cells) {
+    const out = [];
+    tables.forEach(({ i, rows }) => {
+      let cur = null;
+      rows.forEach((row, ri) => {
+        const cs = cells(row), full = cs.map((c, k) => (!c.hid && c.t.trim() ? k : -1)).filter((k) => k >= 0);
+        if (!full.length && !cur) return;
+        const t = cs[0] ? cs[0].t.trim() : '';
+        if (full.length === 1 && full[0] === 0 && !cs[0].hid && !isStatusLabel(t) && !t.includes('\n') && t.length <= 90) { cur = { i, ri, name: t, rows: [] }; out.push(cur); }
+        else if (cur) cur.rows.push(ri);
+      });
+    });
+    return out.filter((s) => s.rows.length);
+  }
+  // blocks: the summary's model (changed in place), live: its document, from: the status report's document.
+  // -> { rows: ids of the rows whose text was replaced or added, kept: names left as they were, added: names of new rows }
+  function fillFrom(blocks, live, from) {
+    const tabs = (bl, rows) => bl.map((b, i) => ({ i, rows: b.t === 'tbl' ? rows(b) : [] })).filter((x) => x.rows.length);
+    const dst = sections(tabs(blocks, (b) => b.rows), (r) => r.c.map((c) => ({ t: plain(c.x || ''), hid: c.hid })));
+    const src = sections(tabs(from.blocks, (b) => b.rows), (r) => r.cells.map((c) => ({ t: plain(c.text), hid: c.hid })));
+    // A source cell as lines: { t: marked text, bul: a bulleted line }, without the empty lines (in the status they make room for the pictures).
+    const linesOf = (c) => {
+      const ls = c.text.split('\n'), bul = c.src.length === ls.length ? c.src.map((p) => !!(p && p.bul)) : ls.map(() => c.bullets[0]);
+      const out = ls.map((t, k) => ({ t: c.bold && c.text && !/\*\*/.test(c.text) && allBold(c.lines) && t.trim() ? '**' + t + '**' : t, bul: bul[k] }));
+      return out.filter((l) => plain(l.t).trim());
+    };
+    src.forEach((s) => {
+      s.lines = [];
+      s.rows.forEach((ri, n) => {
+        const cs = from.blocks[s.i].rows[ri].cells, lb = cs[0] && !cs[0].hid ? plain(cs[0].text).replace(/\s+/g, ' ').trim() : '';
+        const full = cs.slice(1).filter((x) => !x.hid && plain(x.text).trim()); let ls = full.length ? linesOf(full[0]) : [];
+        // A split row (its first cell is merged with the row above): a point of its own, its name and its text.
+        if (n && cs[0] && cs[0].hid && full.length) {
+          const nm = plain(full[0].text).replace(/\s+/g, ' ').trim(), more = full[1] ? linesOf(full[1]) : [];
+          ls = [{ t: '**' + nm + (more.length ? ':** ' + more[0].t : '**'), bul: true }].concat(more.slice(1));
+        }
+        if (!ls.length && (isStatusLabel(lb) || !lb)) return;
+        if (lb && !isStatusLabel(lb)) s.lines.push({ t: '**' + lb.replace(/:$/, '') + ':**' });
+        s.lines = s.lines.concat(ls);
+        if (!n) s.own = !lb || isStatusLabel(lb);
+      });
+    });
+    // bul(k): whether line k of the summary's cell is bulleted by itself (then it needs no dash of its own).
+    const write = (lines, bul) => lines.map((l, k) => { const t0 = l.t.replace(/\^\^/g, ''), t = t0.replace(/^(\s*(?:\{\{|\*\*|\^\^)*)\s*[-–•]\s+/, '$1'); const had = t !== t0 || l.bul; return (had && !bul(k) ? '- ' : '') + t.trim(); }).join('\n');
+    const pairs = [];
+    src.forEach((s) => { if (s.lines.length) dst.forEach((d) => { const n = nameScore(nameKey(s.name), nameKey(d.name)); if (n >= 0.5) pairs.push({ s, d, n }); }); });
+    pairs.sort((a, b) => b.n - a.n).forEach((p) => { if (!p.s.to && !p.d.by) { p.s.to = p.d; p.d.by = p.s; } });
+    const res = { rows: [], kept: [], added: [] };
+    if (!pairs.length) { res.kept = dst.map((d) => d.name); return res; }
+    // What the status adds under a project ("לדיון: ..."), with no status of its own, goes into that project's text.
+    let last = null; const news = [];
+    src.forEach((s) => {
+      if (s.to) { last = s; return; }
+      if (!s.lines.length) return;
+      if (last && !s.own) last.lines = last.lines.concat([{ t: '**' + s.name + '**' }], s.lines);
+      else { s.after = last; news.push(s); }
+    });
+    dst.forEach((d) => {
+      const tb = blocks[d.i], cellAt = (ri) => { const c = tb.rows[ri].c; for (let k = 1; k < c.length; k++) if (!c[k].hid) return c[k].ro ? null : [c[k], k]; return null; };
+      const at = d.rows.find((ri) => cellAt(ri)); const hit = at == null ? null : cellAt(at);
+      if (!d.by || !hit) { res.kept.push(d.name); return; }
+      const lc = live && live.blocks[d.i] && live.blocks[d.i].rows[at] && live.blocks[d.i].rows[at].cells[hit[1]];
+      d.id = tb.rows[at].id; const lb = lc && lc.src.length ? lc.src.map((p) => !!(p && p.bul)) : [false]; d.bul = (k) => lb[Math.min(k, lb.length - 1)];
+      hit[0].x = write(d.by.lines, d.bul);
+      res.rows.push('r' + tb.rows[d.ri].id, 'r' + d.id);
+    });
+    // A project the summary does not have yet: a row of its own, after the project it follows in the status.
+    const ids = new Map(dst.map((d) => [d, blocks[d.i].rows[d.rows[d.rows.length - 1]].id]));
+    news.forEach((s) => {
+      const d = (s.after && s.after.to) || dst[dst.length - 1], tb = blocks[d.i], ri = tb.rows.findIndex((r) => r.id === ids.get(d));
+      const nr = newRow(tb.rows[ri]); if (nr.c.length < 2) return;
+      nr.c[0].x = s.name; nr.c[1].x = write(s.lines, () => !!d.bul && d.bul(0));
+      tb.rows.splice(ri + 1, 0, nr); ids.set(d, nr.id); res.rows.push('r' + nr.id); res.added.push(s.name);
+    });
+    return res;
+  }
+
+
   // Undo of one action on the site: what differs between before and after (copies of the blocks around the action)
   // is put back in the current blocks; everything else stays as it is now. A row that was deleted comes back as a
   // row to add, without its pictures. -> whether anything was put back
@@ -586,7 +683,7 @@
     return any;
   }
 
-  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
+  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
