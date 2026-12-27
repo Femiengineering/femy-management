@@ -486,6 +486,8 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .crep-keep:hover { background: #fef08a; }
 .crep-rt .crep-keep { margin: 0 2px 0 0; padding: 2px 8px; }
 .crep-ok { flex: none; color: var(--green); font-weight: 700; padding: 4px 6px; }
+.crep-send { margin: 14px 0; }
+.crep-moved > td { background: #fff3c4 !important; transition: background .4s; }
 .crep-review { margin-bottom: 12px; border-color: #ca8a04; background: #fffbeb; display: flex; flex-direction: column; gap: 10px; line-height: 1.6; }
 .crep-rv-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .crep-rv-bar .progress { flex: 1; min-width: 120px; }
@@ -6327,7 +6329,7 @@ html.fm-lock { overflow: hidden; }
     repPicGet(name, live, id).then(put).catch(bad);
   }
   // Writes the site's pending text first, then runs fn(live, doc id) on the document as it is now, then loads the result.
-  async function repPicOp(name, fn) {
+  async function repPicOp(name, fn, what) {
     const rep = clientRep(name); const st = repSt(name);
     if (!rep || !rep.docId || !CDoc || !GOOGLE) return false;
     let ok = false;
@@ -6347,7 +6349,7 @@ html.fm-lock { overflow: hidden; }
       cur.editedAt = Date.now(); save();
       st.live = CDoc.fromDoc(await G.docs.get(rep.docId)); ok = true;
     } catch (e) {
-      st.picErr = 'התמונה לא נשמרה בקובץ: ' + docsErr(e); toast(st.picErr);
+      st.picErr = (what || 'התמונה לא נשמרה בקובץ') + ': ' + docsErr(e); toast(st.picErr);
     } finally {
       st.busy = false;
       // Edited together with others, one of them writes and reads the file for all: here only the pictures are shown anew.
@@ -6436,6 +6438,110 @@ html.fm-lock { overflow: hidden; }
       return !st.picErr;
     })().finally(() => { st.picRun = null; });
     return st.picRun.then((ok) => (Object.keys(plans).length ? repPicFlush(name) : ok));
+  }
+  // ---------- Moving / deleting a whole section, with its pictures ----------
+  // The section of a row, and the table's other sections: { g, all }.
+  const repGroup = (blocks, i, ri) => { const tb = blocks && blocks[i]; if (!tb || tb.t !== 'tbl') return null; const all = CDoc.groups(tb.rows), g = all.find((x) => ri >= x.at && ri < x.at + x.n); return g ? { g, all } : null; };
+  const repSecName = (g) => { const t = g.name.replace(/:$/, ''); return t.length > 45 ? t.slice(0, 44) + '…' : t || 'שורה ' + (g.at + 1); };
+  // to: the row that the section goes before (the number of rows: the end of the table).
+  async function repMoveSection(name, i, at, to) {
+    const st = repSt(name), r0 = clientRep(name), was = r0 && repGroup(r0.blocks, i, at); if (!was || st.moving) return;
+    const { g } = was, n = g.n; if (to >= at && to <= at + n) return;
+    if (!g.whole) { toast('בסעיף הזה יש תא שממוזג עם סעיף אחר, ולכן אפשר להעביר אותו רק ב-Google Docs'); return; }
+    st.moving = true; const kept = [];
+    toast('מעביר את "' + repSecName(g) + '" עם התמונות שלו...');
+    try {
+      if (!(await repPicFlush(name))) return;
+      const ok = await repPicOp(name, async (lv, docId) => {
+        const now = repGroup((clientRep(name) || {}).blocks, i, at);
+        if (!now || now.g.at !== at || now.g.n !== n || now.g.name !== g.name) throw new Error('הסעיפים השתנו בינתיים. נסו שוב');
+        const no = CDoc.moveStop(lv, i, at, n); if (no) throw new Error(no + ', ולכן אפשר להעביר אותו רק ב-Google Docs');
+        // The pictures: by the file's own links; a cropped one or a drawing, the picture itself.
+        const src = (l, id) => l.pics[id] || l.floats[id], list = [];
+        lv.blocks[i].rows.slice(at, at + n).forEach((row, k) => row.cells.forEach((c, ci) => { if (!c.hid) c.fl.concat(c.imgs).forEach((id) => { if (src(lv, id)) list.push({ id, k, ci }); }); }));
+        const blobs = new Map(), get = async (x) => { const v = await repPicGet(name, lv, x.id); if (!v) throw new Error('לא ניתן לטעון את אחת התמונות בסעיף. נסו שוב בעוד רגע'); blobs.set(x.id, v.blob); };
+        for (const x of list) { const p = src(lv, x.id); if (!p.uri || p.crop) await get(x); }
+        const rows = lv.blocks[i].rows.length;
+        await G.docs.update(docId, CDoc.moveRows(lv, i, at, n, to), lv.rev);
+        try {
+          const lv2 = CDoc.fromDoc(await G.docs.get(docId));
+          if (lv2.blocks.length !== lv.blocks.length || lv2.blocks[i].rows.length !== rows + n) throw new Error('הקובץ השתנה באמצע ההעברה. נסו שוב');
+          const write = () => { const up = list.filter((x) => blobs.has(x.id));
+            return repPicWrite(docId, lv2.rev, up.map((x) => blobs.get(x.id)), (links) => {
+              const it = (c, id) => { const k = up.findIndex((x) => x.id === id), p = src(lv2, id); return { uri: k >= 0 ? links[k] : p.uri, w: p.w || CDoc.picBase(c) }; };
+              return CDoc.moveFill(lv2, i, at, n, to, (c) => { const has = c.fl.concat(c.imgs).filter((id) => src(lv2, id)), left = has.filter((id) => c.fl.includes(id) || c.beside.includes(id)); return { left: left.map((id) => it(c, id)), under: has.filter((id) => !left.includes(id)).map((id) => it(c, id)) }; });
+            }); };
+          try { await write(); } catch (e) { if (!e.cause || list.every((x) => blobs.has(x.id))) throw e; for (const x of list) if (!blobs.has(x.id)) await get(x); await write(); }
+        } catch (e) {
+          // The section stays where it was: the empty rows are taken out.
+          try { const l3 = CDoc.fromDoc(await G.docs.get(docId)); if (l3.blocks[i].rows.length === rows + n && l3.blocks[i].rows.slice(to, to + n).every((row) => row.cells.every((c) => !c.text.trim() && !c.imgs.length && !c.fl.length))) await G.docs.update(docId, CDoc.dropRows(l3, i, to, n), l3.rev); } catch (x) { /* shown with the error */ }
+          throw e;
+        }
+        for (const x of list) { const blob = blobs.get(x.id) || ((await Promise.race([repPicGet(name, lv, x.id), new Promise((res) => setTimeout(res, 50, null))])) || {}).blob; const c = lv.blocks[i].rows[at + x.k].cells[x.ci]; kept.push(Object.assign(x, { blob, left: c.fl.includes(x.id) || c.beside.includes(x.id) })); }
+      }, 'הסעיף לא הועבר');
+      if (!ok) return;
+      const r = clientRep(name), live = st.live, end = to > at ? to - n : to; if (!r || !r.blocks || !live) return;
+      // The pictures as the browser already holds them, for their new ids.
+      live.blocks[i].rows.slice(end, end + n).forEach((row, k) => row.cells.forEach((c, ci) => { const l = kept.filter((x) => x.k === k && x.ci === ci), ord = l.filter((x) => x.left).concat(l.filter((x) => !x.left)); c.imgs.forEach((id, q) => { if (ord[q] && ord[q].blob && live.pics[id]) picHold(picKeyOf(r.docId, id, live.pics[id]), ord[q].blob); }); }));
+      // Edited together: the one who does not write to the file takes the new order from it here.
+      if (CDoc.isClean(r.blocks) && CDoc.sameStruct(r.blocks, live)) CDoc.textRequests(r.blocks, live);
+      // What was already checked goes with its rows.
+      const ids = r.blocks[i].rows.map((x) => x.id), ord = ids.map((x, k) => k), mv = ord.splice(at, n); ord.splice(end, 0, ...mv);
+      const rv = repReview(r); if (rv) { const o = Object.assign({}, rv.ok); ids.forEach((id, k) => { if (o['r' + ids[ord[k]]]) rv.ok['r' + id] = true; else delete rv.ok['r' + id]; }); }
+      // Earlier actions were on the rows as they stood before: they can't be undone one by one any more.
+      if (st.undo) { st.undo.stack = []; st.undo.before = null; }
+      save(); const pg = $('.crep-page', content());
+      if (pg && pg.dataset.name === name) { pg.dataset.sig = ''; updateRepView(name); const tr = $(`.crep-page textarea[data-u^="${i}.${end}."]`); if (tr) { const row = tr.closest('tr'); row.scrollIntoView({ block: 'center' }); row.classList.add('crep-moved'); setTimeout(() => row.classList.remove('crep-moved'), 2500); } }
+      toast('הסעיף "' + repSecName(g) + '" הועבר');
+    } finally { st.moving = false; }
+  }
+  // A new section after this one, in the same design: its heading and its rows' labels, ready to be written in.
+  async function repAddSection(name, i, at) {
+    const st = repSt(name), r0 = clientRep(name), was = r0 && repGroup(r0.blocks, i, at); if (!was || st.moving) return;
+    const { g } = was; if (!g.whole) { toast('בסעיף הזה יש תא שממוזג עם סעיף אחר. מוסיפים סעיף מתוך סעיף אחר'); return; }
+    // Like a section with one row under its heading, even when this one has more.
+    const n = g.head ? Math.min(2, g.n) : 1, to = g.at + g.n;
+    st.moving = true; toast('מוסיף סעיף חדש בעיצוב של "' + repSecName(g) + '"...');
+    try {
+      if (!(await repPicFlush(name))) return;
+      const ok = await repPicOp(name, async (lv, docId) => {
+        const now = repGroup((clientRep(name) || {}).blocks, i, at);
+        if (!now || now.g.at !== g.at || now.g.n !== g.n || now.g.name !== g.name) throw new Error('הסעיפים השתנו בינתיים. נסו שוב');
+        // A row whose topic is merged over the rows split from it: the new one has a single row.
+        const one = (l) => { l.blocks[i].rows.slice(g.at, g.at + n).forEach((row) => row.cells.forEach((c) => { c.rs = 1; })); return l; };
+        const rows = lv.blocks[i].rows.length;
+        await G.docs.update(docId, CDoc.moveRows(one(lv), i, g.at, n, to), lv.rev);
+        const lv2 = CDoc.fromDoc(await G.docs.get(docId));
+        try {
+          if (lv2.blocks[i].rows.length !== rows + n) throw new Error('הקובץ השתנה באמצע. נסו שוב');
+          const rq = CDoc.moveFill(one(lv2), i, g.at, n, to, null, 'סעיף חדש'); if (!rq) throw new Error('את הסעיף הזה אפשר לשכפל רק ב-Google Docs');
+          await G.docs.update(docId, rq, lv2.rev);
+        } catch (e) { if (lv2.blocks[i].rows.length === rows + n) { try { await G.docs.update(docId, CDoc.dropRows(lv2, i, to, n), lv2.rev); } catch (x) { /* shown with the error */ } } throw e; }
+        // The site's rows as they are in the file now, so that what was checked and typed stays.
+        const r = clientRep(name), tb = r.blocks[i], add = Array.from({ length: n }, () => CDoc.newRow(tb.rows[g.at]));
+        tb.rows.splice(to, 0, ...add); tb.base = tb.rows.map((x) => x.id);
+        const rv = repReview(r); if (rv) add.forEach((x) => { rv.ok['r' + x.id] = true; });
+        CDoc.textRequests(r.blocks, CDoc.fromDoc(await G.docs.get(docId)));
+      }, 'הסעיף לא נוסף');
+      if (!ok) return;
+      if (st.undo) { st.undo.stack = []; st.undo.before = null; }
+      save(); const pg = $('.crep-page', content()); if (pg && pg.dataset.name === name) { pg.dataset.sig = ''; updateRepView(name); const ta = $(`.crep-page textarea[data-u="${i}.${to}.0"]`); if (ta) { ta.closest('tr').scrollIntoView({ block: 'center' }); ta.focus({ preventScroll: true }); ta.select(); } }
+      toast('נוסף סעיף חדש. כותבים את השם שלו ואת התוכן');
+    } finally { st.moving = false; }
+  }
+  async function repDelSection(name, i, at) {
+    const st = repSt(name), r0 = clientRep(name), was = r0 && repGroup(r0.blocks, i, at); if (!was || st.moving) return;
+    const { g } = was, lv = st.live && CDoc.sameStruct(r0.blocks, st.live) && r0.blocks[i].rows.length === st.live.blocks[i].rows.length ? st.live : null;
+    const pics = lv ? lv.blocks[i].rows.slice(g.at, g.at + g.n).reduce((k, row) => k + row.cells.reduce((q, c) => q + c.imgs.length + c.fl.length, 0), 0) : 0;
+    if (g.n >= r0.blocks[i].rows.length) { toast('זה הסעיף היחיד בטבלה, ואי אפשר למחוק אותו'); return; }
+    if (!g.whole) { toast('בסעיף הזה יש תא שממוזג עם סעיף אחר, ולכן אפשר למחוק אותו רק ב-Google Docs'); return; }
+    if (!confirm('למחוק את הסעיף "' + repSecName(g) + '" כולו' + (pics ? ', עם ' + (pics > 1 ? pics + ' התמונות שלו' : 'התמונה שלו') : '') + '?\n\nהוא יימחק גם מקובץ ה-Google Docs.' + (pics ? ' "ביטול פעולה" יחזיר את הטקסט, אבל לא את התמונות.' : ''))) return;
+    if (!(await repPicFlush(name))) return;
+    const r = clientRep(name), now = r && repGroup(r.blocks, i, at); if (!now || now.g.at !== g.at || now.g.n !== g.n || now.g.name !== g.name) { toast('הסעיפים השתנו בינתיים. נסו שוב'); return; }
+    const snap = () => ({ docId: r.docId, blocks: clone(r.blocks), ok: r.review && r.review.ok ? Object.keys(r.review.ok) : [], sig: '' }), before = snap();
+    r.blocks[i].rows.splice(g.at, g.n);
+    st.undo = st.undo || {}; st.undo.before = null; (st.undo.stack = st.undo.stack || []).push([before, snap()]);
+    save(); updateRepView(name); scheduleRepSync(name, 800); toast('הסעיף נמחק');
   }
   const picItem = (file, w, left) => ({ uid: 'n' + CDoc.rid(), blob: file, url: URL.createObjectURL(file), w, left });
   // The place of a picture in the file: 'block' or 'block.row.column'.
@@ -7041,10 +7147,15 @@ html.fm-lock { overflow: hidden; }
               ${done < parts.length ? '<button type="button" class="btn sm" data-keepall title="להשאיר את כל מה שנשאר כמו בדוח הקודם">✓ להשאיר את כל השאר</button>' : ''}<button type="button" class="btn sm ${done < parts.length ? '' : 'primary'}" data-rvdone>סיום הבדיקה</button></div></div>`; })() : ''}
           <div class="crep-split"><div class="card card-pad crep">${r.blocks.map((b, i) => repBlockHtml(b, i, rvw, r.blocks)).join('')}</div>
             <div class="card crep-pv"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">דפי הקובץ כמו ב-PDF. מתעדכנים אחרי כל שמירה.</span><span class="spacer" style="flex:1"></span><button type="button" class="btn sm" data-reppv>הסתרה</button></div>
-              <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}"></iframe></div></div>`}
+              <iframe title="תצוגה מקדימה" data-repframe data-at="${esc(String(r.syncedAt || ''))}"></iframe></div></div>
+          ${GOOGLE ? `<div class="card card-pad crep-send"><div class="field full"><label>📧 שליחה במייל: נמענים</label>
+            <div class="pf-mail-row"><input class="input" data-repto dir="ltr" value="${esc(r.emailTo || '')}" placeholder="name@example.com, ...">
+            <button type="button" class="btn primary" data-repmail>✉️ שליחה במייל</button><button type="button" class="btn" data-repfinish title="שמירה, ו-PDF בתיקייה">✓ סיום עריכה</button></div>
+            <span class="hint">כתובות מייל מופרדות בפסיק. בפעם הבאה הן ימולאו מראש. המייל נפתח לבדיקה עם ה-PDF מצורף, ולא נשלח לבד.</span></div></div>` : ''}`}
     </div>`;
     const page = $('.crep-page', el);
     fillRepPics(page, name);
+    const mto = $('[data-repto]', page); if (mto) mto.addEventListener('change', () => { const c = clientRep(name); if (c) { c.emailTo = cleanEmails(mto.value).split(',').filter(Boolean).join(', '); save(); } });
     const rfr = $('[data-repframe]', page); if (rfr && id) { rfr.__key = repPvKey(name); loadRepPreview(rfr, id, page); }
     $$('[data-replink]', page).forEach((b) => b.addEventListener('click', () => openSlotPath(name)));
     const bk = $('[data-repback]', page); if (bk) bk.addEventListener('click', () => { ui.protoClient = cname; });
@@ -7060,8 +7171,8 @@ html.fm-lock { overflow: hidden; }
     const rnb = $('[data-repnew]', page); if (rnb) rnb.addEventListener('click', () => newSlotDoc(name));
     const pvb = $('[data-reppv]', page);
     if (pvb) pvb.addEventListener('click', () => { const sp = pvb.closest('.crep-split'); const off = sp.classList.toggle('pv-off'); pvb.textContent = off ? 'הצגה' : 'הסתרה'; });
-    const fb = $('[data-repfinish]', page); if (fb) fb.addEventListener('click', () => finishClientRep(name));
-    const rm = $('[data-repmail]', page); if (rm) rm.addEventListener('click', () => mailClientRep(name));
+    $$('[data-repfinish]', page).forEach((b) => b.addEventListener('click', () => finishClientRep(name)));
+    $$('[data-repmail]', page).forEach((b) => b.addEventListener('click', () => mailClientRep(name)));
     const mb = $('[data-repmore]', page);
     if (mb) mb.addEventListener('click', (e) => {
       e.preventDefault();
@@ -7170,15 +7281,30 @@ html.fm-lock { overflow: hidden; }
           { label: 'U̲ קו תחתון לטקסט המסומן', fn: fmt(undToggle, 'סמנו קודם בשורה את הטקסט, ואז בחרו "קו תחתון"') },
         ];
         const picItem = GOOGLE && window.photoMarkup ? { label: '🖼 הוספת תמונה' + (scope.matches('tr') ? ' (בתא שבו עורכים, או בתא האחרון)' : ''), fn: () => { const k = picKey(scope); if (k) repPicSource(name, k, ob); } } : null;
+        // The section that the row is in: moved whole, with its pictures.
+        const [bi, ri] = hid ? ($('[data-addrow]', hid) || { dataset: { addrow: '' } }).dataset.addrow.split('.').map(Number) : [];
+        const sec = hid ? repGroup((clientRep(name) || {}).blocks, bi, ri) : null;
+        const inSec = (d) => !!sec && ri + d >= sec.g.at + (sec.g.head ? 1 : 0) && ri + d < sec.g.at + sec.g.n && !(sec.g.head && ri === sec.g.at);
+        const secItems = () => {
+          if (!sec || sec.g.fixed || !GOOGLE) return [];
+          const k = sec.all.indexOf(sec.g), free = sec.all.filter((x) => !x.fixed), up = sec.all[k - 1], dn = sec.all[k + 1]; if (free.length < 2) return [];
+          const to = (row) => () => repMoveSection(name, bi, sec.g.at, row);
+          return [{ sep: true }, { label: '➕ הוספת סעיף חדש אחרי הסעיף הזה', fn: () => repAddSection(name, bi, sec.g.at) },
+            { label: '▲ העברת הסעיף למעלה', disabled: !up || up.fixed, fn: up && to(up.at) }, { label: '▼ העברת הסעיף למטה', disabled: !dn, fn: dn && to(dn.at + dn.n) },
+            { label: '↕ העברת הסעיף למקום אחר...', fn: () => setTimeout(() => mbMenu(ob, [{ label: '⤒ ראשון', disabled: sec.g === free[0], fn: to(free[0].at) }]
+              .concat(free.filter((x) => x !== sec.g).map((x) => ({ label: 'אחרי: ' + repSecName(x), disabled: x === up, fn: to(x.at + x.n) }))), { align: 'end', title: 'העברת "' + repSecName(sec.g) + '" עם התמונות:' }), 0) }];
+        };
         if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : []), { align: 'end' }); return; }
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
           { sep: true }, ...fmtItems, { sep: true }, picItem,
           { label: '➕ הוספת שורה מתחת', fn: go('[data-addrow]') },
-          { label: '▲ הזזה למעלה', fn: go('[data-mvrow$=".-1"]') },
-          { label: '▼ הזזה למטה', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') },
+          ...secItems(),
+          inSec(-1) ? { label: '▲ הזזת השורה למעלה בתוך הסעיף', fn: go('[data-mvrow$=".-1"]') } : null,
+          inSec(1) ? { label: '▼ הזזת השורה למטה בתוך הסעיף', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') } : null,
           has('[data-delrow]') ? { sep: true } : null,
-          has('[data-delrow]') ? { label: '🗑 מחיקת השורה', fn: go('[data-delrow]') } : null,
+          sec && !sec.g.fixed && sec.g.n > 1 ? { label: '🗑 מחיקת הסעיף כולו, עם התמונות', fn: () => repDelSection(name, bi, ri) } : null,
+          has('[data-delrow]') ? { label: sec && sec.g.n > 1 ? '🗑 מחיקת השורה הזו בלבד' : '🗑 מחיקת השורה', fn: go('[data-delrow]') } : null,
         ].filter(Boolean), { align: 'end' });
       }, true);
       box.addEventListener('click', (e) => {
@@ -7212,7 +7338,7 @@ html.fm-lock { overflow: hidden; }
           const shared = (k) => { const ga = headOf(ri, k), gb = headOf(j, k); const h = tb.rows[Math.min(ga, gb)].c[k]; return ga === gb || (h && h.rs > 1 && Math.min(ga, gb) + h.rs > Math.max(ri, j)); };
           const lv = repSt(name).live && CDoc.sameStruct(cur.blocks, repSt(name).live) ? repSt(name).live : null;
           const pics = (row) => !!lv && lv.blocks[i].rows[row].cells.some((c) => c.imgs.length || c.fl.length);
-          if (pics(ri) || pics(j)) { toast('בשורות האלה יש תמונות, והן לא זזות עם הטקסט. מזיזים אותן ב-Google Docs'); return; }
+          if (pics(ri) || pics(j)) { toast('בשורות האלה יש תמונות. מעבירים את הסעיף כולו (⋯ ← העברת הסעיף), או את השורה ב-Google Docs'); return; }
           const swap = A.c.map((c, k) => !c.hid && !B.c[k].hid && !(c.rs > 1) && !(B.c[k].rs > 1));
           const ok = A.c.length === B.c.length && A.c.every((c, k) => swap[k] ? !c.ro && !B.c[k].ro && (c.sp || 1) === (B.c[k].sp || 1) : (hz(A, k) && hz(B, k)) || shared(k)) && swap.some(Boolean);
           if (!ok) { toast('את השורה הזו אפשר להזיז רק ב-Google Docs (תאים ממוזגים או עם תמונה)'); return; }
@@ -7225,6 +7351,8 @@ html.fm-lock { overflow: hidden; }
         const add = e.target.closest('[data-addrow]'), del = e.target.closest('[data-delrow]');
         if (!add && !del) return;
         const cur = clientRep(name); if (!cur || !cur.blocks) return;
+        // The 🗑 beside a section deletes all of it (a split row: only itself).
+        if (del && del.matches('.sec-del')) { const [bi, rn] = del.dataset.delrow.split('.').map(Number), s = repGroup(cur.blocks, bi, rn); if (s && s.g.n > 1 && (rn === s.g.at || (s.g.head && (s.g.n === 2 || rn === s.g.at + 1)))) { repDelSection(name, bi, rn); return; } }
         const [i, ri] = (add || del).dataset[add ? 'addrow' : 'delrow'].split('.').map(Number);
         const tb = cur.blocks[i]; if (!tb || tb.t !== 'tbl') return;
         if (add) { const nr = CDoc.newRow(tb.rows[ri]); tb.rows.splice(ri + 1, 0, nr); const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true; }
@@ -11794,9 +11922,44 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : o.use && g0 && GOOGLE ? `<button type="button" class="btn sm primary" data-repuse="${esc(g0.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : ''}${it.files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)}>${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
+        ${GOOGLE && dpMailable(it) ? `<button type="button" class="btn sm" data-dpmail="${esc(it.id)}" title="שליחה במייל עם המסמך מצורף">✉️ שליחה</button>` : ''}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋</a></div>
     </div>`;
   }
+  // By mail, from the list: a document that is only in Drive goes as its PDF (made now from a Google Doc), through the
+  // same window as every other report and summary. One that the site edits goes by its own way.
+  const dpMailable = (it) => (it.files || []).find((f) => f.ext === 'pdf') || gdocOf(it) || (it.files || [])[0];
+  async function mailDriveDoc(it) {
+    const own = dpSiteOwner(it); if (own && protoTpl(own)) { emailProtocol(own); return; }
+    const g = gdocOf(it), sk = g && slotOfDoc(g.id); if (sk) { mailClientRep(sk); return; }
+    if (!G.silent()) { mailProblem('כדי לשלוח את המסמך במייל צריך לחבר את חשבון ה-Google.', () => mailDriveDoc(it)); return; }
+    const f = dpMailable(it), p = dpProject(it), word = it.kind === 'report' ? (/סטטוס/.test(it.label || '') ? 'סטטוס' : 'דוח') : 'סיכום', list = (x) => cleanEmails(x || '').split(',').filter(Boolean);
+    const slotKey = p ? '' : Object.keys(clientReps()).find((k) => slotHist(k).some((x) => x.id === it.id)) || '', rep = slotKey ? clientRep(slotKey) : null;
+    const who = p ? p.name : slotKey ? slotClient(slotKey) : (it.group || '').split(' · ')[0], q = who.replace(/["()]/g, ' ').trim();
+    const last = p ? protoPrevEmails(p.id, it.kind === 'report' ? 'supervision' : 'meeting') : (rep && rep.emailTo) || '', first = list(last)[0];
+    reportMail({
+      slot: p ? 'p:' + p.id + ':' + it.kind : 'c:' + (slotKey || who + ':' + it.kind), head: [who, it.title].filter(Boolean).join(' · '),
+      queries: [q && `subject:"${q}" ${word}`, q && `"${q}" ${word}`, first && `to:${first} ${word}`],
+      no: () => (reportNosIn(it.title || '')[0] || {}).s || '', day: () => it.date || todayStr(),
+      fields: (t) => {
+        const st = settings(), rc = t ? replyAllOf(t) : { to: '', cc: '' }, to = list(rc.to || last || st.emailTo), has = to.map((x) => x.toLowerCase());
+        return { to: to.join(', '), cc: list([rc.cc, st.emailCc].filter(Boolean).join(',')).filter((x) => !has.includes(x.toLowerCase())).join(', '),
+          subject: t && t.subject ? reSubject(t.subject) : [it.title.includes(who) ? '' : who, it.title].filter(Boolean).join(' - '),
+          text: 'שלום,\n\n' + (t ? 'בהמשך לשרשור זה, מצורף: ' : 'מצורף: ') + it.title + '.' };
+      },
+      files: async () => {
+        if (f.ext === 'gdoc') return [{ name: it.title + '.pdf', blob: new Blob([await G.drive.exportFile(f.id, 'application/pdf')], { type: 'application/pdf' }) }];
+        return [{ name: f.name || it.title + '.' + f.ext, blob: await G.drive.readBlob(f.id) }];
+      },
+      sent: (to) => { const c = slotKey && clientRep(slotKey); if (c && to) c.emailTo = to; },
+      retry: () => mailDriveDoc(it),
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-dpmail]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const it = dprot.items.find((x) => x.id === b.dataset.dpmail); if (it) mailDriveDoc(it);
+  });
   const protoKind = (pr) => (pr.template === 'supervision' ? 'report' : 'meeting');
   // A list of summaries / reports: the Google Docs file being edited (the one every new one is written into) always
   // first, pinned, then a separator, then all the others newest first. docId: that file; gid(x): the Google Doc of x.
@@ -13857,6 +14020,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         }
         drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true }));
       };
+      // Moves the whole topic (its split rows and photos) to before row "to" of the list.
+      const moveTo = (to) => {
+        const cur = readProtoItems(), [a, b] = groupOf(cur, n); if (to >= a && to <= b) return;
+        const part = cur.splice(a, b - a); cur.splice(to > a ? to - part.length : to, 0, ...part);
+        drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const moveMenu = () => {
+        const cur = readProtoItems(), [a] = groupOf(cur, n), gs = []; for (let k = 0; k < cur.length;) { const [x, y] = groupOf(cur, k); gs.push([x, y]); k = Math.max(y, k + 1); }
+        const nm = (k) => { const t = noRed(cur[k].topic || '').trim().replace(/\s+/g, ' ') || 'סעיף ' + (gs.findIndex((x) => x[0] === k) + 1); return t.length > 45 ? t.slice(0, 44) + '…' : t; };
+        const me = gs.findIndex((x) => x[0] === a);
+        setTimeout(() => mbMenu(ob, [{ label: '⤒ ראשון', disabled: !me, fn: () => moveTo(0) }].concat(gs.map((x, k) => (k === me ? null : { label: 'אחרי: ' + nm(x[0]), disabled: k === me - 1, fn: () => moveTo(x[1]) })).filter(Boolean)), { align: 'end', title: 'העברת "' + nm(a) + '" עם התמונות:' }), 0);
+      };
       // Split: a new row in the same topic, right under this one.
       $('[data-split]', row).addEventListener('click', () => {
         const cur = readProtoItems();
@@ -13898,6 +14073,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           { sep: true },
           { label: '▲ הזזה למעלה', fn: go('[data-up]') },
           { label: '▼ הזזה למטה', fn: go('[data-down]') },
+          { label: '↕ העברת הסעיף למקום אחר...', fn: moveMenu },
           { sep: true },
           { label: '🗑 מחיקת שורת הכותרת', fn: go('[data-del]') },
         ] : [
@@ -13908,6 +14084,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           { sep: true },
           { label: '▲ הזזה למעלה', fn: go('[data-up]') },
           { label: '▼ הזזה למטה', fn: go('[data-down]') },
+          { label: '↕ העברת הסעיף למקום אחר...', fn: moveMenu },
           { sep: true },
           { label: isSub(n) ? '🗑 מחיקת השורה' : '🗑 מחיקת הסעיף', fn: go('[data-del]') },
         ], { align: 'end' });

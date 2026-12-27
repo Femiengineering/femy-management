@@ -127,6 +127,7 @@
     const colW = (((el.table || {}).tableStyle || {}).tableColumnProperties || []).map((x) => (x.width && x.width.magnitude) || 0), pad = (d) => (d ? d.magnitude || 0 : 5);
     const t = el.table; const cover = {}; // "r,c" -> true for cells hidden under a merged cell
     const rows = (t.tableRows || []).map((row, r) => ({
+      st: row.tableRowStyle || {},
       cells: (row.tableCells || []).map((cell, c) => {
         const st = cell.tableCellStyle || {};
         const sp = st.columnSpan || 1, rs = st.rowSpan || 1;
@@ -150,7 +151,7 @@
         // A cell's lines: its paragraphs, each split at its soft line breaks.
         const lines = [].concat(...tp.map((p) => p.lines));
         const lp = pars[pars.length - 1];
-        return { ro, lines, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold),
+        return { ro, lines, st, text: markUnit(lines), sp, rs, hid: !!cover[r + ',' + c], bg: rgb(st.backgroundColor), bold: !!(pars[0] && pars[0].bold),
           s: pars[0] ? pars[0].s : 0, bullets: [!!(pars[0] && pars[0].bullet), !!(lp && lp.bullet)],
           // Every inline picture's paragraph: its range, whether the picture is alone in it, and its place in the cell.
           par: Object.assign({}, ...pars.map((p, k) => Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: p.only && p.imgs.length === 1 && content.length === pars.length,
@@ -249,6 +250,7 @@
       const range = { startIndex: a, endIndex: a + p.t.length + 1 };
       out.push({ updateParagraphStyle: { range, paragraphStyle: Object.assign({ namedStyleType: p.ps.namedStyleType || 'NORMAL_TEXT' }, p.bul ? pick(p.ps, PAR_KEYS.slice(0, 6)) : pick(p.ps, PAR_KEYS)), fields: ['namedStyleType'].concat(p.bul ? PAR_KEYS.slice(0, 6) : PAR_KEYS).join(',') } });
       let i = a; p.parts.forEach((r) => { out.push({ updateTextStyle: { range: { startIndex: i, endIndex: i + r.t.length }, textStyle: pick(r.st, TEXT_KEYS), fields: TEXT_KEYS.join(',') } }); i += r.t.length; });
+      if (!p.t && p.st) out.push({ updateTextStyle: { range, textStyle: pick(p.st, TEXT_KEYS), fields: TEXT_KEYS.join(',') } }); // an empty line keeps the look of the text to come
       const last = bul[bul.length - 1];
       if (p.bul) { if (last && last.e === a && last.ord === p.bul.ord) last.e = range.endIndex; else bul.push({ s: a, e: range.endIndex, ord: p.bul.ord }); }
       a = range.endIndex;
@@ -261,14 +263,15 @@
   // The widest that a picture can be in a cell, and the usual width (100%), as in the inspection reports.
   const picBase = (u) => Math.round(0.42 * (u.W || 400));
   // left, under: the pictures [{ uri, w }] beside the text (at its left) and under it, in order. All in one update of the file.
-  function layRequests(live, key, left, under) {
-    const u = unitAt(live, key); if (!canLay(u)) return null;
+  // from: another cell, whose text is written here (a section that is moved).
+  function layRequests(live, key, left, under, from) {
+    const u = unitAt(live, key); if (!canLay(u) || (from && !canLay(from))) return null;
     const s = u.s0, out = [], small = (a, b) => [{ updateParagraphStyle: { range: { startIndex: a, endIndex: b }, paragraphStyle: { namedStyleType: 'NORMAL_TEXT', lineSpacing: 100, spaceAbove: { magnitude: 0, unit: 'PT' }, spaceBelow: { magnitude: 0, unit: 'PT' } }, fields: 'namedStyleType,lineSpacing,spaceAbove,spaceBelow,indentStart,indentEnd,indentFirstLine' } },
       { updateTextStyle: { range: { startIndex: a, endIndex: b }, textStyle: { fontSize: { magnitude: 1, unit: 'PT' } }, fields: 'fontSize' } }];
     // The text is always at the top of the cell.
     const [bi, ri, ci] = String(key).split('.').map(Number);
     out.push({ updateTableCellStyle: { tableRange: { tableCellLocation: { tableStartLocation: { index: live.blocks[bi].start }, rowIndex: ri, columnIndex: ci }, rowSpan: 1, columnSpan: 1 }, tableCellStyle: { contentAlignment: 'TOP' }, fields: 'contentAlignment' } });
-    const txt = u.src.slice();
+    const txt = (from || u).src.slice();
     // The empty lines under a text were room for a picture beside it.
     if (left.length) while (txt.length > 1 && !txt[txt.length - 1].t.trim()) txt.pop();
     u.fl.forEach((id) => out.push({ deletePositionedObject: { objectId: id } }));
@@ -297,6 +300,72 @@
     out.push(...writeText(s + 4, txt));
     return out;
   }
+
+  // ---------- Moving a section (its rows, texts, design and pictures) ----------
+  // Google Docs has no request that moves a row: new rows are made where the section goes, they get everything the old
+  // ones have, and the old ones are deleted.
+  // The sections of a table (the site's rows): a heading row over the whole width and the rows under it, or, with no such
+  // headings, a topic's row and the rows split from it. fixed: the table's own heading, which stays first.
+  function groups(rows) {
+    const vis = (r) => r.c.filter((c) => !c.hid), txt = (c) => plain(c.x || '').trim();
+    const head = (r) => r.c.length > 1 && vis(r).length === 1 && !!txt(vis(r)[0]) && !(r.c[0] || {}).hid, sub = (r) => !!(r.c[0] && r.c[0].hid);
+    const any = rows.some(head), out = [];
+    rows.forEach((r, i) => {
+      const g = out[out.length - 1];
+      if (g && (sub(r) || (any && g.head && !head(r)))) { g.n++; return; }
+      out.push({ at: i, n: 1, head: head(r), name: (vis(r).map(txt).find((t) => t && !/^\d+[.)]?$/.test(t)) || '').replace(/\s+/g, ' ') });
+    });
+    const f = out[0];
+    if (f && f.n === 1) { const v = vis(rows[0]); f.fixed = f.head ? !!(out[1] && out[1].head) : v.length > 1 && v.every((c) => c.bold && txt(c)) && !v.some((c) => /\n/.test(c.x)); }
+    // A merged cell is not torn apart.
+    out.forEach((g) => { g.whole = rows.slice(g.at, g.at + g.n).every((r, k) => r.c.every((c) => c.hid || k + (c.rs || 1) <= g.n)); });
+    return out;
+  }
+  const CELL_KEYS = ['backgroundColor', 'borderLeft', 'borderRight', 'borderTop', 'borderBottom', 'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom', 'contentAlignment'];
+  // Why rows can't be moved here ('' when they can).
+  function moveStop(live, bi, at, n) {
+    const rows = live.blocks[bi].rows.slice(at, at + n);
+    for (const r of rows) for (const c of r.cells) {
+      if (c.hid) continue;
+      if (c.held) return 'יש בסעיף תמונת רקע';
+      if (c.ro) return 'יש בסעיף תמונה באמצע הטקסט או טבלה פנימית';
+    }
+    return '';
+  }
+  // First update: empty rows before row "to" (in the rows as they are now), merged as the section's rows are.
+  function moveRows(live, bi, at, n, to) {
+    const tb = live.blocks[bi], start = { index: tb.start }, cell = (r, c) => ({ tableStartLocation: start, rowIndex: r, columnIndex: c }), out = [], below = to >= tb.rows.length;
+    const ref = below ? tb.rows.length - 1 : to, col = Math.max(0, tb.rows[ref].cells.findIndex((c) => !c.hid));
+    for (let k = 0; k < n; k++) out.push({ insertTableRow: { tableCellLocation: cell(ref + (below ? k : 0), below ? 0 : col), insertBelow: below } });
+    out.push({ unmergeTableCells: { tableRange: { tableCellLocation: cell(to, 0), rowSpan: n, columnSpan: tb.cols } } });
+    tb.rows.slice(at, at + n).forEach((r, k) => r.cells.forEach((c, ci) => { if (!c.hid && (c.sp > 1 || c.rs > 1)) out.push({ mergeTableCells: { tableRange: { tableCellLocation: cell(to + k, ci), rowSpan: c.rs, columnSpan: c.sp } } }); }));
+    return out;
+  }
+  // A cell of a new section: the name in its heading, the label of a row ("סטטוס פרויקט"), else empty.
+  function blankCell(c, name, label, text) {
+    const p = c.src.find((x) => x.t.trim()) || c.src[0], q = p.parts.find((x) => x.t.trim()) || p.parts[0] || { st: {} };
+    const t = name ? text : label ? p.t.trim() : '', st = t ? q.st : Object.assign({}, q.st, { bold: false, underline: false });
+    delete st.link;
+    return Object.assign({}, c, { src: [Object.assign({}, p, { t, st, parts: t ? [{ t, st }] : [] })] });
+  }
+  // Second update, on the document as it is after the first: what the section holds, and its old rows deleted.
+  // pics(unit): the cell's pictures as { left: [{ uri, w }], under: [...] }.
+  // blank: a new section in the same design instead (its heading and its rows' labels, without the text), and nothing is deleted.
+  function moveFill(live, bi, at, n, to, pics, blank) {
+    const tb = live.blocks[bi], start = { index: tb.start }, old = to <= at ? at + n : at, out = [];
+    for (let k = n - 1; k >= 0; k--) for (let ci = tb.rows[old + k].cells.length - 1; ci >= 0; ci--) {
+      const c = tb.rows[old + k].cells[ci]; if (c.hid) continue;
+      const p = blank ? { left: [], under: [] } : pics(c), rq = layRequests(live, [bi, to + k, ci].join('.'), p.left, p.under, blank ? blankCell(c, n > 1 ? !k : !ci, !ci, blank) : c); if (!rq) return null;
+      out.push(...rq);
+      const st = pick(c.st, CELL_KEYS), f = Object.keys(st).concat(st.backgroundColor ? [] : ['backgroundColor']);
+      out.push({ updateTableCellStyle: { tableRange: { tableCellLocation: { tableStartLocation: start, rowIndex: to + k, columnIndex: ci }, rowSpan: c.rs, columnSpan: c.sp }, tableCellStyle: st, fields: f.join(',') } });
+    }
+    for (let k = 0; k < n; k++) { const h = tb.rows[old + k].st.minRowHeight; if (h) out.push({ updateTableRowStyle: { tableStartLocation: start, rowIndices: [to + k], tableRowStyle: { minRowHeight: h }, fields: 'minRowHeight' } }); }
+    return blank ? out : out.concat(dropRows(live, bi, old, n));
+  }
+  // Deleting by a cell that is merged over several rows deletes all of them: a cell of this row alone is named instead.
+  const ownCol = (row) => Math.max(0, row ? row.cells.findIndex((c) => !c.hid && c.rs === 1) : 0);
+  const dropRows = (live, bi, at, n) => Array.from({ length: n }, (x, k) => ({ deleteTableRow: { tableCellLocation: { tableStartLocation: { index: live.blocks[bi].start }, rowIndex: at + n - 1 - k, columnIndex: ownCol(live.blocks[bi].rows[at + n - 1 - k]) } } }));
 
   // ---------- The site's model ----------
   // A short name for the document as it was loaded: the same at every user who loaded the same content.
@@ -353,7 +422,7 @@
       for (let i = cur.length - 1; i >= 0; i--) {
         if (keep.has(cur[i])) continue;
         if (cur.length === 1) break;
-        out.push({ deleteTableRow: { tableCellLocation: loc(i) } });
+        out.push({ deleteTableRow: { tableCellLocation: Object.assign(loc(i), { columnIndex: ownCol(l.rows[i]) }) } });
         cur.splice(i, 1);
       }
       // Added rows, in order, below the row before them (or above the first row).
@@ -683,7 +752,7 @@
     return any;
   }
 
-  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom };
+  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom, groups, moveStop, moveRows, moveFill, dropRows };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
