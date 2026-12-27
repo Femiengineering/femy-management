@@ -1,8 +1,8 @@
-// Marking a photo before it is saved: a pen, a circle, a rectangle or an arrow over the photo, then save or download.
+// Marking a photo before it is saved: a pen, a circle, a rectangle or an arrow over the photo, or cropping it, then save or download.
 // Every image picker of the app (camera or gallery) goes through it: the marked photo replaces the original.
 (function () {
   const COLORS = ['#e53935', '#ffd600', '#43a047', '#1e88e5', '#ffffff', '#111111'];
-  const TOOLS = [['pen', '✏️', 'עט'], ['circle', '⭕', 'עיגול'], ['rect', '⬜', 'ריבוע'], ['arrow', '➜', 'חץ']];
+  const TOOLS = [['pen', '✏️', 'עט'], ['circle', '⭕', 'עיגול'], ['rect', '⬜', 'ריבוע'], ['arrow', '➜', 'חץ'], ['crop', '✂️', 'חיתוך']];
   const MAX = 2400;
 
   const css = `
@@ -19,6 +19,8 @@
 .pm-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px; overflow: hidden; }
 .pm-stage canvas { max-width: 100%; max-height: 100%; touch-action: none; cursor: crosshair; background: #fff; border-radius: 4px; }
 .pm-grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pm:not(.pm-cropping) .pm-forcrop, .pm.pm-cropping .pm-formark { display: none; }
+.pm button:disabled { opacity: .45; cursor: default; }
 @media (max-width: 700px) { .pm-bar { gap: 5px; padding-inline: 6px; } .pm button { font-size: 13px; padding: 0 8px; min-height: 36px; } .pm .pm-c { width: 26px; height: 26px; min-height: 26px; } .pm-l, .pm-sep { display: none; } .pm-cap { width: 100%; order: -1; font-size: 12px; } }
 `;
   let styled = false;
@@ -35,10 +37,10 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  // One photo in the editor. Resolves to { file } (marked, or the original when nothing was drawn), { skip: true }
+  // One photo in the editor. Resolves to { file, cropped } (marked / cropped, or the original when nothing was done), { skip: true }
   // (keep the original), { all: true } (keep this and all the next ones as they are) or { cancel: true }.
   // opts: { caption, many, downloadOnly, saveLabel, noSkip, needMark }
-  // saveLabel: the text of the save button ("✓ הוספה לסעיף"); noSkip: no "בלי סימון"; needMark: save only after something was marked.
+  // saveLabel: the text of the save button ("✓ הוספה לסעיף"); noSkip: no "בלי סימון"; needMark: save only after something was marked or cropped.
   async function editOne(file, opts) {
     opts = opts || {};
     let img;
@@ -50,25 +52,33 @@
     el.innerHTML = `<div class="pm-bar">
         <div class="pm-grp">${TOOLS.map(([t, i, l]) => `<button type="button" data-t="${t}" title="${l}">${i}<span class="pm-l"> ${l}</span></button>`).join('')}</div>
         <span class="pm-sep"></span>
-        <div class="pm-grp">${COLORS.map((c) => `<button type="button" class="pm-c" data-c="${c}" style="background:${c}" title="צבע"></button>`).join('')}</div>
+        <div class="pm-grp pm-formark">${COLORS.map((c) => `<button type="button" class="pm-c" data-c="${c}" style="background:${c}" title="צבע"></button>`).join('')}</div>
+        <span class="pm-sep pm-formark"></span>
+        <div class="pm-grp pm-formark"><button type="button" data-w="1" title="קו דק">דק</button><button type="button" data-w="2" title="קו בינוני">בינוני</button><button type="button" data-w="3" title="קו עבה">עבה</button></div>
+        <div class="pm-grp pm-forcrop"><button type="button" class="pm-pri" data-cropok title="חיתוך התמונה לאזור שנבחר (Enter)">✓ אישור חיתוך</button><button type="button" data-cropno title="יציאה בלי לחתוך (Esc)">ביטול חיתוך</button></div>
         <span class="pm-sep"></span>
-        <div class="pm-grp"><button type="button" data-w="1" title="קו דק">דק</button><button type="button" data-w="2" title="קו בינוני">בינוני</button><button type="button" data-w="3" title="קו עבה">עבה</button></div>
-        <span class="pm-sep"></span>
-        <div class="pm-grp"><button type="button" data-undo title="ביטול הסימון האחרון">↶ בטל</button><button type="button" data-clear title="מחיקת כל הסימונים">🗑 נקה</button></div>
+        <div class="pm-grp"><button type="button" data-undo title="ביטול הפעולה האחרונה (סימון או חיתוך)">↶ בטל</button><button type="button" data-clear title="חזרה לתמונה המקורית, בלי סימונים ובלי חיתוך">🗑 נקה</button></div>
         <span class="pm-cap"></span>
       </div>
       <div class="pm-stage"><canvas></canvas></div>
       <div class="pm-bar pm-bot">
-        <div class="pm-grp">${opts.downloadOnly ? '' : `<button type="button" class="pm-pri" data-save>${opts.saveLabel || '✓ שמירה'}</button>`}<button type="button" data-dl title="הורדת התמונה עם הסימון למחשב או לטלפון">⬇ הורדה</button></div>
+        <div class="pm-grp">${opts.downloadOnly ? '' : `<button type="button" class="pm-pri" data-save>${opts.saveLabel || '✓ שמירה'}</button>`}<button type="button" data-dl title="הורדת התמונה עם הסימון והחיתוך למחשב או לטלפון">⬇ הורדה</button></div>
         <div class="pm-grp">${opts.downloadOnly ? '<button type="button" data-cancel>סגירה</button>' : `${opts.noSkip ? '' : '<button type="button" data-skip title="שמירת התמונה כמו שהיא">בלי סימון</button>'}${opts.many ? '<button type="button" data-all title="כל התמונות שנותרו יישמרו כמו שהן">בלי סימון לכולן</button>' : ''}<button type="button" data-cancel title="לא לשמור את התמונה">ביטול</button>`}</div>
       </div>`;
     document.body.appendChild(el);
-    el.querySelector('.pm-cap').textContent = (opts.caption ? opts.caption + ' · ' : '') + 'סמנו על התמונה כדי להדגיש';
-    const cv = el.querySelector('canvas'); cv.width = W; cv.height = H;
+    const cv = el.querySelector('canvas');
     const g = cv.getContext('2d');
+    // What was done, in order: the markings, and the crops ({ t: 'crop', r }). All in the coordinates of the whole photo,
+    // so undoing a crop brings the rest of the photo back with its markings.
     const items = []; let cur = null;
     let tool = 'circle', color = COLORS[0], wl = 2;
-    const lw = () => Math.max(2, Math.round(Math.max(W, H) / [0, 260, 150, 90][wl]));
+    // The part of the photo that is shown and saved: the last crop, or all of it.
+    const view = () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].t === 'crop') return items[i].r; return { x: 0, y: 0, w: W, h: H }; };
+    const cropped = () => items.some((it) => it.t === 'crop');
+    // While cropping: the chosen area, and the drag that changes it.
+    let box = null, drag = null, markTool = tool;
+    const boxFull = () => { const v = view(); return !box || (box.x <= v.x && box.y <= v.y && box.w >= v.w && box.h >= v.h); };
+    const lw = () => Math.max(2, Math.round(Math.max(view().w, view().h) / [0, 260, 150, 90][wl]));
     const paintItem = (it) => {
       g.save(); g.strokeStyle = it.c; g.fillStyle = it.c; g.lineWidth = it.w; g.lineCap = 'round'; g.lineJoin = 'round';
       // A thin dark edge so the marking stays visible on any background.
@@ -91,34 +101,125 @@
       }
       g.restore();
     };
-    const paint = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H); items.forEach(paintItem); if (cur) paintItem(cur); };
+    // Screen pixels -> photo pixels.
+    const unit = () => { const r = cv.getBoundingClientRect(); return r.width ? view().w / r.width : 1; };
+    // The handles of the area: [x, y] on it, 0 = left / top, 0.5 = middle, 1 = right / bottom.
+    const HANDLES = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]];
+    const paintBox = () => {
+      const v = view(), u = unit(), b = box;
+      g.save(); g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.rect(v.x, v.y, v.w, v.h); g.rect(b.x, b.y, b.w, b.h); g.fill('evenodd');
+      g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = u; g.beginPath();
+      [1 / 3, 2 / 3].forEach((t) => { g.moveTo(b.x + b.w * t, b.y); g.lineTo(b.x + b.w * t, b.y + b.h); g.moveTo(b.x, b.y + b.h * t); g.lineTo(b.x + b.w, b.y + b.h * t); });
+      g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 2 * u; g.strokeRect(b.x + u, b.y + u, Math.max(1, b.w - 2 * u), Math.max(1, b.h - 2 * u));
+      g.fillStyle = '#fff'; g.strokeStyle = '#1e88e5';
+      const s = 12 * u;
+      // Kept inside the photo, so the handles at its edges are seen whole.
+      HANDLES.forEach(([hx, hy]) => {
+        const x = Math.min(Math.max(b.x + b.w * hx - s / 2, v.x + u), v.x + v.w - s - u), y = Math.min(Math.max(b.y + b.h * hy - s / 2, v.y + u), v.y + v.h - s - u);
+        g.fillRect(x, y, s, s); g.strokeRect(x, y, s, s);
+      });
+      g.restore();
+    };
+    const paint = (clean) => {
+      const v = view();
+      if (cv.width !== v.w || cv.height !== v.h) { cv.width = v.w; cv.height = v.h; }
+      g.setTransform(1, 0, 0, 1, -v.x, -v.y);
+      g.fillStyle = '#fff'; g.fillRect(v.x, v.y, v.w, v.h); g.drawImage(img, 0, 0, W, H);
+      items.forEach((it) => { if (it.t !== 'crop') paintItem(it); }); if (cur) paintItem(cur);
+      if (box && !clean) paintBox();
+    };
+    const cap = (t) => { el.querySelector('.pm-cap').textContent = (opts.caption ? opts.caption + ' · ' : '') + t; };
     const sync = () => {
+      el.classList.toggle('pm-cropping', tool === 'crop');
+      el.querySelector('[data-cropok]').disabled = boxFull();
+      cap(tool === 'crop' ? 'גררו על התמונה כדי לבחור את האזור שיישאר' : 'סמנו על התמונה כדי להדגיש, או חתכו אותה ב-✂️');
       el.querySelectorAll('[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === tool));
       el.querySelectorAll('[data-c]').forEach((b) => b.classList.toggle('on', b.dataset.c === color));
       el.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('on', Number(b.dataset.w) === wl));
     };
-    const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
-    cv.addEventListener('pointerdown', (e) => { e.preventDefault(); cv.setPointerCapture(e.pointerId); cur = { t: tool, c: color, w: lw(), p: [pt(e)] }; paint(); });
-    cv.addEventListener('pointermove', (e) => { if (!cur) return; const q = pt(e); if (cur.t === 'pen') cur.p.push(q); else cur.p[1] = q; paint(); });
+    const pt = (e) => { const r = cv.getBoundingClientRect(); const v = view(); return [v.x + (e.clientX - r.left) * v.w / r.width, v.y + (e.clientY - r.top) * v.h / r.height]; };
+    const setTool = (t) => {
+      if (t === 'crop') { if (tool !== 'crop') markTool = tool; box = { ...view() }; } else box = null;
+      tool = t; drag = null; cv.style.cursor = ''; sync(); paint();
+    };
+    // Cuts the photo to the chosen area and goes back to the marking tool.
+    const applyCrop = () => {
+      if (boxFull()) return;
+      const x = Math.round(box.x), y = Math.round(box.y);
+      items.push({ t: 'crop', r: { x, y, w: Math.max(1, Math.round(box.x + box.w) - x), h: Math.max(1, Math.round(box.y + box.h) - y) } });
+      setTool(markTool);
+    };
+    // What a press at q does: moves a handle, moves the area, or (outside it, or when it is the whole photo) starts a new one.
+    const hit = (q, touch) => {
+      const R = (touch ? 24 : 12) * unit();
+      const h = HANDLES.find(([hx, hy]) => Math.abs(q[0] - box.x - box.w * hx) <= R && Math.abs(q[1] - box.y - box.h * hy) <= R);
+      if (h) return { h };
+      if (!boxFull() && q[0] > box.x && q[0] < box.x + box.w && q[1] > box.y && q[1] < box.y + box.h) return { move: true };
+      return { h: [1, 1], fresh: true };
+    };
+    const cropDown = (e) => { const q = pt(e); drag = { ...hit(q, e.pointerType === 'touch'), q, b: { ...box } }; };
+    const cropMove = (e) => {
+      const v = view(), q = pt(e);
+      if (!drag) { if (e.pointerType !== 'touch') { const t = hit(q); cv.style.cursor = t.fresh ? 'crosshair' : t.move ? 'move' : t.h[0] === 0.5 ? 'ns-resize' : t.h[1] === 0.5 ? 'ew-resize' : t.h[0] === t.h[1] ? 'nwse-resize' : 'nesw-resize'; } return; }
+      const lim = (n, a, b) => Math.min(Math.max(n, a), b);
+      const b = drag.b, dx = q[0] - drag.q[0], dy = q[1] - drag.q[1];
+      if (drag.move) box = { x: lim(b.x + dx, v.x, v.x + v.w - b.w), y: lim(b.y + dy, v.y, v.y + v.h - b.h), w: b.w, h: b.h };
+      else {
+        // One side stays, the other follows the pointer (also past it, to the other direction).
+        const side = (h, from, size, start, d, lo, hi) => {
+          if (h === 0.5) return [from, size];
+          const fix = drag.fresh ? start : h ? from : from + size;
+          const to = lim(drag.fresh ? start + d : (h ? from + size : from) + d, lo, hi);
+          return [Math.min(fix, to), Math.abs(to - fix)];
+        };
+        const [x, w] = side(drag.h[0], b.x, b.w, lim(drag.q[0], v.x, v.x + v.w), dx, v.x, v.x + v.w);
+        const [y, h] = side(drag.h[1], b.y, b.h, lim(drag.q[1], v.y, v.y + v.h), dy, v.y, v.y + v.h);
+        box = { x, y, w, h };
+      }
+      paint();
+    };
+    const cropEnd = () => {
+      if (!drag) return;
+      // A tap, or an area too small to be meant: back to the one before.
+      const min = 16 * unit(); if (box.w < min || box.h < min) box = drag.b;
+      drag = null; sync(); paint();
+    };
+    const undo = () => {
+      if (tool === 'crop' && !boxFull()) { setTool('crop'); return; }
+      items.pop(); if (tool === 'crop') setTool('crop'); else paint();
+    };
+    cv.addEventListener('pointerdown', (e) => { e.preventDefault(); cv.setPointerCapture(e.pointerId); if (box) { cropDown(e); return; } cur = { t: tool, c: color, w: lw(), p: [pt(e)] }; paint(); });
+    cv.addEventListener('pointermove', (e) => { if (box) { cropMove(e); return; } if (!cur) return; const q = pt(e); if (cur.t === 'pen') cur.p.push(q); else cur.p[1] = q; paint(); });
     const end = () => {
+      if (box) { cropEnd(); return; }
       if (!cur) return;
       const a = cur.p[0], b = cur.p[cur.p.length - 1];
       // A tap with no drag: a shape of a default size around the point.
-      if (cur.t !== 'pen' && Math.hypot(b[0] - a[0], b[1] - a[1]) < 8) { const s = Math.max(W, H) / 12; cur.p = cur.t === 'arrow' ? [[a[0] + s, a[1] + s], a] : [[a[0] - s, a[1] - s], [a[0] + s, a[1] + s]]; }
+      if (cur.t !== 'pen' && Math.hypot(b[0] - a[0], b[1] - a[1]) < 8) { const s = Math.max(view().w, view().h) / 12; cur.p = cur.t === 'arrow' ? [[a[0] + s, a[1] + s], a] : [[a[0] - s, a[1] - s], [a[0] + s, a[1] + s]]; }
       items.push(cur); cur = null; paint();
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-    el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => { tool = b.dataset.t; sync(); }));
+    el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.t)));
     el.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { color = b.dataset.c; sync(); }));
     el.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => { wl = Number(b.dataset.w); sync(); }));
-    el.querySelector('[data-undo]').addEventListener('click', () => { items.pop(); paint(); });
-    el.querySelector('[data-clear]').addEventListener('click', () => { items.length = 0; paint(); });
-    const blob = () => new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.9));
-    const outName = () => baseName(file.name) + (items.length ? '-סימון' : '') + '.jpg';
+    el.querySelector('[data-undo]').addEventListener('click', undo);
+    el.querySelector('[data-clear]').addEventListener('click', () => { items.length = 0; setTool(tool); });
+    el.querySelector('[data-cropok]').addEventListener('click', applyCrop);
+    el.querySelector('[data-cropno]').addEventListener('click', () => setTool(markTool));
+    // The frame and its handles keep their size on the screen.
+    const onSize = () => { if (box) paint(); }; window.addEventListener('resize', onSize);
+    // An area that was chosen and not confirmed yet is cropped too: what is saved is what was chosen.
+    const blob = () => new Promise((res) => { if (box) applyCrop(); paint(true); cv.toBlob((b) => { paint(); res(b); }, 'image/jpeg', 0.9); });
+    const outName = () => baseName(file.name) + (items.some((it) => it.t !== 'crop') ? '-סימון' : cropped() ? '-חיתוך' : '') + '.jpg';
     sync(); paint();
     return new Promise((resolve) => {
-      const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done({ cancel: true }); } else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); items.pop(); paint(); } };
-      const done = (r) => { document.removeEventListener('keydown', key, true); el.remove(); URL.revokeObjectURL(img.src); resolve(r); };
+      const key = (e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); if (box) setTool(markTool); else done({ cancel: true }); }
+        else if (e.key === 'Enter' && box && !boxFull()) { e.preventDefault(); e.stopPropagation(); applyCrop(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+      };
+      const done = (r) => { document.removeEventListener('keydown', key, true); window.removeEventListener('resize', onSize); el.remove(); URL.revokeObjectURL(img.src); resolve(r); };
       document.addEventListener('keydown', key, true);
       el.querySelector('[data-dl]').addEventListener('click', async () => { const b = await blob(); if (b) download(b, file.name ? outName() : 'תמונה-' + stamp() + '.jpg'); });
       const q = (s, f) => { const b = el.querySelector(s); if (b) b.addEventListener('click', f); };
@@ -126,11 +227,12 @@
       q('[data-skip]', () => done({ skip: true, file }));
       q('[data-all]', () => done({ all: true, file }));
       q('[data-save]', async () => {
-        if (!items.length && opts.needMark) { el.querySelector('.pm-cap').textContent = 'סמנו משהו על התמונה לפני ההוספה'; return; }
+        if (box) applyCrop();
+        if (!items.length && opts.needMark) { cap('סמנו משהו על התמונה או חתכו אותה לפני השמירה'); return; }
         if (!items.length) return done({ file });
         const b = await blob(); if (!b) return done({ file });
         // Keep the original's time, so the photo is filed under the day it was taken.
-        done({ file: new File([b], outName(), { type: 'image/jpeg', lastModified: file.lastModified || Date.now() }) });
+        done({ cropped: cropped(), file: new File([b], outName(), { type: 'image/jpeg', lastModified: file.lastModified || Date.now() }) });
       });
     });
   }
