@@ -85,7 +85,8 @@
     const runAt = (i) => runs.find((x) => i >= x.s && i < x.e) || {};
     text.split('\u000b').forEach((t) => {
       const reds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).red), bolds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).bold), unds = Array.from(t, (ch, k) => !!runAt(s0 + off + k).und);
-      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, reds, bolds, unds, style: styleAt(s0 + off) }); off += t.length + 1;
+      lines.push({ s: s0 + off, e: s0 + off + t.length, text: t, reds, bolds, unds, style: styleAt(s0 + off),
+        inks: runs.filter((x) => x.s < s0 + off + t.length && x.e > s0 + off && !x.style.link).map((x) => ({ s: Math.max(x.s, s0 + off), e: Math.min(x.e, s0 + off + t.length), c: rgb(x.style.foregroundColor) })) }); off += t.length + 1;
     });
     const named = (par.paragraphStyle && par.paragraphStyle.namedStyleType) || '';
     const m = named.match(/^HEADING_(\d)$/);
@@ -162,7 +163,7 @@
       }),
     }));
     const sum = colW.reduce((a, b) => a + b, 0);
-    return { t: 'tbl', start: el.startIndex, w: sum && colW.every(Boolean) ? colW.map((w) => Math.round(w / sum * 1000) / 10) : null, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
+    return { t: 'tbl', start: el.startIndex, stop: el.endIndex, w: sum && colW.every(Boolean) ? colW.map((w) => Math.round(w / sum * 1000) / 10) : null, rows, cols: rows.reduce((n, r) => Math.max(n, r.cells.length), 0) };
   }
   // The document's body (its first tab) -> { rev, title, blocks }.
   function fromDoc(doc) {
@@ -175,7 +176,7 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, imgs: p.imgs, fl: p.fl, s: p.s, par: Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: false } }))), end: p.end, filled: p.filled });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, bullet: p.bullet, imgs: p.imgs, fl: p.fl, s: p.s, par: Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: false } }))), end: p.end, filled: p.filled });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
@@ -367,6 +368,8 @@
   const ownCol = (row) => Math.max(0, row ? row.cells.findIndex((c) => !c.hid && c.rs === 1) : 0);
   const dropRows = (live, bi, at, n) => Array.from({ length: n }, (x, k) => ({ deleteTableRow: { tableCellLocation: { tableStartLocation: { index: live.blocks[bi].start }, rowIndex: at + n - 1 - k, columnIndex: ownCol(live.blocks[bi].rows[at + n - 1 - k]) } } }));
 
+  const dropTable = (live, bi) => [{ deleteContentRange: { range: { startIndex: live.blocks[bi].start, endIndex: live.blocks[bi].stop } } }];
+
   // ---------- The site's model ----------
   // A short name for the document as it was loaded: the same at every user who loaded the same content.
   function shape(live) {
@@ -388,7 +391,7 @@
   }
   function cellModel(c) {
     const o = { x: c.text, b: c.text };
-    if (c.ro) o.ro = true; if (c.sp > 1) o.sp = c.sp; if (c.rs > 1) o.rs = c.rs; if (c.hid) o.hid = true; if (c.bg && c.bg !== '#ffffff') o.bg = c.bg; if (c.bold) o.bold = true;
+    if (c.ro) o.ro = true; if (c.sp > 1) o.sp = c.sp; if (c.rs > 1) o.rs = c.rs; if (c.hid) o.hid = true; if (c.bg) o.bg = c.bg; if (c.bold) o.bold = true;
     return o;
   }
   // The model's layout still matches the document's (same blocks, and each table has the rows the model last saw there).
@@ -405,7 +408,7 @@
   // Nothing was changed on the site since the last sync.
   function isClean(blocks) {
     return (blocks || []).every((m) => m.t === 'p' ? m.ro || m.x === m.b : m.t !== 'tbl' ||
-      (m.rows.length === m.base.length && m.rows.every((r, i) => r.id === m.base[i] && !(r.up && r.up.length) && r.c.every((c) => c.ro || c.x === c.b))));
+      (m.rows.length === m.base.length && m.rows.every((r, i) => r.id === m.base[i] && !(r.up && r.up.length) && r.c.every((c) => !c.f && (c.ro || c.x === c.b)))));
   }
 
   // ---------- Writing: rows first, then text ----------
@@ -489,7 +492,9 @@
     blocks.forEach((m, i) => {
       const l = live.blocks[i];
       if (m.t === 'p') {
-        const r = mergeUnit(m, l, '\u000b'); ops = ops.concat(r.ops); pulled = pulled || r.pulled;
+        const r = mergeUnit(m, l, '\u000b'); ops = ops.concat(r.ops);
+        // A heading that was deleted leaves no bullet or number on its empty line.
+        if (m.del && !m.x && l.bullet && r.ops.length) ops.push({ at: l.s, k: -1, reqs: [{ deleteParagraphBullets: { range: { startIndex: l.s, endIndex: l.s + 1 } } }] }); pulled = pulled || r.pulled;
         m.h = l.h; ['ro', 'bold'].forEach((k) => { if (l[k]) m[k] = true; else delete m[k]; });
       } else if (m.t === 'tbl') {
         m.rows.forEach((row, ri) => row.c.forEach((c, ci) => {
@@ -498,7 +503,7 @@
           ['ro', 'hid', 'bold'].forEach((k) => { if (lc[k]) c[k] = true; else delete c[k]; });
           if (lc.sp > 1) c.sp = lc.sp; else delete c.sp;
           if (lc.rs > 1) c.rs = lc.rs; else delete c.rs;
-          if (lc.bg && lc.bg !== '#ffffff') c.bg = lc.bg; else delete c.bg;
+          if (lc.bg) c.bg = lc.bg; else delete c.bg;
         }));
       }
     });
@@ -521,6 +526,7 @@
         r.c.forEach((cell, ci) => {
           const wc = wr.c[ci]; if (!wc) return;
           take(cell, sr ? sr.c[ci] : null, wc);
+          if (cell.f && sr && sr.c[ci] && cell.f === sr.c[ci].f && !wc.f) delete cell.f;
           ['ro', 'hid', 'bold', 'sp', 'rs', 'bg'].forEach((k) => { if (wc[k] != null) cell[k] = wc[k]; else delete cell[k]; });
         });
       });
@@ -571,6 +577,38 @@
       const l = live.blocks[i]; if (!l || m.t !== l.t) return;
       if (m.t === 'p') unitColorReqs(m, l, out);
       else if (m.t === 'tbl') m.rows.forEach((row, ri) => row.c.forEach((c, ci) => unitColorReqs(c, l.rows[ri] && l.rows[ri].cells[ci], out)));
+    });
+    return out;
+  }
+
+  // ---------- The color of a cell ----------
+  // The colors of the status cells in the reports, each with the color of its text. c.f: a color chosen on the site
+  // that was not written to the file yet (c.bg: the one in the file).
+  const FILLS = [
+    { key: 'white', name: 'לבן', bg: '#ffffff', ink: '#1f2a24' }, { key: 'orange', name: 'כתום', bg: '#fff0d1', ink: '#8a5a00' },
+    { key: 'green', name: 'ירוק', bg: '#dff3e6', ink: '#1e6b3a' }, { key: 'red', name: 'אדום', bg: '#fbe0e0', ink: '#a32020' },
+  ];
+  const fillOf = (c) => c.f || c.bg || '';
+  // Text in an ordinary color, or in the color of another fill, takes the color of the new one. Text that was colored
+  // on its own (red, a gray label) stays as it is.
+  const PLAIN_INKS = ['', '#000000', '#333333', '#ffffff'].concat(FILLS.map((x) => x.ink));
+  const toRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return { color: { rgbColor: { red: (n >> 16) / 255, green: ((n >> 8) & 255) / 255, blue: (n & 255) / 255 } } }; };
+  // Run after the text was written. The chosen colors are then the file's colors. None of the requests moves any index.
+  function fillRequests(blocks, live) {
+    const out = [];
+    (blocks || []).forEach((m, i) => {
+      const l = live.blocks[i]; if (m.t !== 'tbl' || !l || l.t !== 'tbl') return;
+      m.rows.forEach((row, ri) => row.c.forEach((c, ci) => {
+        if (!c.f) return;
+        const lc = l.rows[ri] && l.rows[ri].cells[ci], f = c.f; delete c.f; if (!lc || lc.hid || lc.bg === f) return;
+        c.bg = f;
+        out.push({ updateTableCellStyle: { tableRange: { tableCellLocation: { tableStartLocation: { index: l.start }, rowIndex: ri, columnIndex: ci }, rowSpan: lc.rs || 1, columnSpan: lc.sp || 1 }, tableCellStyle: { backgroundColor: toRgb(f) }, fields: 'backgroundColor' } });
+        // Another color comes only from an undo (a title row, the table's head): white text on a dark one.
+        const n = toRgb(f).color.rgbColor, to = FILLS.find((x) => x.bg === f) || { ink: 0.299 * n.red + 0.587 * n.green + 0.114 * n.blue < 0.55 ? '#ffffff' : '#1f2a24' };
+        lc.lines.forEach((ln) => (ln.inks || []).forEach((r) => {
+          if (r.e > r.s && r.c !== to.ink && PLAIN_INKS.includes(r.c)) out.push({ updateTextStyle: { range: { startIndex: r.s, endIndex: r.e }, textStyle: { foregroundColor: toRgb(to.ink) }, fields: 'foregroundColor' } });
+        }));
+      }));
     });
     return out;
   }
@@ -762,7 +800,8 @@
       }
       c.rows.forEach((row) => {
         const x = bRows.get(row.id), y = aRows.get(row.id); if (!x || !y) return;
-        row.c.forEach((cell, ci) => { if (!cell.ro && x.c[ci] && y.c[ci] && x.c[ci].x !== y.c[ci].x) { cell.x = x.c[ci].x; any = true; } });
+        row.c.forEach((cell, ci) => { if (!cell.ro && x.c[ci] && y.c[ci] && x.c[ci].x !== y.c[ci].x) { cell.x = x.c[ci].x; any = true; }
+          if (x.c[ci] && y.c[ci] && fillOf(x.c[ci]) !== fillOf(y.c[ci])) { cell.f = fillOf(x.c[ci]) || '#ffffff'; any = true; } });
       });
       // Deleted by the action: back after the row that was before it.
       b.rows.forEach((row, bi) => {
@@ -774,7 +813,7 @@
         if (!c.base.includes(row.id)) {
           nr = Object.assign(newRow(row), { id: row.id }); const up = [];
           row.c.forEach((x, ci) => {
-            nr.c[ci].x = x.ro ? '' : x.x;
+            nr.c[ci].x = x.ro ? '' : x.x; if (fillOf(x) && !x.hid) nr.c[ci].f = fillOf(x);
             const side = row.c.some((y, q) => q < ci && !y.hid && q + (y.sp || 1) > ci); // hidden under the cell beside it
             if (x.hid && !side && at > 0) { up.push(ci); nr.c[ci].hid = true; }
           });
@@ -786,7 +825,7 @@
     return any;
   }
 
-  const api = { layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom, textCells, statusPics, groups, moveStop, moveRows, moveFill, dropRows };
+  const api = { FILLS, fillOf, fillRequests, dropTable, layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom, textCells, statusPics, groups, moveStop, moveRows, moveFill, dropRows };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
