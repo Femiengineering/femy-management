@@ -7226,7 +7226,7 @@ html.fm-lock { overflow: hidden; }
       <a href="#protocols" class="back-link" data-repback>→ ${esc(cname)} · דוחות וסיכומים</a>
       <div class="card proj-bar">
         <span class="cl-logo">${clientLogoHtml(cname, lg, '', 'cl-av')}</span>
-        <div class="pb-main"><h2>${slotIcon(name)} ${slotLabel(name)} · ${esc(cname)}</h2><div class="pb-meta">${r && r.title ? `<span>📝 ${esc(r.title)}</span>` : ''}<span data-repstatus>${repStatusHtml(name)}</span></div></div>
+        <div class="pb-main"><h2>${slotIcon(name)} ${slotLabel(name)} · ${esc(cname)}</h2><div class="pb-meta">${r && r.title ? `<span>📝 ${esc(r.title)}</span>` : ''}${docNameBtn(id)}<span data-repstatus>${repStatusHtml(name)}</span></div></div>
         <div class="acts">
           ${id && GOOGLE ? `<button type="button" class="btn sm" data-repsync ${st.busy ? 'disabled' : ''} title="כתיבת השינויים לקובץ ה-Docs (וטעינת מה שהשתנה בו)">💾 שמירה</button>
           ${r.blocks ? `<button type="button" class="btn sm primary" data-repfinish title="${r.pdfId && r.pdfFor === id ? 'שמירה, ו-PDF בתיקייה במקום הקודם' : 'שמירה, ו-PDF בתיקייה'}">✓ סיום עריכה</button>` : ''}` : ''}
@@ -12056,10 +12056,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return `<div class="card dproto ${ed ? 'st-edit' : o.pinned ? 'dp-pinned' : 'st-done'}">
       <a class="proto-head" ${headAttrs}>
         <div class="proto-date">${protoDateStr(d)}</div>
-        <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc(it.title)}${ed ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</div>
+        <div style="flex:1;min-width:0"><div class="proto-title">${o.pinned ? '<span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>' : ''}<span class="tpl-tag ${it.kind === 'report' ? 'tpl-supervision' : it.label === 'סיור קבלנים' ? 'tpl-tour' : 'tpl-meeting'}">${esc(it.label)}</span>${esc((o.pinned && g0 && docNames[g0.id]) || it.title)}${ed ? '<span class="ed-txt">✏️ בעריכה</span>' : ''}</div>
           <div class="proto-sub">${sub.map(esc).join(' · ')}${sub.length ? ' · ' : ''}${upd ? 'עודכן · ' : ''}${inDoc ? 'האחרון בקובץ: ' + esc((inDoc.subject || '').trim().split('\n').pop() || inDoc.title || '') + ' · ' : ''}<span class="dp-src">☁️ Drive</span></div></div>
       </a>
       <div class="dp-acts">${editHere ? `<a class="btn sm primary" ${o.edit}>✏️ עריכה</a>` : o.use && g0 && GOOGLE ? `<button type="button" class="btn sm primary" data-repuse="${esc(g0.id)}" data-reptitle="${esc(it.title)}" title="לערוך באתר את הקובץ הזה">✏️ עריכה</button>` : ''}${files.map((f) => `<a class="btn sm" href="${esc(dpUrl(f))}" target="_blank" rel="noopener"${pv(f)} title="${f.ext === 'pdf' ? 'תצוגה מקדימה של ה-PDF' : 'פתיחת הקובץ ב-Google Drive'}">${DP_EXT[f.ext] || 'פתיחה'}</a>`).join('')}
+        ${o.pinned && g0 ? docNameBtn(g0.id) : ''}
         ${GOOGLE && dpMailable(it) ? `<button type="button" class="btn sm" data-dpmail="${esc(it.id)}" title="שליחה במייל עם המסמך מצורף">✉️ שליחה</button>` : ''}
         ${it.files.length > files.length ? `<button type="button" class="btn sm" data-dpcopies="${esc(it.id)}" title="קבצים נוספים באותו שם בתיקייה">עוד עותקים (${it.files.length - files.length})</button>` : ''}
         <a class="btn sm" href="#" data-dppath="${esc(it.id)}" data-dpfile="${esc(main.id)}" title="מעתיק את נתיב הקובץ במחשב, להדבקה בסייר הקבצים עם Ctrl+L">📋 נתיב</a></div>
@@ -12108,15 +12109,63 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // A list of summaries / reports: the Google Docs file being edited (the one every new one is written into) always
   // first, pinned, then a separator, then all the others newest first. docId: that file; gid(x): the Google Doc of x.
   // edit: the attributes of a link back to the site's edit panel (the placeholder card below uses it too).
+  // The names of the Google Docs files being edited, as they are in Drive: read once, and changed by "✏️ שם".
+  const docNames = {}, docNameAsked = new Set();
+  function docNameNow(id) {
+    if (docNames[id]) return docNames[id];
+    if (GOOGLE && G.silent() && !docNameAsked.has(id)) {
+      docNameAsked.add(id);
+      G.drive.meta(id, 'id,name').then((m) => { if (m && m.name && !docNames[id]) { docNames[id] = m.name; render(); } }).catch(() => {});
+    }
+    const slot = slotOfDoc(id), p = db.projects.find((x) => x.gdocId === id && x.gdocName);
+    return (slot && clientRep(slot).title) || (p && p.gdocName) || '';
+  }
+  const docNameBtn = (id) => (GOOGLE && id ? `<button type="button" class="btn sm" data-docname="${esc(id)}" title="שינוי השם של קובץ ה-Google Docs, באתר וב-Drive">🏷️ שינוי שם</button>` : '');
+  async function renameDoc(id) {
+    try { if (!G.silent()) await G.connect(); else await G.token(); } catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
+    let was = '';
+    try { was = (await G.drive.meta(id, 'id,name')).name || ''; } catch (e) { was = docNameNow(id); }
+    const dlg = mbDialog('שינוי שם הקובץ', `<input class="input" data-docnm value="${esc(was)}" aria-label="שם הקובץ"><p class="hint" style="margin-top:8px">השם משתנה גם ב-Google Drive, לכל מי שרואה את הקובץ. התוכן והקישור לא משתנים.</p>`, 'שמירה', async () => {
+      const nm = inp.value.replace(/\s+/g, ' ').trim();
+      if (!nm) { toast('כתבו שם לקובץ'); inp.focus(); return false; }
+      if (nm === was) return true;
+      try { await G.drive.rename(id, nm); }
+      catch (e) { toast('השם לא השתנה: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לשנות את שם הקובץ' : gErr(e))); return false; }
+      docRenamed(id, nm); toast('שם הקובץ עודכן: ' + nm);
+      return true;
+    });
+    const inp = $('[data-docnm]', dlg);
+    inp.focus(); inp.select();
+  }
+  // Everywhere the site keeps the file's name, at once: before Drive is read again.
+  function docRenamed(id, nm) {
+    docNames[id] = nm;
+    const day = titleDay(nm).length === 10 ? titleDay(nm) : '';
+    dprot.items.forEach((it) => { if ((it.files || []).length === 1 && it.files[0].id === id) { it.title = it.files[0].name = nm; if (day) it.date = day; } });
+    db.projects.forEach((p) => { if (p.gdocId === id) p.gdocName = nm; if (p.tplDocId === id) p.tplDocName = nm; });
+    const slot = slotOfDoc(id), r = slot && clientRep(slot);
+    if (r) {
+      r.title = nm;
+      // The site moves on by itself to the client's newest document, found by its name. A name that does not say what
+      // it is or its date would make it move to an older one, so the file stays chosen.
+      const c = DP && DP.classify(nm, 'application/vnd.google-apps.document');
+      if (!titleDay(nm) || !c || (slotIsMeet(slot) ? c.kind !== 'meeting' : c.kind !== 'report' || !/סטטוס/.test(nm))) r.auto = false;
+    }
+    save(); render();
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-docname]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation(); renameDoc(b.dataset.docname);
+  }, true);
   function pinnedDocList(items, docId, gid, cardFn, dateOf, edit, word) {
     const pin = docId ? items.find((x) => gid(x) === docId) : null;
     const rest = items.filter((x) => x !== pin).sort((a, b) => (dateOf(b) || '').localeCompare(dateOf(a) || ''));
     if (!docId) return rest.map(cardFn).join('');
     const top = pin ? cardFn(pin, true)
       : `<div class="card dproto dp-pinned"><a class="proto-head" ${edit || `href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener"`} title="${edit ? 'פתיחה לעריכה באתר' : 'פתיחת קובץ ה-Google Docs לעריכה'}">
-          <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>קובץ ה-Google Docs של הסיכומים</div>
+          <div style="flex:1;min-width:0"><div class="proto-title"><span class="tpl-tag tpl-pin">📌 Docs / עריכה</span>${esc((!pin && docNameNow(docId)) || 'קובץ ה-Google Docs של הסיכומים')}</div>
           <div class="proto-sub">כל סיכום חדש נכתב בקובץ הזה</div></div></a>
-        <div class="dp-acts">${edit ? `<a class="btn sm primary" ${edit}>✏️ עריכה</a><a class="btn sm" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">Google Docs</a>` : `<a class="btn sm primary" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">✏️ עריכה</a>`}</div></div>`;
+        <div class="dp-acts">${edit ? `<a class="btn sm primary" ${edit}>✏️ עריכה</a><a class="btn sm" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">📝 Google Docs</a>` : `<a class="btn sm primary" href="${esc(docUrlOf(docId))}" target="_blank" rel="noopener">✏️ עריכה</a>`}${docNameBtn(docId)}</div></div>`;
     return top + (rest.length ? `<div class="pin-sep"><span>${word || 'כל הסיכומים'}, מהאחרון לראשון (${rest.length})</span></div>` + rest.map((x) => cardFn(x, false)).join('') : '');
   }
 
