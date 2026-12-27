@@ -4313,10 +4313,34 @@ html.fm-lock { overflow: hidden; }
       pick: (x) => pick(x.id, 'השרשור קושר למשימה'), noneLabel: 'אין למשימה שרשור מייל', none: () => pick('', 'המשימה סומנה בלי שרשור מייל'),
     });
   }
-  // A window for picking a Gmail thread: the threads that may fit (first), and a search in the whole mailbox.
+  // What a pasted link to a mail points to: { id: a Gmail API id (of a thread or of a mail) }, { q: a Gmail search },
+  // { closed: true } for a link Google's API cannot open, or null when it is not a link to a mail.
+  // The address of a mail in Gmail ends with a token: a number in base 40 (letters without vowels), which is the
+  // base 64 of "f:<the thread's id in decimal>". A thread that was started in Gmail's own window has "a:r<random>" there,
+  // which has no way back to the API's id.
+  function mailLinkOf(txt) {
+    let t = String(txt || '').trim(); try { t = decodeURIComponent(t); } catch (e) { /* as it is */ }
+    const inGmail = /mail\.google\.com\//.test(t), hex = (d) => ({ id: BigInt(d).toString(16) });
+    const mid = /rfc822msgid:<?([^\s<>]+@[^\s<>]+?)>?$/.exec(t) || /^<([^\s<>]+@[^\s<>]+)>$/.exec(t); if (mid) return { q: 'rfc822msgid:' + mid[1] };
+    const f = /thread-f:(\d{15,20})/.exec(t) || /msg-f:(\d{15,20})/.exec(t); if (f) return hex(f[1]);
+    if (/(?:thread|msg)-a:/.test(t)) return { closed: true };
+    const old = /(?:[/~=]|^)([0-9a-f]{15,16})(?![\w-])/i.exec(t); if (old && (inGmail || /#mail\//.test(t) || old[0].length === t.length)) return { id: old[1].toLowerCase() };
+    const tok = /(?:\/|^)([B-DF-HJ-NP-TV-Zb-df-hj-np-tv-z]{25,})(?![\w-])/.exec(t);
+    if (tok && (inGmail || tok[1] === t)) {
+      const A = 'BCDFGHJKLMNPQRSTVWXZbcdfghjklmnpqrstvwxz', B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      let n = 0n, b = '', x = ''; for (const c of tok[1]) n = n * 40n + BigInt(Math.max(0, A.indexOf(c)));
+      for (; n > 0n; n /= 64n) b = B[Number(n % 64n)] + b;
+      try { x = atob(b + '='.repeat((4 - (b.length % 4)) % 4)); } catch (e) { /* not a token */ }
+      const d = /^(?:thread-)?f:(\d{15,20})/.exec(x); return d ? hex(d[1]) : { closed: true };
+    }
+    return inGmail ? { closed: true } : null;
+  }
+  // A window for picking a Gmail thread: a pasted link to a mail, the threads that may fit (first), and a search in the whole mailbox.
   // pick gets the chosen row; returning false keeps the window open.
   function threadPick(o) {
     const dlg = mbDialog(o.title, `${o.head || ''}
+      <div class="tl-find"><input class="input" data-tllink dir="ltr" placeholder="הדבקת קישור למייל מ-Gmail" aria-label="הדבקת קישור למייל"><button type="button" class="btn primary" data-tllinkok>קישור</button></div>
+      <p class="hint" data-tllinkst>פותחים את המייל ב-Gmail, מעתיקים את הכתובת שלמעלה בדפדפן ומדביקים כאן.</p>
       <div class="tl-find"><input class="input" data-tlq placeholder="חיפוש לפי נושא, שולח או מילים"><button type="button" class="btn" data-tlsearch>חיפוש</button></div>
       <div data-tllist></div>${o.none ? `<button type="button" class="btn sm" data-tlnone>${esc(o.noneLabel)}</button>` : ''}`);
     $('.mb-dlg', dlg).classList.add('tl-dlg');
@@ -4330,11 +4354,31 @@ html.fm-lock { overflow: hidden; }
       let h, list = []; try { list = await get(); h = list.length ? list.map(row).join('') : `<p class="hint">${none}</p>`; } catch (e) { h = `<p class="hint">החיפוש נכשל: ${esc(gErr(e))}</p>`; }
       if (g === gen) { shown = list; box.innerHTML = h; }
     };
-    const search = () => { const q = $('[data-tlq]', dlg).value.trim(); if (q) load(async () => (await G.gmail.threads({ q, n: 12 })).threads, 'לא נמצאו שרשורים לחיפוש הזה.'); };
+    // A pasted link is linked at once. busy: the paste and the button do not run together.
+    const inp = $('[data-tllink]', dlg), st = $('[data-tllinkst]', dlg); let busy = false;
+    const say = (x, bad) => { st.textContent = x; st.style.color = bad ? 'var(--red)' : ''; };
+    const useLink = async (txt) => {
+      if (busy || !txt.trim()) return;
+      const l = mailLinkOf(txt);
+      if (!l) { say('זה לא קישור למייל. מעתיקים את הכתובת מהדפדפן כשהמייל פתוח ב-Gmail.', true); return; }
+      if (l.closed) { say('Google לא מאפשרת לאתר לפתוח את המייל הזה לפי הקישור (כך זה בשרשור שהתחיל בחלון של Gmail). כתבו את נושא המייל בחיפוש כאן למטה, ולחצו "קישור" ליד השרשור.', true); $('[data-tlq]', dlg).focus(); return; }
+      busy = true; say('פותח את המייל...');
+      try {
+        const x = l.q ? (await G.gmail.threads({ q: l.q, n: 1 })).threads[0] : await G.gmail.threadOf(l.id);
+        if (!dlg.isConnected) return;
+        if (!x) say('המייל לא נמצא בתיבה המחוברת לאתר.', true);
+        else if (o.pick(x) !== false) dlg.remove(); else say('');
+      } catch (e) { say(e.status === 404 || e.status === 400 ? 'המייל לא נמצא בתיבה המחוברת לאתר. בדקו שהקישור הוא מאותו חשבון Gmail.' : 'פתיחת המייל נכשלה: ' + gErr(e), true); }
+      finally { busy = false; }
+    };
+    inp.addEventListener('paste', () => setTimeout(() => { if (mailLinkOf(inp.value)) useLink(inp.value); }, 0));
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); useLink(inp.value); } });
+    const search = () => { const q = $('[data-tlq]', dlg).value.trim(); if (/mail\.google\.com\//.test(q)) { inp.value = q; useLink(q); } else if (q) load(async () => (await G.gmail.threads({ q, n: 12 })).threads, 'לא נמצאו שרשורים לחיפוש הזה.'); };
     dlg.addEventListener('click', (e) => {
       const ok = e.target.closest('[data-tlok]');
       if (ok) { const x = shown.find((y) => y.id === ok.dataset.tlok); if (x && o.pick(x) !== false) dlg.remove(); }
       else if (e.target.closest('[data-tlnone]')) { if (o.none() !== false) dlg.remove(); }
+      else if (e.target.closest('[data-tllinkok]')) useLink(inp.value);
       else if (e.target.closest('[data-tlsearch]')) search();
     });
     $('[data-tlq]', dlg).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
@@ -16126,19 +16170,33 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     return '';
   }
-  // The text of the previous mail of the same kind, for a new mail and for a reply alike: the last one sent in the
-  // linked thread, else (no thread yet, or it holds only the other kind) the last one a search finds that names the
-  // project / client. textOf(last): prevReportHtml. '' when there is none.
-  async function prevMailText(o, linked, textOf) {
+  // The text the user always writes, out of their last mails (newest first): the one most of the others are like, and
+  // the newest of those, so a mail that was different once is not the one that goes on. textOf(mail): prevReportHtml.
+  function usualText(mails, textOf) {
+    const list = mails.slice(0, 6).map((m) => {
+      const html = textOf(m); if (!html) return null;
+      const t = new DOMParser().parseFromString(html.replace(/<(?:br|\/p|\/div|\/li)\b/gi, ' $&'), 'text/html').body.textContent;
+      return { html, w: new Set(t.replace(new RegExp('ב?(?:' + REPORT_MONTHS.join('|') + ')', 'g'), ' ').split(/[^\u05d0-\u05eaA-Za-z]+/).filter(Boolean)) };
+    }).filter(Boolean);
+    const like = (a, b) => { const same = [...a.w].filter((x) => b.w.has(x)).length; return same / ((a.w.size + b.w.size - same) || 1) >= 0.75; };
+    let best = null, top = 0;
+    list.forEach((x) => { const n = list.filter((y) => like(x, y)).length; if (!best || n > top) { best = x; top = n; } });
+    return best ? best.html : '';
+  }
+  // The text for a new mail and for a reply alike: what the user writes in the linked thread, else (no thread yet, or it
+  // holds only the other kind) in the first thread a search finds that names the project / client. picked: the user
+  // chose the thread, so its text is used whatever the mails in it are about. '' when there is none.
+  async function prevMailText(o, linked, picked, textOf) {
     const from = async (id, sure) => {
       const sent = (await G.gmail.conversation(id)).filter((m) => m.labels.includes('SENT') && !m.labels.includes('DRAFT'));
       const about = (m) => { const x = [m.subject, m.files.map((f) => f.name).join(' '), m.text || m.html].join(' '); return (o.names || []).some((n) => n && x.includes(n)) && !(o.skip || []).some((n) => (m.subject + ' ' + m.files.map((f) => f.name).join(' ')).includes(n)); };
-      const fits = sent.filter((m) => { const k = sentMailKind(m); return k === o.kind ? sure || (m.files.length && about(m)) : sure && !k; });
-      // Newest first; a mail with a file before one without (a short answer in the same thread).
-      for (const m of fits.filter((x) => x.files.length).reverse().concat(fits.filter((x) => !x.files.length).reverse())) {
-        const html = textOf({ html: m.html, text: m.text, date: m.date, files: m.files.map((f) => f.name), sent: sent.slice(-10).map((x) => x.html).filter(Boolean) });
-        if (html) return html;
-      }
+      const text = (m) => textOf({ html: m.html, text: m.text, date: m.date, files: m.files.map((f) => f.name), sent: sent.slice(-10).map((x) => x.html).filter(Boolean) });
+      const all = sent.map((m) => ({ m, k: sentMailKind(m), file: !!m.files.length })).reverse();
+      // The mails with a file first: one without is often a short answer in the same thread.
+      const own = (x) => x.k === o.kind, unclear = (x) => !x.k;
+      const pools = !sure ? [(x) => own(x) && x.file && about(x.m)]
+        : [(x) => own(x) && x.file, (x) => unclear(x) && x.file, (x) => picked && x.file, own, (x) => picked || unclear(x)];
+      for (const p of pools) { const html = usualText(all.filter(p).map((x) => x.m), text); if (html) return html; }
       return '';
     };
     if (linked) { const t = await from(linked, true).catch(() => ''); if (t) return t; }
@@ -16195,8 +16253,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         closeModal(true);
         const th = inThread ? await G.gmail.thread(link.id) : null;
         const files = await o.files(), f = o.fields(th, opens);
-        const sig = await G.gmail.signature();
-        const same = await prevMailText(o, link && (inThread || !link.guess) ? link.id : '', (last) => prevReportHtml(last, o.day(), sig, o.no()));
+        const sig = await G.gmail.signature(), now = mailThGet(o.slot);
+        const same = await prevMailText(o, link && (inThread || !link.guess) ? link.id : '', !!link && !!now && now.by === 'user' && now.tid === link.id, (last) => prevReportHtml(last, o.day(), sig, o.no()));
         if (!same) toast('לא נמצא מייל קודם מהסוג הזה, ולכן נכתב מלל רגיל');
         mbCompose({ to: f.to, cc: f.cc, subject: f.subject, text: f.text, html: same, fwdFiles: files.map((x) => ({ name: x.name, blob: x.blob, size: x.blob.size })),
           threadId: th ? th.id : undefined, inReplyTo: th ? th.messageId : undefined, references: th ? th.references : undefined, draftNow: true,
