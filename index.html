@@ -1056,8 +1056,17 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pi-row, .pi-gen { position: relative; }
 .pi-row > [hidden] { display: none; }
 .pi-row > .pi-photos, .pi-gen > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 34px; min-height: 32px; }
-.crep-rt .sec-del { position: static; vertical-align: middle; width: 26px; height: 26px; font-size: 13px; }
+.crep-pw > .sec-del { opacity: .3; transition: opacity .12s; flex: none; }
+.crep-pw:hover > .sec-del, .crep-pw:focus-within > .sec-del { opacity: 1; }
+@media (hover: none) { .crep-pw > .sec-del { opacity: 1; } }
+.crep-rt .sec-del, .crep-pw > .sec-del { position: static; vertical-align: middle; width: 26px; height: 26px; font-size: 13px; }
 .crep-rt .crep-opt { vertical-align: middle; }
+/* The color of a cell: a small button in its corner. */
+.crep-t td:not(.crep-rt) { position: relative; }
+.crep-fill { position: absolute; top: 3px; inset-inline-end: 3px; z-index: 2; width: 18px; height: 18px; padding: 0; border: 1px solid #94a3b8; border-radius: 50%; cursor: pointer; opacity: .35; transition: opacity .12s; background: conic-gradient(#fff 0 25%, #f6b73c 0 50%, #43b06a 0 75%, #e05252 0); }
+.crep-t td:hover > .crep-fill, .crep-t td:focus-within > .crep-fill, .crep-fill:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .crep-fill { width: 26px; height: 26px; opacity: .8; } }
+.crep-dot { display: inline-block; width: 16px; height: 16px; border: 1px solid #94a3b8; border-radius: 4px; vertical-align: -3px; margin-inline-end: 8px; }
 @media (pointer: coarse) { .sec-del { width: 38px; height: 38px; } .crep-rt .sec-del { width: 34px; height: 34px; } .pi-row > .pi-photos, .pi-gen > .pi-photos, .pi-row.pi-hd > .pi-top { padding-inline-end: 42px; min-height: 40px; } }
 .crep-undo { position: sticky; top: 8px; z-index: 6; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
 .crep-undo .crep-colors { gap: 4px; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
@@ -5985,6 +5994,8 @@ html.fm-lock { overflow: hidden; }
       if (t.requests.length) { await G.docs.update(id, t.requests, live.rev); live = CDoc.fromDoc(await G.docs.get(id)); }
       // Colors: the red text ({{ }}) made red in the file, and text taken out of red made black.
       const creq = CDoc.colorRequests(work, live);
+      // The cells' colors. Their text is read again after, as its color may have changed too.
+      const freq = CDoc.fillRequests(work, live); if (freq.length) { creq.push(...freq); st.again = true; }
       if (creq.length) await G.docs.update(id, creq, live.rev);
       const r = cur(); if (!r) return;
       r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now(); st.live = live;
@@ -6014,7 +6025,7 @@ html.fm-lock { overflow: hidden; }
       const L = s.l['t' + i] = { o: [], r: {} }; meta.base[i] = b.base;
       b.rows.forEach((row) => {
         const x = { n: String(row.c.length) }; if (row.up && row.up.length) x.up = row.up.join(',');
-        row.c.forEach((c, ci) => { if (c.ro) return; if (c.x) x['c' + ci] = c.x; if (c.x !== c.b) meta.b[i + '.' + row.id + '.' + ci] = c.b; });
+        row.c.forEach((c, ci) => { if (c.f) x['f' + ci] = c.f; if (c.ro) return; if (c.x) x['c' + ci] = c.x; if (c.x !== c.b) meta.b[i + '.' + row.id + '.' + ci] = c.b; });
         L.o.push(row.id); L.r[row.id] = x;
       });
     });
@@ -6038,7 +6049,11 @@ html.fm-lock { overflow: hidden; }
             // A split row: its topic is under the row above it, as where it was split.
             if (x.up) { row.up = x.up.split(',').map(Number).filter((c) => row.c[c]); row.up.forEach((c) => { row.c[c].hid = true; let j = rows.length - 1; while (j > 0 && rows[j].c[c] && rows[j].c[c].hid) j--; const h = rows[j] && rows[j].c[c]; if (h) h.rs = (h.rs || 1) + 1; }); }
           } else if (!x.up) delete row.up;
-          row.c.forEach((c, ci) => { if (!c.ro) c.x = x['c' + ci] || ''; });
+          row.c.forEach((c, ci) => {
+            if (!c.ro) c.x = x['c' + ci] || '';
+            // A chosen color; when it is no longer there, it was written to the file.
+            const f = x['f' + ci]; if (/^#[0-9a-f]{6}$/.test(f || '')) c.f = f; else if (c.f) { c.bg = c.f; delete c.f; }
+          });
           rows.push(row);
         });
         tb.rows = rows;
@@ -6596,6 +6611,60 @@ html.fm-lock { overflow: hidden; }
     st.undo = st.undo || {}; st.undo.before = null; (st.undo.stack = st.undo.stack || []).push([before, snap()]);
     save(); updateRepView(name); scheduleRepSync(name, 800); toast('הסעיף נמחק');
   }
+  // The row of column titles under a table's title row (the first row of a table with no title is a section by itself).
+  const repIsCols = (rows, g, ri) => { const v = rows[ri].c.filter((c) => !c.hid); return !!g.head && ri === g.at + 1 && v.length > 1 && v.every((c) => c.bold && CDoc.plain(c.x || '').trim() && !/\n/.test(c.x)); };
+  // One row alone. what: how the question names it.
+  function repDelRow(name, i, ri, what) {
+    const r = clientRep(name), tb = r && r.blocks && r.blocks[i]; if (!tb || tb.t !== 'tbl' || !tb.rows[ri]) return;
+    if (tb.rows.length < 2) { repDelTable(name, i); return; }
+    if (!confirm('למחוק את ' + (what || 'השורה') + '? היא תימחק גם מקובץ ה-Google Docs')) return;
+    repEdited(name, () => { tb.rows.splice(ri, 1); });
+  }
+  // An action on the site's text, as one step of "ביטול פעולה".
+  function repEdited(name, fn) {
+    const st = repSt(name), r = clientRep(name);
+    const snap = () => ({ docId: r.docId, blocks: clone(r.blocks), ok: r.review && r.review.ok ? Object.keys(r.review.ok) : [], sig: '' }), before = snap();
+    fn(); st.undo = st.undo || {}; st.undo.before = null; (st.undo.stack = st.undo.stack || []).push([before, snap()]);
+    save(); const pg = $('.crep-page', content()); if (pg && pg.dataset.name === name) pg.dataset.sig = '';
+    updateRepView(name); if (repCo && repCo.name === name) repCo.h.touch(); scheduleRepSync(name, 800);
+  }
+  // The color of one cell, in the colors the reports have. The row is found by its id: it may move while the menu is open.
+  function repFillMenu(name, btn) {
+    const [i, ri, ci] = btn.dataset.fill.split('.').map(Number), cell = (id) => { const tb = (clientRep(name).blocks || [])[i], row = tb && tb.rows && tb.rows.find((x) => x.id === id); return row && row.c[ci]; };
+    const id = clientRep(name).blocks[i].rows[ri].id, now = CDoc.fillOf(cell(id)) || '#ffffff';
+    mbMenu(btn, CDoc.FILLS.map((f) => ({ html: `<button type="button" class="mb-mi" data-mi="${CDoc.FILLS.indexOf(f)}"><span class="crep-dot" style="background:${f.bg}"></span>${f.name}${f.bg === now ? ' ✓' : ''}</button>`,
+      fn: () => { const c = cell(id); if (c && CDoc.fillOf(c) !== f.bg) repEdited(name, () => { c.f = f.bg; }); } })), { align: 'end', title: 'צבע הקובייה' });
+  }
+  // A heading (or any paragraph) outside the tables: its text is taken out of the file. The empty line stays there, as
+  // Google Docs does not let the line before a table be deleted, and it lets the action be undone. del: not shown any more.
+  function repDelPara(name, i) {
+    const r = clientRep(name), b = r && r.blocks && r.blocks[i]; if (!b || b.t !== 'p' || b.ro) return;
+    const t = CDoc.plain(b.x || '').replace(/\s+/g, ' ').trim();
+    if (t && !confirm('למחוק את ' + (b.h || b.bold ? 'שורת הכותרת' : 'השורה') + ' "' + (t.length > 60 ? t.slice(0, 59) + '…' : t) + '"?\n\nהיא תימחק גם מקובץ ה-Google Docs.')) return;
+    repEdited(name, () => { b.x = ''; b.del = true; });
+    toast('השורה נמחקה');
+  }
+  // A table of one row (a title in a frame): Google Docs deletes it only as a whole table.
+  async function repDelTable(name, i) {
+    const st = repSt(name), r0 = clientRep(name), tb = r0 && r0.blocks && r0.blocks[i]; if (!tb || tb.t !== 'tbl' || tb.rows.length !== 1 || st.moving) return;
+    if (!confirm('למחוק את השורה? זו השורה היחידה בטבלה, ולכן הטבלה כולה תימחק, גם מקובץ ה-Google Docs, עם התמונות שבה.\n\nאי אפשר לבטל את זה באתר, רק מהיסטוריית הגרסאות ב-Google Docs.')) return;
+    const id = tb.rows[0].id; st.moving = true;
+    try {
+      if (!(await repPicFlush(name))) return;
+      const ok = await repPicOp(name, async (lv, docId) => {
+        const r = clientRep(name), now = r.blocks[i]; if (!now || now.t !== 'tbl' || now.rows.length !== 1 || now.rows[0].id !== id) throw new Error('הטבלה השתנתה בינתיים. נסו שוב');
+        await G.docs.update(docId, CDoc.dropTable(lv, i), lv.rev);
+        const live = CDoc.fromDoc(await G.docs.get(docId));
+        r.blocks.splice(i, 1); r.gen = CDoc.shape(live);
+        // What was already checked: a paragraph is known by its place, and those after the table moved up.
+        const rv = repReview(r); if (rv) rv.ok = Object.fromEntries(Object.keys(rv.ok).map((k) => { const m = /^p(\d+)$/.exec(k); return [m && +m[1] > i ? 'p' + (m[1] - 1) : k, true]; }));
+      }, 'השורה לא נמחקה');
+      if (!ok) return;
+      if (st.undo) { st.undo.stack = []; st.undo.before = null; }
+      save(); const pg = $('.crep-page', content()); if (pg && pg.dataset.name === name) { pg.dataset.sig = ''; updateRepView(name); }
+      toast('השורה נמחקה');
+    } finally { st.moving = false; }
+  }
   const picItem = (file, w, left) => ({ uid: 'n' + CDoc.rid(), blob: file, url: URL.createObjectURL(file), w, left });
   // The place of a picture in the file: 'block' or 'block.row.column'.
   function repPicWhere(live, id) {
@@ -7087,7 +7156,7 @@ html.fm-lock { overflow: hidden; }
     const r = clientRep(name);
     if (!r || !r.docId) return 'none';
     if (!r.blocks) return 'load|' + r.docId;
-    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + (row.up ? '^' : '') + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '') + (c.rs > 1 ? 'v' + c.rs : '')).join(',')).join('/')
+    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + (row.up ? '^' : '') + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '') + (c.rs > 1 ? 'v' + c.rs : '') + CDoc.fillOf(c)).join(',')).join('/')
       : b.t + (b.ro ? 'r' : '') + (b.h || '') + (b.x || b.b ? '' : 'e')).join(';');
   }
   const darkBg = (hex) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 140; };
@@ -7120,10 +7189,10 @@ html.fm-lock { overflow: hidden; }
     const okBtn = (key, title) => rv ? (rv.ok[key] ? '<span class="crep-ok" title="נבדק">✓</span>' : `<button type="button" class="crep-keep" data-keep="${esc(key)}" title="${title || 'להשאיר כמו בדוח הקודם'}">✓ להשאיר</button>`) : '';
     if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
     if (b.t === 'p') {
-      if (!b.x && !b.b && !b.ro) return `<div class="crep-pics crep-fl" data-pics="${i}"></div>`; // empty paragraphs stay in the file; only their floating pictures are shown here
+      if (!b.x && (!b.b || b.del) && !b.ro) return `<div class="crep-pics crep-fl" data-pics="${i}"></div>`; // empty paragraphs stay in the file; only their floating pictures are shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
       if (b.ro) return `<div class="crep-ro pic${hc}" title="פסקה עם תמונה באמצע הטקסט או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${b.x ? fmtHtml(b.x) : ''}</div><span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
-      const ta = `<div class="crep-pw"><div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה וקו תחתון">⋯</button></div>`;
+      const ta = `<div class="crep-pw"><div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה, קו תחתון ומחיקה">⋯</button><button type="button" class="sec-del" data-delpara="${i}" title="${b.h || b.bold ? 'מחיקת שורת הכותרת' : 'מחיקת השורה'} (גם מהקובץ)" aria-label="מחיקת השורה">🗑</button></div>`;
       if (!rv) return ta;
       if (b.h) {
         const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
@@ -7137,11 +7206,11 @@ html.fm-lock { overflow: hidden; }
     const rowCls = (r, ri) => [rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? 'crep-new' : '', isSubR(r) ? 'crep-sub' : '', tnum[ri] % 2 === 0 ? 'crep-alt' : ''].filter(Boolean).join(' ');
     const rows = b.rows.map((r, ri) => `<tr${rowCls(r, ri) ? ` class="${rowCls(r, ri)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
-      const style = c.bg ? ` style="background:${esc(c.bg)};${darkBg(c.bg) ? 'color:#fff' : ''}"` : '';
+      const bg = CDoc.fillOf(c), style = bg ? ` style="background:${esc(bg)};${darkBg(bg) ? 'color:#fff' : ''}"` : '';
       const inner = c.ro ? `<div class="crep-ro pic" title="תא עם תמונה באמצע הטקסט, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${fmtHtml(c.x)}</div><span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
         : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"${ci && !r.c.slice(ci + 1).some((x) => !x.hid) ? ' data-canadd' : ''}></div></div>`;
-      return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}</td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button>${b.rows.length > 1 ? `<button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button>` : ''}</span>${b.rows.length > 1 ? `<button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקת הסעיף (גם מהקובץ)" aria-label="מחיקת הסעיף">🗑</button>` : ''}</td></tr>`).join('');
+      return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}<button type="button" class="crep-fill" data-fill="${i}.${ri}.${ci}" title="צבע הקובייה: לבן, כתום, ירוק או אדום (גם בקובץ)" aria-label="צבע הקובייה"></button></td>`;
+    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button><button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button></span><button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקה (גם מהקובץ)" aria-label="מחיקה">🗑</button></td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t" data-tb="${i}"><colgroup>${(b.rows[0] ? b.rows[0].c : []).map((c, k) => `<col data-c="${k}">`).join('')}<col></colgroup><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -7333,7 +7402,7 @@ html.fm-lock { overflow: hidden; }
       const undo = editUndo({
         root: page, st: (st.undo = st.undo || {}), model: true, buttons: () => $$('.crep-page [data-undo]').filter((b) => b.closest('.crep-page').dataset.name === name),
         take: () => { const c = clientRep(name); if (!c || !c.blocks) return null; const ok = c.review && c.review.ok ? Object.keys(c.review.ok) : []; const blocks = clone(c.blocks);
-          return { docId: c.docId, blocks, ok, sig: JSON.stringify([c.docId, ok, blocks.map((b) => (b.t === 'tbl' ? b.rows.map((x) => [x.id, x.c.map((y) => y.x)]) : b.x))]) }; },
+          return { docId: c.docId, blocks, ok, sig: JSON.stringify([c.docId, ok, blocks.map((b) => (b.t === 'tbl' ? b.rows.map((x) => [x.id, x.c.map((y) => y.x), x.c.map(CDoc.fillOf)]) : b.x))]) }; },
         apply: (b, a) => {
           const c = clientRep(name); if (!c || !c.blocks || c.docId !== b.docId) return false;
           const put = CDoc.revert(c.blocks, b.blocks, a.blocks);
@@ -7421,7 +7490,9 @@ html.fm-lock { overflow: hidden; }
             { label: '↕ העברת הסעיף למקום אחר...', fn: () => setTimeout(() => mbMenu(ob, [{ label: '⤒ ראשון', disabled: sec.g === free[0], fn: to(free[0].at) }]
               .concat(free.filter((x) => x !== sec.g).map((x) => ({ label: 'אחרי: ' + repSecName(x), disabled: x === up, fn: to(x.at + x.n) }))), { align: 'end', title: 'העברת "' + repSecName(sec.g) + '" עם התמונות:' }), 0) }];
         };
-        if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : []), { align: 'end' }); return; }
+        const dp = !hid && $('[data-delpara]', scope);
+        if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : [], dp ? [{ sep: true }, { label: '🗑 ' + dp.title, fn: () => repDelPara(name, +dp.dataset.delpara) }] : []), { align: 'end' }); return; }
+        const rows = clientRep(name).blocks[bi].rows, isTitle = !!sec && sec.g.head && ri === sec.g.at, isCols = !!sec && (sec.g.fixed || repIsCols(rows, sec.g, ri));
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
           { sep: true }, ...fmtItems, { sep: true }, picItem,
@@ -7432,7 +7503,7 @@ html.fm-lock { overflow: hidden; }
           inSec(1) ? { label: '▼ הזזת השורה למטה בתוך הסעיף', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') } : null,
           has('[data-delrow]') ? { sep: true } : null,
           sec && !sec.g.fixed && sec.g.n > 1 ? { label: '🗑 מחיקת הסעיף כולו, עם התמונות', fn: () => repDelSection(name, bi, ri) } : null,
-          has('[data-delrow]') ? { label: sec && sec.g.n > 1 ? '🗑 מחיקת השורה הזו בלבד' : '🗑 מחיקת השורה', fn: go('[data-delrow]') } : null,
+          has('[data-delrow]') ? { label: isTitle ? '🗑 מחיקת שורת הכותרת בלבד' : isCols ? '🗑 מחיקת ראש הטבלה' : sec && sec.g.n > 1 ? '🗑 מחיקת השורה הזו בלבד' : '🗑 מחיקת השורה', fn: () => repDelRow(name, bi, ri, isTitle ? 'שורת הכותרת' : isCols ? 'שורת ראש הטבלה' : '') } : null,
         ].filter(Boolean), { align: 'end' });
       }, true);
       box.addEventListener('click', (e) => {
@@ -7476,17 +7547,30 @@ html.fm-lock { overflow: hidden; }
           const btn = $(`[data-mvrow="${i}.${j}.${d}"]`, el); if (btn) btn.focus();
           return;
         }
+        const fl = e.target.closest('[data-fill]'); if (fl) { repFillMenu(name, fl); return; }
+        const dp = e.target.closest('[data-delpara]'); if (dp) { repDelPara(name, +dp.dataset.delpara); return; }
         const add = e.target.closest('[data-addrow]'), del = e.target.closest('[data-delrow]');
         if (!add && !del) return;
         const cur = clientRep(name); if (!cur || !cur.blocks) return;
-        // The 🗑 beside a section deletes all of it (a split row: only itself).
-        if (del && del.matches('.sec-del')) { const [bi, rn] = del.dataset.delrow.split('.').map(Number), s = repGroup(cur.blocks, bi, rn); if (s && s.g.n > 1 && (rn === s.g.at || (s.g.head && (s.g.n === 2 || rn === s.g.at + 1)))) { repDelSection(name, bi, rn); return; } }
-        const [i, ri] = (add || del).dataset[add ? 'addrow' : 'delrow'].split('.').map(Number);
+        // The 🗑 beside a section deletes all of it (a split row: only itself). Beside its title row it asks which of the two,
+        // and beside the row of column titles it deletes that row alone.
+        if (del) {
+          const [bi, rn] = del.dataset.delrow.split('.').map(Number), s = repGroup(cur.blocks, bi, rn), rows = s && cur.blocks[bi].rows, g = s && s.g;
+          if (!s) return;
+          const cols = g.fixed ? !g.head : repIsCols(rows, g, rn), title = g.head && rn === g.at;
+          if (cols) { repDelRow(name, bi, rn, 'שורת ראש הטבלה'); return; }
+          if (title && g.n > 1 && g.n < rows.length) {
+            mbMenu(del, [{ label: '🗑 מחיקת שורת הכותרת בלבד', fn: () => repDelRow(name, bi, rn, 'שורת הכותרת') }, { label: '🗑 מחיקת הסעיף כולו, עם התמונות', fn: () => repDelSection(name, bi, rn) }], { align: 'end' });
+            return;
+          }
+          if (!title && g.n > 1 && (rn === g.at || (g.head && (g.n === 2 || rn === g.at + 1))) && g.n < rows.length) { repDelSection(name, bi, rn); return; }
+          repDelRow(name, bi, rn, title ? 'שורת הכותרת' : ''); return;
+        }
+        const [i, ri] = add.dataset.addrow.split('.').map(Number);
         const tb = cur.blocks[i]; if (!tb || tb.t !== 'tbl') return;
-        if (add) { const nr = CDoc.newRow(tb.rows[ri]); tb.rows.splice(ri + 1, 0, nr); const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true; }
-        else { if (tb.rows.length < 2 || !confirm('למחוק את השורה? היא תימחק גם מקובץ ה-Google Docs')) return; tb.rows.splice(ri, 1); }
+        const nr = CDoc.newRow(tb.rows[ri]); tb.rows.splice(ri + 1, 0, nr); const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true;
         save(); renderClientRep(el, name); scheduleRepSync(name, 1500);
-        if (add) { const ta = $(`textarea[data-u^="${i}.${ri + 1}."]`, el); if (ta) ta.focus(); }
+        const ta = $(`textarea[data-u^="${i}.${ri + 1}."]`, el); if (ta) ta.focus();
       });
     }
   }
