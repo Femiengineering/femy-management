@@ -4356,7 +4356,8 @@ html.fm-lock { overflow: hidden; }
     location.hash = 'folder/' + encodeURIComponent(m[1]);
   }, true);
   document.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-mailpick]'); if (!a) return;
+    // Only a task's link (it carries the task's id): a report's box of recipients is data-mailpick with no value.
+    const a = e.target.closest('[data-mailpick]'); if (!a || !a.dataset.mailpick) return;
     e.preventDefault(); e.stopPropagation();
     const t = byId(db.tasks, a.dataset.mailpick); if (t) tlPick(t);
   }, true);
