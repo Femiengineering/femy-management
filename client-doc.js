@@ -157,11 +157,19 @@
   }
 
   // ---------- The site's model ----------
+  // A short name for the document as it was loaded: the same at every user who loaded the same content.
+  function shape(live) {
+    const s = JSON.stringify(live.blocks.map((b) => (b.t === 'tbl' ? b.rows.map((r) => r.cells.map((c) => c.text)) : [b.t, b.text])));
+    let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(36) + s.length.toString(36);
+  }
+  // The rows' ids come from the content too, so two users who load the file and edit it together have the same rows.
   function toModel(live) {
-    return live.blocks.map((b) => {
+    const g = shape(live);
+    return live.blocks.map((b, i) => {
       if (b.t === 'p') return { t: 'p', h: b.h, x: b.text, b: b.text, ro: b.ro || undefined, bold: b.bold || undefined };
       if (b.t === 'tbl') {
-        const rows = b.rows.map((r) => ({ id: rid(), c: r.cells.map(cellModel) }));
+        const rows = b.rows.map((r, ri) => ({ id: g + '-' + i + '-' + ri, c: r.cells.map(cellModel) }));
         return { t: 'tbl', rows, base: rows.map((r) => r.id) };
       }
       return { t: 'x' };
@@ -436,7 +444,7 @@
     return any;
   }
 
-  const api = { revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
+  const api = { shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

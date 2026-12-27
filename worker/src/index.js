@@ -60,8 +60,16 @@
 //   AI_ALLOWED                  who may use it, by the Google account connected on the site: emails, or @domain
 //   GET  /ai/status             { configured }
 //   POST /ai/messages           { token, request } -> Claude's answer (Messages API)
+//
+// Live editing (src/live.js, live-edit.js): a room for every report or summary that is open on the site, so the users
+// who have it open see each other's changes as they are typed. For the same devices as /data/*.
+//   GET  /live/status           { ok } the rooms are there
+//   GET  /live/ws?room=         a WebSocket; a browser cannot add headers to it, so the device key is its second
+//                               subprotocol: ['femy-live', <device key>]
 
 import DP from '../../drive-protocols.js';
+
+export { LiveRoom } from './live.js';
 
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const GOOGLE_REVOKE = 'https://oauth2.googleapis.com/revoke';
@@ -85,11 +93,21 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const path = new URL(req.url).pathname;
     try {
+      if (req.method === 'GET' && path === '/live/ws') {
+        const room = new URL(req.url).searchParams.get('room') || '';
+        const key = (req.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((x) => x.trim())[1] || '';
+        if (!env.LIVE) return reply(404, { error: 'no_live' });
+        if (req.headers.get('Upgrade') !== 'websocket' || !/^[\w.:-]{3,200}$/.test(room)) return reply(400, { error: 'bad_room' });
+        const denied = await dataDenied(env, new Request(req.url, { headers: { Authorization: 'Bearer ' + key } }));
+        if (denied) return reply(...denied);
+        return env.LIVE.get(env.LIVE.idFromName(room)).fetch('https://live/', { headers: { Upgrade: 'websocket' } });
+      }
       // The company's data goes only to a device connected with one of the company's Google accounts.
-      if (path.startsWith('/data/') || path === '/api/sync-data') {
+      if (path.startsWith('/data/') || path === '/live/status' || path === '/api/sync-data') {
         const denied = await dataDenied(env, req);
         if (denied) return reply(...denied);
       }
+      if (req.method === 'GET' && path === '/live/status') return env.LIVE ? reply(200, { ok: true }) : reply(404, { error: 'no_live' });
       if (req.method === 'GET' && path === '/data/drive') {
         const d = await env.TOKENS.get('sync:drive');
         if (!d) return reply(404, { error: (await syncError(env)) || 'no_data' });

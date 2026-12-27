@@ -28,6 +28,15 @@ crons = ["*/15 * * * *"]
 binding = "TOKENS"
 id = "d81ec9722bd445079855e960e2e363a2"
 
+# עריכה משותפת בלייב (src/live.js): חדר לכל דוח או סיכום שפתוח באתר. נוצר לבד בפרסום, וכלול בתוכנית החינמית.
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "LiveRoom"
+
+[[migrations]]
+tag = "live-1"
+new_sqlite_classes = ["LiveRoom"]
+
 # GOOGLE_CLIENT_SECRET ו-ENC_KEY הם סודות. הם לא נכתבים בקובץ הזה, אלא עם:
 # זום (docs/ZOOM-SETUP.md): ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET הם סודות, נכנסים עם wrangler secret put.
 # ZOOM_USER (רשות, תחת [vars]): המשתמש בזום שעל שמו נפתחות הפגישות.

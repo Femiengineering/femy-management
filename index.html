@@ -1051,6 +1051,14 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pi-phpos { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
 .pv-gdoc { font-size: 12px; }
 .pv-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; font-size: 13px; }
+/* Live editing: who else has the document open, and the field each one is in. */
+.co-bar { display: none; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.co-bar.on { display: flex; }
+.pv-form > .co-bar { grid-column: 1 / -1; position: sticky; top: 0; z-index: 6; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 8px; padding: 6px 10px; }
+.crep-undo .co-bar { margin-inline-start: 8px; }
+.co-who { background: var(--co, #7c3aed); color: #fff; border-radius: 999px; padding: 1px 10px; font-weight: 600; }
+.co-at { outline: 2px solid var(--co, #7c3aed) !important; outline-offset: 1px; }
+.co-tag { position: absolute; z-index: 5; background: var(--co, #7c3aed); color: #fff; font-size: 11px; line-height: 16px; padding: 0 7px; border-radius: 6px; pointer-events: none; white-space: nowrap; }
 .pv-bar b { font-size: 14px; }
 /* Protocol form: the form on the right, a fixed live preview on the left (on top on narrow screens). */
 .modal.wide.with-pv { max-width: 1480px; }
@@ -2300,6 +2308,7 @@ html.fm-lock { overflow: hidden; }
   <script src="sheet-sync.js"></script>
   <script src="task-share.js"></script>
   <script src="client-doc.js"></script>
+  <script src="live-edit.js"></script>
   <script src="drive-protocols.js"></script>
   <script src="ledger-xlsx.js"></script>
   <script src="gantt-file.js"></script>
@@ -2699,6 +2708,84 @@ html.fm-lock { overflow: hidden; }
     G.onChange(() => { if (G.silent()) psSync(); });
   }
 
+  // ---------- Live editing ----------
+  // Two users (or more) who have the same report or summary open edit it together: what one types shows at the others
+  // while it is typed, in the same document. live-edit.js merges and connects; here are the editors' two sides:
+  // the document as a snapshot (take), and putting the merged one into the page without moving the user's cursor (put).
+  const LE = window.FemyLive;
+  const coColor = (n) => ['#7c3aed', '#db2777', '#0891b2', '#ea580c', '#4d7c0f'][Math.abs(Number(n) || 0) % 5];
+  // Whether the server has live rooms. Asked again when an editor is opened, until it has.
+  let coServer = null, coAsked = 0;
+  async function coLink() {
+    const key = (G.deviceKey && G.deviceKey()) || '';
+    if (SYNC && key) {
+      for (let i = 0; coServer !== true && Date.now() - coAsked > 60000 && i < 2; i++) {
+        try { coServer = (await syncReq('/live/status')).ok; coAsked = Date.now(); }
+        catch (e) { if (e && e.code) { coServer = false; coAsked = Date.now(); } else await new Promise((r) => setTimeout(r, 1500)); }
+      }
+      if (coServer) return { url: SYNC.replace(/^http/, 'ws') + '/live/ws', key };
+    }
+    if (!G.silent()) return null;
+    let dev = ''; try { dev = localStorage.getItem('femy-live-dev') || ''; if (!dev) localStorage.setItem('femy-live-dev', dev = LE.rid()); } catch (e) { dev = dev || LE.rid(); }
+    return { store: coStore, dev };
+  }
+  const coIds = {}; // the device's file, by name
+  const coStore = {
+    list: (prefix, since) => G.drive.shared.list(prefix, since),
+    read: (id) => G.drive.shared.read(id),
+    write: async (name, text) => {
+      if (!coIds[name]) coIds[name] = ((await G.drive.shared.find(name)) || {}).id || '';
+      try { const f = await G.drive.shared.write(name, new Blob([text], { type: 'application/json' }), coIds[name]); coIds[name] = f.id; return f; } catch (e) { if (e && e.status === 404) coIds[name] = ''; throw e; }
+    },
+  };
+  // Opens the document for editing together; o as in FemyLive.open. The returned handle works from the first moment.
+  function coOpen(o) {
+    const h = { s: null, closed: false, peers: [] };
+    h.touch = () => { if (h.s) h.s.touch(); };
+    h.leader = () => !h.s || h.s.leader();
+    h.merged = () => (h.s ? h.s.merged : 0);
+    h.remove = () => { h.closed = true; if (h.s) h.s.remove(); };
+    h.close = () => { h.closed = true; if (h.s) h.s.close(); };
+    if (!PSHARE || !LE || db.demo) return h;
+    coLink().then((link) => {
+      if (!link || h.closed) return;
+      h.s = LE.open(Object.assign({ name: psWho() || 'משתמש', hold: coHold }, o, { link, peers: (l) => { h.peers = l; o.peers(l); } }));
+    }).catch(() => {});
+    return h;
+  }
+  // Not in the middle of composing a letter, or while a menu of a row is open (it works on the row's place).
+  let coComposing = false;
+  document.addEventListener('compositionstart', () => { coComposing = true; }, true);
+  document.addEventListener('compositionend', () => { coComposing = false; }, true);
+  const coHold = () => coComposing || !!mbMenuEl;
+  // A new text in a field, with the user's cursor and marking staying on the same letters.
+  function coSet(f, v) {
+    if (f.value === v) return;
+    const on = document.activeElement === f && typeof f.selectionStart === 'number', was = rtRaw(f), a = f.selectionStart, b = f.selectionEnd, dir = f.selectionDirection, top = f.scrollTop;
+    f.value = v;
+    if (!on) return;
+    const now = rtRaw(f), x = LE.mapPos(was, now, a);
+    f.setSelectionRange(x, b === a ? x : LE.mapPos(was, now, b), dir); f.scrollTop = top;
+  }
+  function coBar(el, peers) {
+    if (!el) return;
+    const names = {}; peers.forEach((p) => { names[p.name] = p; });
+    el.classList.toggle('on', peers.length > 0);
+    el.innerHTML = peers.length ? '👥 ' + Object.values(names).map((p) => `<span class="co-who" style="--co:${coColor(p.n)}">${esc(p.name === psWho() ? p.name + ' (חלון נוסף)' : p.name)}</span>`).join(' ') + ' עורך איתך עכשיו. השינויים מופיעים אצל כולם תוך כדי כתיבה'.replace('עורך', Object.keys(names).length > 1 ? 'עורכים' : 'עורך') : '';
+  }
+  // Marks the fields the others are in. find(at): the field of a place another editor reported.
+  function coMarks(root, peers, find) {
+    $$('.co-tag', root).forEach((x) => x.remove());
+    $$('.co-at', root).forEach((x) => { x.classList.remove('co-at'); x.style.removeProperty('--co'); });
+    peers.forEach((p) => {
+      const f = p.at && find(p.at); if (!f || !f.offsetParent) return;
+      f.classList.add('co-at'); f.style.setProperty('--co', coColor(p.n));
+      const t = document.createElement('span'); t.className = 'co-tag'; t.textContent = '✎ ' + p.name; t.style.setProperty('--co', coColor(p.n));
+      f.parentNode.classList.add('rt-host'); f.parentNode.appendChild(t);
+      t.style.top = Math.max(0, f.offsetTop - 12) + 'px'; t.style.left = f.offsetLeft + 8 + 'px';
+    });
+  }
+
   // ---------- Shared settings and projects (local mode) ----------
   // Like the protocols, the settings and the projects are kept in one file in the company's Drive ("נתוני מערכת
   // הניהול/settings.json" beside protocols.json), so every user sees the same settings: the mail recipients and how
@@ -2861,7 +2948,11 @@ html.fm-lock { overflow: hidden; }
         if (!has || ssSig(l) !== ssSig(r.v)) changes.set(k, r.v);
       });
       if (changes.size) {
+        // The client's report open here is already the latest, with what everyone is typing (repCo): it stays.
+        const kept = repCo && clientRep(repCo.name);
         ssApply(changes); localChanged = true;
+        const got = kept && clientRep(repCo.name);
+        if (got && got !== kept && got.docId === repCo.docId && (got.gen || '0') === repCo.gen) { got.blocks = kept.blocks; got.review = kept.review; }
         const now = ssEntries();
         changes.forEach((v, k) => { if (now.has(k)) ss.snap.set(k, ssSig(now.get(k))); else ss.snap.delete(k); });
       }
@@ -5719,6 +5810,13 @@ html.fm-lock { overflow: hidden; }
     const rep = clientRep(name);
     if (!rep || !rep.docId || !CDoc || !GOOGLE) return;
     if (st.busy) { st.again = true; return; }
+    // Edited together: one of the editors writes to the file for all (two who add the same row would add it twice).
+    // The others' changes get to it at once, and its "written" comes back (repCoTake: @meta).
+    if (repFollows(name) && !o.reload) {
+      if (!o.interactive) return;
+      for (let i = 0; i < 30 && repFollows(name); i++) { const r = clientRep(name); if (r && r.blocks && CDoc.isClean(r.blocks)) { toast('הדוח מסונכרן עם הקובץ'); return; } await new Promise((res) => setTimeout(res, 500)); }
+      if (st.busy) { st.again = true; return; }
+    }
     if (!o.interactive && !G.silent()) { st.wait = true; updateRepView(name); return; }
     st.busy = true; st.wait = false; updateRepView(name);
     const id = rep.docId;
@@ -5726,7 +5824,7 @@ html.fm-lock { overflow: hidden; }
     try {
       if (o.interactive) await G.token();
       let live = CDoc.fromDoc(await G.docs.get(id));
-      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; if (st.undo) { st.undo.stack = []; st.undo.before = null; } save(); };
+      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.gen = CDoc.shape(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; if (st.undo) { st.undo.stack = []; st.undo.before = null; } save(); };
       if (!rep.blocks || o.reload) {
         loadAnew();
         const r0 = cur(); if (r0 && applyNewDates(r0)) { save(); st.again = true; }
@@ -5783,6 +5881,106 @@ html.fm-lock { overflow: hidden; }
       if (st.again) { st.again = false; scheduleRepSync(name, 2500); }
     }
   }
+  // ---------- The client's file, edited together (see "Live editing") ----------
+  // Snapshot: the paragraphs' texts ('u<block>'), the parts already checked ('ok:<part>'), and a list per table
+  // ('t<block>') with its rows' cells ('c<column>'). '@meta' is only the leader's: what is not in the file yet.
+  let repCo = null; // { name, docId, gen, h, base }
+  const repFollows = (name) => !!(repCo && repCo.name === name && repCo.h.peers.length && !repCo.h.leader());
+  const repCoKind = (k) => (/^(u|c)\d+$/.test(k) ? 'text' : 'atom');
+  function repCoTake(name) {
+    const r = clientRep(name), s = { f: {}, l: {} }, meta = { b: {}, base: {} };
+    ((r && r.blocks) || []).forEach((b, i) => {
+      if (b.t === 'p') { if (!b.ro) { if (b.x) s.f['u' + i] = b.x; if (b.x !== b.b) meta.b[i] = b.b; } return; }
+      if (b.t !== 'tbl') return;
+      const L = s.l['t' + i] = { o: [], r: {} }; meta.base[i] = b.base;
+      b.rows.forEach((row) => {
+        const x = { n: String(row.c.length) }; if (row.up && row.up.length) x.up = row.up.join(',');
+        row.c.forEach((c, ci) => { if (c.ro) return; if (c.x) x['c' + ci] = c.x; if (c.x !== c.b) meta.b[i + '.' + row.id + '.' + ci] = c.b; });
+        L.o.push(row.id); L.r[row.id] = x;
+      });
+    });
+    const rv = repReview(r); if (rv) { s.f['@rv'] = '1'; Object.keys(rv.ok).forEach((k) => { s.f['ok:' + k] = '1'; }); }
+    if (repFollows(name)) { if (repCo.meta) s.f['@meta'] = repCo.meta; } else repCo && (repCo.meta = s.f['@meta'] = JSON.stringify(meta));
+    return s;
+  }
+  function repCoPut(name, m, was) {
+    const r = clientRep(name); if (!r || !r.blocks) return;
+    const el = content(), page = $('.crep-page', el), st = repSt(name), a = document.activeElement;
+    const typing = !!(page && a && page.contains(a) && a.dataset.u), at = typing ? repCoCursor(name) : '', sel = typing ? [rtRaw(a), a.selectionStart, a.selectionEnd, a.getBoundingClientRect().top] : null;
+    const go = () => {
+      Object.keys(m.f).concat(Object.keys(was.f)).forEach((k) => { const x = /^u(\d+)$/.exec(k), b = x && r.blocks[+x[1]]; if (b && b.t === 'p' && !b.ro) b.x = m.f[k] || ''; });
+      Object.keys(m.l).forEach((k) => {
+        const tb = r.blocks[+k.slice(1)], L = m.l[k]; if (!tb || tb.t !== 'tbl' || !L.o.length) return;
+        const old = new Map(tb.rows.map((x) => [x.id, x])), rows = [];
+        L.o.forEach((id) => {
+          const x = L.r[id]; let row = old.get(id);
+          if (!row) {
+            row = { id, c: Array.from({ length: Math.min(60, Number(x.n) || 1) }, () => ({ x: '', b: '' })) };
+            // A split row: its topic is under the row above it, as where it was split.
+            if (x.up) { row.up = x.up.split(',').map(Number).filter((c) => row.c[c]); row.up.forEach((c) => { row.c[c].hid = true; let j = rows.length - 1; while (j > 0 && rows[j].c[c] && rows[j].c[c].hid) j--; const h = rows[j] && rows[j].c[c]; if (h) h.rs = (h.rs || 1) + 1; }); }
+          } else if (!x.up) delete row.up;
+          row.c.forEach((c, ci) => { if (!c.ro) c.x = x['c' + ci] || ''; });
+          rows.push(row);
+        });
+        tb.rows = rows;
+      });
+      const rv = repReview(r);
+      if (rv) { if (!m.f['@rv'] && was.f['@rv']) r.review = null; else Object.keys(m.f).forEach((k) => { if (k.startsWith('ok:')) rv.ok[k.slice(3)] = true; }); }
+      // What the leader has written to the file.
+      if (m.f['@meta'] && m.f['@meta'] !== was.f['@meta'] && repFollows(name)) {
+        repCo.meta = m.f['@meta'];
+        try {
+          const w = JSON.parse(repCo.meta), b0 = (k, x) => (typeof w.b[k] === 'string' ? w.b[k] : x);
+          r.blocks.forEach((b, i) => {
+            if (b.t === 'p' && !b.ro) b.b = b0(i, b.x);
+            else if (b.t === 'tbl') { if (Array.isArray(w.base[i])) b.base = w.base[i].map(String); b.rows.forEach((row) => row.c.forEach((c, ci) => { if (!c.ro) c.b = b0(i + '.' + row.id + '.' + ci, c.x); })); }
+          });
+        } catch (e) { /* ignore */ }
+      }
+    };
+    if (st.undoFn) st.undoFn.remote(go); else go();
+    clearTimeout(st.coSave); st.coSave = setTimeout(() => { save(); if (!repFollows(name) && !CDoc.isClean(r.blocks)) scheduleRepSync(name, 2500); }, 700);
+    if (!page || page.dataset.name !== name) return;
+    if (typing) { const u = repUnit(r.blocks, a.dataset.u); if (u && !u.ro && page.dataset.sig.startsWith(repSig(name) + '|')) coSet(a, u.x); }
+    updateRepView(name);
+    if (typing && !a.isConnected) { // drawn anew: back to the same cell, at the same height on the screen
+      const f = repCoField(name, at);
+      if (f) { f.focus({ preventScroll: true }); const now = rtRaw(f); f.setSelectionRange(LE.mapPos(sel[0], now, sel[1]), LE.mapPos(sel[0], now, sel[2])); window.scrollBy(0, f.getBoundingClientRect().top - sel[3]); }
+    } else if (typing) growTa(a);
+    repCoShow();
+  }
+  const repCoCursor = (name) => {
+    const a = document.activeElement, r = clientRep(name); if (!a || !a.dataset || !a.dataset.u || !a.closest('.crep-page') || !r || !r.blocks) return '';
+    const [i, ri, ci] = a.dataset.u.split('.'); const row = ri != null && r.blocks[i] && r.blocks[i].rows && r.blocks[i].rows[ri];
+    return ri == null ? i : row ? [i, row.id, ci].join('.') : '';
+  };
+  const repCoField = (name, at) => {
+    const r = clientRep(name), [i, id, ci] = String(at).split('.'); if (!/^\d+$/.test(i) || !r || !r.blocks || (ci != null && !/^\d+$/.test(ci))) return null;
+    const ri = id == null ? -1 : ((r.blocks[i] || {}).rows || []).findIndex((x) => x.id === id); if (id != null && ri < 0) return null;
+    return $(`.crep-page textarea[data-u="${id == null ? i : [i, ri, ci].join('.')}"]`);
+  };
+  const repCoShow = () => {
+    const page = $('.crep-page', content()); if (!page) return;
+    const l = repCo && repCo.name === page.dataset.name ? repCo.h.peers : [];
+    coBar($('[data-cobar]', page), l); coMarks(page, l, (at) => repCoField(page.dataset.name, at));
+  };
+  const repCoOn = () => { const k = currentView() === 'client' ? repRouteKey() : null, r = k && clientRep(k), page = $('.crep-page', content()); return page && r && r.docId && r.blocks && page.dataset.name === k && $('.crep', page) ? { name: k, docId: r.docId, gen: r.gen || '0' } : null; };
+  // Called when the report is drawn, and by itself: opens the shared editing of what is on the screen, and closes it after.
+  function repCoWatch() {
+    const w = repCoOn();
+    if (repCo && (!w || w.name !== repCo.name || w.docId !== repCo.docId || w.gen !== repCo.gen)) { const c = repCo; c.h.close(); repCo = null; }
+    if (!w || repCo) { if (repCo) repCoShow(); return; }
+    const c = repCo = Object.assign(w, { meta: '' });
+    c.h = { peers: [], leader: () => true, close: () => {}, touch: () => {} };
+    c.h = coOpen({
+      room: 'r:' + c.docId + ':' + c.gen, fresh: true, kind: repCoKind, take: () => repCoTake(c.name), put: (m, was) => repCoPut(c.name, m, was), cursor: () => repCoCursor(c.name),
+      alive: () => { if (repCo === c) { const x = repCoOn(); if (x && x.name === c.name && x.docId === c.docId && x.gen === c.gen) return true; setTimeout(repCoWatch); } return false; },
+      // The one who wrote to the file left: whoever is first now goes on.
+      peers: () => { if (repCo !== c) return; repCoShow(); const r = clientRep(c.name); if (!repFollows(c.name) && r && r.blocks && !CDoc.isClean(r.blocks)) scheduleRepSync(c.name, 2500); },
+    });
+  }
+  window.addEventListener('hashchange', () => setTimeout(repCoWatch));
+
   // ---------- Previews that follow the editing: the preview moves to the text being edited, and marks it ----------
   // The same in every editor of a report or a summary (the site's reports and summaries, and the client's files).
   const pvNorm = (s) => String(s == null ? '' : s).replace(/\{\{|\}\}|\*\*|\^\^/g, '').replace(/[\s ‎‏‪-‮]+/g, ' ').trim();
@@ -6421,7 +6619,7 @@ html.fm-lock { overflow: hidden; }
         : !r.blocks ? `<div class="card card-pad crep-empty">${st.busy ? 'טוען את התוכן מהקובץ...' : st.err ? `<p class="cl-behind">${esc(st.err)}</p>` : GOOGLE ? 'צריך להתחבר לחשבון Google כדי לטעון את הקובץ.' : 'החיבור ל-Google לא הוגדר באתר.'}
           ${!st.busy && GOOGLE ? '<div style="margin-top:10px"><button type="button" class="btn primary" data-repsync>⬇️ טעינת התוכן מהקובץ</button></div>' : ''}</div>`
         : `${st.conflict ? `<div class="card card-pad crep-warn">⚠ המבנה של הקובץ שונה ישירות ב-Google Docs, ולכן השינויים מהאתר לא נכתבו אליו. לחצו "טעינה מחדש" כדי לטעון את הקובץ כמו שהוא עכשיו (שינויים מהאתר שעוד לא נכתבו יימחקו).</div>` : ''}
-          <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button></div>
+          <div class="crep-undo"><button type="button" class="btn sm" data-undo ${((st.undo || {}).stack || []).length ? '' : 'disabled'} title="ביטול הפעולה האחרונה בעריכה. לחיצה נוספת מבטלת את הפעולה שלפניה">↩ ביטול פעולה</button><span class="co-bar" data-cobar></span></div>
           <div class="hint crep-tip">עורכים כאן את הטקסט של הדוח, וכל שינוי נכתב לקובץ אוטומטית תוך כמה שניות. בכפתור ⋯ שליד כל שורה: פיצול שורה, הוספה, הזזה ומחיקה. צבע טקסט: מסמנים טקסט ולוחצים על A האדום או A השחור שבצד השורה, על B להדגשה או על U לקו תחתון. העיצוב, התמונות והצבעים נשארים בקובץ כמו שהם; פסקאות ריקות לא מוצגות כאן.</div>
           ${rvw ? (() => { const parts = repParts(r.blocks); const done = parts.filter((k) => rvw.ok[k]).length;
             return `<div class="card card-pad crep-review"><div><b>דוח חדש מהדוח הקודם${rvw.from ? ' (' + esc(rvw.from) + ')' : ''}:</b> כל סעיף נטען כמו שהיה. עוברים על הסעיפים, ולכל אחד לוחצים "✓ להשאיר" או עורכים אותו (עריכה מסמנת אותו כנבדק). הסעיפים שעוד לא נבדקו מסומנים בצהוב.</div>
@@ -6490,7 +6688,10 @@ html.fm-lock { overflow: hidden; }
           return true;
         },
       });
+      st.undoFn = undo;
       $$('[data-undo]', page).forEach((b) => b.addEventListener('click', undo));
+      ['input', 'click', 'focusin'].forEach((ev) => box.addEventListener(ev, () => { if (repCo) repCo.h.touch(); }));
+      setTimeout(repCoWatch);
       box.addEventListener('input', (e) => {
         const ta = e.target.closest('textarea[data-u]'); if (!ta) return;
         const cur = clientRep(name); const u = cur && repUnit(cur.blocks, ta.dataset.u); if (!u) return;
@@ -11966,6 +12167,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if ((proto.draftRows || []).length) { p.items = proto.draftRows.map((i) => Object.assign({}, i)); protoAskSetup(p.template, prev, [], askDone0); }
       else p.items = protoAskSetup(p.template, prev, p.items || [], askDone0);
     }
+    p.items = (p.items || []).map((i, n) => (i.rid ? i : Object.assign({}, i, { rid: 's' + n }))); // the same ids at everyone who opens it
     let rec = proto; // the saved record: a new one is created by the first save while typing
     if (!proto && prev) ['participants', 'status'].forEach((k) => { if (!p[k] && prev[k]) p[k] = prev[k]; });
     if (!proto && prev && prev.copies && !p.copies) p.copies = prev.copies;
@@ -11982,6 +12184,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     openModal(proto ? 'עריכת ' + PROTO_TPL[p.template].label : 'פרוטוקול חדש', `
       <div class="pv-pane"><div class="pv-bar"><b>👁️ תצוגה מקדימה</b><span class="hint">המסמך כפי שיודפס, על נייר החברה. מתעדכן תוך כדי עריכה.</span><span class="spacer" style="flex:1"></span><span class="hint pv-gdoc" id="gdocState" data-id="${esc(proto ? proto.id : '')}">${protoGdocHtml(proto) + protoPdfHtml(proto)}</span><button type="button" class="btn sm" data-preview>הסתרה</button></div><iframe title="תצוגה מקדימה" data-pvframe></iframe></div>
       <div class="pv-form">
+      <div class="co-bar" data-cobar></div>
       <div class="field"><label>תבנית</label><select class="input" name="template">${PROTO_TPL_KEYS.map((k) => `<option value="${k}" ${k === p.template ? 'selected' : ''}>${esc(PROTO_TPL[k].label)}</option>`).join('')}</select></div>
       <div class="field"><label>תאריך</label><input class="input" type="date" name="date" required value="${esc(p.date)}"></div>
       <div class="field"><label>פרויקט</label><select class="input" name="projectId">${projectOptions(p.projectId, 'כללי / ללא פרויקט')}</select></div>
@@ -12226,7 +12429,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const s = (prev.subject || '').trim() || (prev._drive ? (prev._drive.name || '') : protoAutoSubject(prev));
       return s ? { s, date: prev.date || '', no: prev.reportNo || '' } : null;
     };
-    const persist = (data, auto) => {
+    // others: only the other users' changes are saved (they write them to the Google Docs file themselves).
+    const persist = (data, auto, others) => {
       data.pdfName = ''; // the files' name is always the subject and the date
       const sf = subjSrc(); if (sf) data.subjFrom = sf;
       const raw = readProtoItems();
@@ -12251,11 +12455,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (pjPick && pickLink) setProjectGdoc(pjPick, pickLink);
       else if (pick && pjPick && pick !== projGdoc(pjPick, protoKind(rec))) { pjPick.gdocId = pick; delete pjPick.gdocManual; }
       if (formPath) { rec.pathFolder = formPath.folder; if (formPath.docId) rec.pathDocId = formPath.docId; else delete rec.pathDocId; }
-      if (auto) rec.editing = { by: (me && me.name) || (localSession && localSession.name) || '', at: Date.now() }; else delete rec.editing;
+      if (others) { /* stays */ } else if (auto) rec.editing = { by: (me && me.name) || (localSession && localSession.name) || '', at: Date.now() }; else delete rec.editing;
       delete rec.live;
       if (photoPending.size) photoKeep(protoPhotoIds(rec).concat(protoPhotoIds({ items: rec.draftRows }), protoPhotoIds(rec.prevSnap)));
       save();
-      protoGdocSync(rec, !auto);
+      if (!others) coMine = Date.now();
+      // The file is written by whoever types; one who wrote it lately writes it again, so an older text does not stay in it.
+      if (!others || Date.now() - coMine < 30000) protoGdocSync(rec, !auto);
       return rec;
     };
     // "Template from another project": that project's latest report / summary of this template (here or in Drive)
@@ -12447,6 +12653,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       clearTimeout(autoT); autoT = null;
       if (autoGone || autoGen !== modalGen || !$('#modalBg').classList.contains('show')) return;
       persist(modalData(), !now); dirty = false; autoSaved = !now;
+      coStart();
       const id = rec && rec.id;
       if (id) document.querySelectorAll('#gdocState, [data-gdocst]').forEach((el) => { if (!el.dataset.id) el.dataset.id = id; });
       if (id) gdocShow(id);
@@ -12469,7 +12676,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     modalBeforeClose = () => true;
     // What is being typed reaches the other users while it is typed (rec.live), before "שמירה": they see the
     // document as it is now, marked "<name> מקליד עכשיו". It is not saved: closing without saving takes it away.
-    if (proto && liveOf(proto)) toast(liveOf(proto).by + ' עורך את המסמך הזה עכשיו. השינויים שלו יופיעו אצלך אחרי שישמור');
+    if (proto && liveOf(proto)) toast(liveOf(proto).by + ' עורך את המסמך הזה עכשיו. אתם עורכים יחד');
     let liveT = null;
     const liveGen = modalGen;
     const liveRec = () => (rec && db.protocols.includes(rec) ? rec : rec ? byId(db.protocols, rec.id) : null);
@@ -12487,18 +12694,107 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     body.addEventListener('input', queueLive);
     body.addEventListener('change', queueLive);
     modalOnClose = () => {
-      clearTimeout(liveT);
+      clearTimeout(liveT); clearTimeout(coT); if (co) co.close();
       // Changes still waiting (or saved while typing): saved now, and the Google Docs file updated at once.
       if (!autoGone && (autoT || dirty || autoSaved)) { try { autoRun(true); } catch (e) {} render(); return; }
       const r = liveRec(); if (r && r.live) { delete r.live; save(); render(); }
     };
+    // ---------- Edited together with the others who have it open ----------
+    let co = null, coT = null, coMine = 0;
+    const CO_SKIP = ['pdfName', 'tplFrom', 'tplDoc', 'gdocPick', 'gdocPaste'];
+    const CO_ATOM = new Set(['template', 'projectId', 'date', 'reportNo', 'genPhotoPos', 'genPhotoScale', 'split', 'head', 'photoPos', 'photoScale', '_fromPrev', 'rid']);
+    const coKind = (k) => (k === 'photos' || k === 'genPhotos' ? 'ids' : k[0] === '@' || CO_ATOM.has(k) ? 'atom' : 'text');
+    const coRows = (items) => { const L = { o: [], r: {} }; items.forEach((i) => { const r = Object.assign({}, i); delete r.rid; L.o.push(i.rid); L.r[i.rid] = r; }); return L; };
+    const coItems = (s) => { const L = (s.l || {}).items || { o: [], r: {} }; return L.o.map((id) => Object.assign({}, L.r[id], { rid: id })); };
+    const coDone = new Set(); // "copy / skip" answered by the others, for topics this form does not ask about
+    const coTake = () => {
+      const f = namedFields(CO_SKIP), items = [];
+      $$('#protoItems .pi-row', body).forEach((row) => { const it = {}; $$('[data-k]', row).forEach((x) => { if (x.value) it[x.dataset.k] = x.value; }); if (it.rid) items.push(it); });
+      if (formPath) f['@path'] = JSON.stringify([formPath.folder || '', formPath.docId || '']);
+      new Set([...coDone, ...(protoAsk ? protoAsk.done : []), ...Array.from(fieldDone, (k) => 'f:' + k)]).forEach((k) => { f['@ask:' + k] = '1'; });
+      return { f, l: { items: coRows(items) } };
+    };
+    const coField = (at) => {
+      const i = at.indexOf('|'), rid = at.slice(0, i), k = at.slice(i + 1); if (!/^\w+$/.test(k)) return null;
+      if (!rid) return $(`[name="${k}"]`, body);
+      const row = coRow(rid); return row && $(`[data-k="${k}"]`, row);
+    };
+    const coRow = (rid) => { const x = $$('#protoItems [data-k="rid"]', body).find((y) => y.value === rid); return x ? x.closest('.pi-row') : null; };
+    const coCursor = () => {
+      const a = document.activeElement; if (!a || !body.contains(a)) return '';
+      if (a.dataset.k) { const r = $('[data-k="rid"]', a.closest('.pi-row')); return r ? r.value + '|' + a.dataset.k : ''; }
+      return a.name ? '|' + a.name : '';
+    };
+    const coShow = () => { coBar($('[data-cobar]', body), co ? co.peers : []); coMarks(body, co ? co.peers : [], coField); };
+    // The merged document into the form: only what is different, field by field.
+    const coPut = (m, was) => undo.remote(() => {
+      const d = LE.diff(was, m) || {}, F = d.f || {}, form = $('#modalForm');
+      const change = (sel, v) => { if (v == null || sel.value === v || !Array.from(sel.options).some((o) => o.value === v)) return false; sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); return true; };
+      const tplNew = change(tplSel, F.template), pjNew = change(projSel, F.projectId);
+      if (tplNew || pjNew) { ++driveTry; ++tplTry; ++tdTry; }
+      Object.keys(F).forEach((k) => {
+        if (k.startsWith('@ask:')) {
+          const q = k.slice(5), fd = /^f:/.test(q), set = fd ? fieldDone : protoAsk ? protoAsk.done : coDone, x = fd ? q.slice(2) : q;
+          if (F[k]) set.add(x); else { set.delete(x); coDone.delete(q); }
+        } else if (k === '@path') {
+          try { const a = JSON.parse(F[k] || 'null'); formPath = a ? { folder: a[0], docId: a[1] } : formPath; pathKind = false; drawPath(); } catch (e) { /* ignore */ }
+        }
+      });
+      // Changing the template or the project fills other fields by itself: then every field is put as it is in the document.
+      Object.keys(tplNew || pjNew ? Object.assign(namedFields(CO_SKIP), F) : F).forEach((k) => { if (k[0] === '@' || k === 'template' || k === 'projectId') return; const x = form.elements[k]; if (x && 'value' in x && body.contains(x)) coSet(x, m.f[k] || ''); });
+      // The rows: in place when only texts changed, drawn anew when rows were added, moved, deleted, or their photos changed.
+      const L = (d.l || {}).items, asks = Object.keys(F).some((k) => k.startsWith('@ask:'));
+      const plain = (id) => { const row = L.r[id] && coRow(id); return row && Object.keys(L.r[id]).every((k) => { const x = $(`[data-k="${k}"]`, row); return x && x.type !== 'hidden'; }); };
+      if (tplNew || pjNew || asks || (L && (L.o || !Object.keys(L.r).every(plain)))) {
+        const a = document.activeElement, at = coCursor(), sel = a && a.dataset.k && typeof a.selectionStart === 'number' ? [rtRaw(a), a.selectionStart, a.selectionEnd] : null;
+        const boxes = [body, form].map((x) => [x, x.scrollTop]), row0 = sel && a.closest('.pi-row').getBoundingClientRect().top;
+        drawProtoItems(curTpl, coItems(m));
+        const f = sel && coField(at);
+        if (f) { f.focus({ preventScroll: true }); const now = rtRaw(f); f.setSelectionRange(LE.mapPos(sel[0], now, sel[1]), LE.mapPos(sel[0], now, sel[2])); }
+        fitAll(); boxes.forEach(([x, y]) => { x.scrollTop = y; });
+        // The row being typed in stays where it is on the screen, also when rows were added above it.
+        if (f) { const by = f.closest('.pi-row').getBoundingClientRect().top - row0, sc = body.scrollHeight > body.clientHeight + 2 ? body : form; if (Math.abs(by) > 1) sc.scrollTop += by; }
+      } else if (L) Object.keys(L.r).forEach((id) => { const row = coRow(id); Object.keys(L.r[id]).forEach((k) => coSet($(`[data-k="${k}"]`, row), L.r[id][k])); });
+      if (F.genPhotos != null || F.genPhotoPos != null || F.genPhotoScale != null) drawGenPhotos();
+      if (F.participants != null) drawTeamPick(); else if (F.emailTo != null) drawMailPick();
+      if (asks || F.generalStatus != null) drawFieldAsks();
+      if (pdfInp) { const data = modalData(); delete data.pdfName; pdfInp.value = protoAutoPdfName(Object.assign({}, p, data)); }
+      fitAll(); schedulePreview(); coShow(); coPhotos(0);
+      // Kept here too when this user also wrote in the document, so an older copy never goes over the others' text.
+      if (coMine && !autoT) { clearTimeout(coT); coT = setTimeout(() => { if (!autoGone && autoGen === modalGen && !autoT) persist(modalData(), true, true); }, 2500); }
+    });
+    // A photo another user has just added gets here a little after its place in the report.
+    let coPhT = null;
+    const coPhotos = (n) => {
+      clearTimeout(coPhT); if (!body.isConnected || autoGen !== modalGen) return;
+      const miss = $$('img[data-photo]', body).filter((x) => !x.getAttribute('src'));
+      if (n && miss.length) { fillPhotos(body); schedulePreview(); }
+      if (n < 20 && (miss.length || !n)) coPhT = setTimeout(() => coPhotos(n + 1), n ? 4000 : 1500);
+    };
+    const coStart = () => {
+      if (co || !rec || autoGone || autoGen !== modalGen) return;
+      co = coOpen({
+        room: 'p:' + String(rec.id).replace(/[^\w.:-]/g, '_'), at: rec.updatedAt, kind: coKind, take: coTake, put: coPut, cursor: coCursor, peers: () => setTimeout(coShow),
+        alive: () => autoGen === modalGen && body.isConnected && $('#modalBg').classList.contains('show'),
+        gone: (by) => { autoGone = true; clearTimeout(autoT); autoT = null; clearTimeout(coT); co.close(); toast((by || 'משתמש אחר') + ' מחק את ' + delKind(), 5000);
+          const id = rec && rec.id; db.protocols = db.protocols.filter((x) => x.id !== id); save(); closeModal(true); render(); },
+      });
+    };
+    ['input', 'change', 'click', 'focusin'].forEach((ev) => body.addEventListener(ev, () => { if (co) co.touch(); }));
+    new MutationObserver(() => { if (co && co.peers.length && !$('.co-tag', body)) coShow(); }).observe($('#protoItems', body), { childList: true });
     // Undo, at the top of the window: the texts, the topics and their photos, and the answers to "copy / skip".
     const undoTake = () => {
       const s = { tpl: curTpl, pid: projSel.value, f: namedFields(['template', 'projectId', 'pdfName', 'tplFrom', 'tplDoc', 'gdocPick', 'gdocPaste']), items: readProtoItems(), done: protoAsk ? Array.from(protoAsk.done) : [], fd: Array.from(fieldDone) };
       s.sig = JSON.stringify(s); s.ask = protoAsk; s.prev = prev;
       return s;
     };
-    modalUndoOn(undoTake, (s) => {
+    const undo = modalUndoOn(undoTake, (s, a) => {
+      // Edited together: only this user's action is taken back, and what the others wrote since stays.
+      if (co && co.merged()) {
+        const snap = (x) => ({ f: x.f, l: { items: coRows(x.items) } }), now = coTake(); Object.keys(now.f).forEach((k) => { if (k[0] === '@') delete now.f[k]; });
+        const m = LE.merge(snap(a), now, snap(s), { kind: coKind, mineWins: false });
+        s = Object.assign({}, s, { f: Object.assign({}, s.f, Object.fromEntries(Object.keys(s.f).map((k) => [k, m.f[k] || '']))), items: coItems(m) });
+      }
       const box = $('#modalBody'), form = $('#modalForm'), at = [box.scrollTop, form.scrollTop];
       // Another template / project was chosen: back to the one before, through the form's own handling.
       if (curTpl !== s.tpl) { tplSel.value = s.tpl; tplSel.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -12521,7 +12817,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const delTop = $('#modalDelTop'); delTop.style.display = ''; delTop.textContent = '🗑 מחיקת ' + delKind(); delTop.onclick = () => delBtn.click();
     delBtn.dataset.note = 'המסמך יימחק לכל המשתמשים. קובץ ה-Google Docs של הפרויקט לא נמחק.';
     modalDelete = () => {
-      autoGone = true; clearTimeout(autoT); autoT = null;
+      autoGone = true; clearTimeout(autoT); autoT = null; if (co) co.remove();
       if (rec) db.protocols = db.protocols.filter((x) => x.id !== rec.id);
       if (proto) db.protocols = db.protocols.filter((x) => x.id !== proto.id);
       save(); render(); toast(delKind().replace(/^ה/, '') + ' נמחק');
@@ -12693,6 +12989,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (prev && !prev._tpl) ['participants', 'location', 'status', 'copies'].forEach((k) => { const f = $(`[name="${k}"]`, body); if (f && prev[k] && (!f.value.trim() || (k === 'copies' && ['משתתפים', 'המזמין, הקבלן וניהול הפרויקט'].includes(f.value.trim())))) f.value = prev[k]; });
       drawFieldAsks();
     });
+    coStart();
     // After the project / template listeners above have refilled the participants.
     projSel.addEventListener('change', () => { teamAdding = false; drawTeamPick(); });
     // A new meeting summary starts with the name of the project's previous summary that finished editing, its date
@@ -12770,7 +13067,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         delete cur[n]._fromPrev;
       } else if (copy) {
         const j = photoJoin(prevIt.photos, prevIt.photoPos, cur[n].photos, cur[n].photoPos);
-        cur[n] = Object.assign({}, prevIt, j);
+        cur[n] = Object.assign({}, prevIt, j, { rid: cur[n].rid });
         if (!j.photos) { delete cur[n].photos; delete cur[n].photoScale; }
         if (!j.photoPos) delete cur[n].photoPos;
         delete cur[n]._fromPrev;
@@ -13031,7 +13328,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     on('bold', (f) => { if (!f || !boldToggle(f)) toast('סמנו קודם את הטקסט להדגשה, ואז לחצו על B'); });
     on('und', (f) => { if (!f || !undToggle(f)) toast('סמנו קודם את הטקסט לקו תחתון, ואז לחצו על U'); });
   }
-  function drawProtoItems(tpl, items) {
+  function drawProtoItems(tpl, items0) {
+    // Every row has an id of its own (rid), so a row is the same row at everyone who edits the document together.
+    const rids = new Set();
+    const items = items0.map((i) => { const id = i.rid && !rids.has(i.rid) ? i.rid : LE.rid(); rids.add(id); return Object.assign({}, i, { rid: id }); });
     const t = PROTO_TPL[tpl];
     const box = $('#protoItems');
     const fields = t.cols.filter((c) => c[0] !== 'topic');
@@ -13083,6 +13383,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // The rows of the topic that row i is in: [first, end).
     const groupOf = (cur, i) => { let a = i; while (a > 0 && cur[a].split) a--; let b = a + 1; while (b < cur.length && cur[b].split) b++; return [a, b]; };
     $$('.pi-row', box).forEach((row, n) => {
+      const rid = items[n].rid; // photos take a while: the row may be in another place by then
       // A topic moves with its split rows; a split row moves inside its topic (to the top: it takes the topic).
       const move = (d) => {
         let cur = readProtoItems();
@@ -13172,7 +13473,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         cur.splice(n, 1); drawProtoItems(tpl, cur);
         box.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      const setPhotos = (fn, swap) => { const cur = readProtoItems(); const ids = fn(photoIds(cur[n].photos)); const pos = photoPosAfter(cur[n].photos, cur[n].photoPos, ids, swap); if (pos) cur[n].photoPos = pos; else delete cur[n].photoPos; if (ids.length) cur[n].photos = ids.join(','); else { delete cur[n].photos; delete cur[n].photoPos; delete cur[n].photoScale; } drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true })); };
+      const setPhotos = (fn, swap) => { const cur = readProtoItems(); const n = cur.findIndex((x) => x.rid === rid); if (n < 0) return; const ids = fn(photoIds(cur[n].photos)); const pos = photoPosAfter(cur[n].photos, cur[n].photoPos, ids, swap); if (pos) cur[n].photoPos = pos; else delete cur[n].photoPos; if (ids.length) cur[n].photos = ids.join(','); else { delete cur[n].photos; delete cur[n].photoPos; delete cur[n].photoScale; } drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true })); };
       $$('[data-phsz]', row).forEach((b) => b.addEventListener('click', () => {
         const cur = readProtoItems(); const v = Math.max(20, Math.min(150, photoScaleOf(cur[n]) + Number(b.dataset.phsz)));
         if (v === 100) delete cur[n].photoScale; else cur[n].photoScale = String(v);
@@ -18479,7 +18780,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     };
     ['beforeinput', 'input', 'change', 'click', 'focusin'].forEach((n) => { if (!o.model || n === 'input' || n === 'click') o.root.addEventListener(n, on, true); });
     st.last = o.take(); show();
-    return () => {
+    // Another user's change, put in by fn: not an action of this user, so it is not undone here.
+    undo.remote = (fn) => { settle(); st.busy = true; try { fn(); } finally { st.busy = false; st.last = o.take(); show(); } };
+    return undo;
+    function undo() {
       settle();
       st.busy = true;
       try {
@@ -18487,13 +18791,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         while (!done && st.stack.length) { const [b, a] = st.stack.pop(); done = o.apply(b, a) !== false; }
         toast(done ? 'הפעולה האחרונה בוטלה' : 'אין פעולה לביטול');
       } finally { st.busy = false; st.last = o.take(); show(); }
-    };
+    }
   }
   // The undo button at the top of the form window.
   function modalUndoOn(take, apply) {
     const b = $('#modalUndo'), gen = modalGen;
     const undo = editUndo({ root: $('#modalBody'), st: {}, take: () => (gen === modalGen ? take() : null), apply, buttons: () => (gen === modalGen ? [b] : []) });
     b.style.display = ''; b.onclick = undo;
+    return undo;
   }
   const namedFields = (skip) => { const f = {}; $$('#modalBody [name]').forEach((x) => { if (!skip || !skip.includes(x.name)) f[x.name] = x.value; }); return f; };
   const setNamedFields = (f) => Object.keys(f).forEach((k) => { const x = $(`#modalBody [name="${k}"]`); if (x && x.value !== f[k]) x.value = f[k]; });
