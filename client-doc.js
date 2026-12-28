@@ -5,11 +5,12 @@
 // הסנכרון דו-כיווני ברמת התא: מה ששונה באתר נכתב לקובץ, ומה ששונה ישירות בקובץ (ולא באתר) נטען לאתר.
 //
 // The site's model of a document (stored per client):
-//   blocks: [ { t: 'p', h, x, b, ro } | { t: 'tbl', rows: [{ id, c: [{ x, b, ro, sp, rs, hid, bg, bold }], up }], base: [rowId] } | { t: 'x' } ]
+//   blocks: [ { t: 'p', h, x, b, ro } | { t: 'tbl', rows: [{ id, c: [{ x, b, ro, sp, rs, hid, bg, bold }], up, hz }], base: [rowId] } | { t: 'x' } ]
 //   x: the text as edited on the site, b: the text as it was in the document at the last sync.
 //   Red text is written {{...}} inside x and b (line by line), as in the site's other reports and summaries; it is
 //   red in the document. Bold text is **...** and underlined text ^^...^^, in the same way. A row with up: [columns] is a split row ("פיצול שורה"): those cells are merged with the
 //   row above it in the document (the same topic over two rows).
+//   hz on a row or a paragraph: hidden ("הסתר סעיף"), faded on the site and left out of the PDF.
 //   Lines are separated by '\n' (inside a top-level paragraph they are soft line breaks, inside a cell they are paragraphs).
 (function (root) {
   'use strict';
@@ -176,7 +177,7 @@
       if (el.sectionBreak) return;
       if (el.paragraph) {
         const p = readParagraph(el.paragraph);
-        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, bullet: p.bullet, imgs: p.imgs, fl: p.fl, s: p.s, par: Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: false } }))), end: p.end, filled: p.filled });
+        blocks.push({ t: 'p', h: p.h, ro: p.ro, lines: p.lines, text: markUnit(p.lines), bold: p.bold, bullet: p.bullet, imgs: p.imgs, fl: p.fl, s: p.s, par: Object.assign({}, ...p.imgs.map((id) => ({ [id]: { s: p.s, e: p.end + 1, side: p.side, only: p.only, alone: false } }))), end: p.end, stop: el.endIndex, filled: p.filled });
       } else if (el.table) blocks.push(readTable(el));
       else blocks.push({ t: 'x' });
     });
@@ -645,6 +646,91 @@
     return out.sort((x, y) => y.at - x.at).map((x) => x.req);
   }
 
+  // ---------- Hidden parts: shown (faded) while editing on the site, left out of the PDF ----------
+  // hz: true on a row or a paragraph of the site's model. The file itself keeps them, as it is where they are edited.
+  const hasHidden = (blocks) => (blocks || []).some((b) => b.hz || (b.t === 'tbl' && b.rows.some((r) => r.hz)));
+  // The parts that can be hidden, each with what it is known by when the file is read anew: its text, the section it is in,
+  // its place in the section (k) and in the document (i, r).
+  function hideUnits(blocks) {
+    const out = [], sq = (t) => plain(t || '').replace(/\s+/g, ' ').trim();
+    (blocks || []).forEach((b, i) => {
+      if (b.t === 'p') out.push({ u: b, i, t: sq(b.x) });
+      else if (b.t === 'tbl') groups(b.rows).forEach((g, q) => { for (let k = 0; k < g.n; k++) { const row = b.rows[g.at + k]; out.push({ u: row, i, r: g.at + k, k, q, s: sq(g.name), t: row.c.map((c) => (c.hid ? '' : sq(c.x))).join('|') }); } });
+    });
+    return out;
+  }
+  const hideList = (blocks) => hideUnits(blocks).filter((x) => x.u.hz).map((x) => (x.r == null ? { i: x.i, t: x.t } : { i: x.i, r: x.r, k: x.k, s: x.s, t: x.t }));
+  // Finds the parts of a list in a model -> { hit: [unit], lost: [names] }.
+  function findHidden(blocks, list) {
+    const all = hideUnits(blocks), used = new Set(), hit = [], lost = [], sect = new Map();
+    all.forEach((x) => { if (x.r != null && x.s) sect.set(x.s, (sect.get(x.s) || new Set()).add(x.i + '.' + x.q)); });
+    const far = (e, x) => Math.abs(x.i - e.i) * 1000 + Math.abs((x.r || 0) - (e.r || 0)), bare = (t) => !/[^|\s]/.test(t);
+    const same = [
+      (e, x) => x.t === e.t && (x.s || '') === (e.s || '') && (!bare(e.t) || !far(e, x) || (!!e.s && x.k === e.k && sect.get(e.s).size === 1)),
+      (e, x) => !bare(e.t) && x.t === e.t && all.filter((y) => y.t === e.t && (y.r == null) === (e.r == null)).length === 1,
+      (e, x) => e.r != null && !!e.s && x.s === e.s && x.k === e.k && sect.get(e.s).size === 1,
+    ];
+    let left = list || [];
+    same.forEach((ok) => {
+      left = left.filter((e) => {
+        const c = all.filter((x) => !used.has(x) && (x.r == null) === (e.r == null) && ok(e, x)).sort((a, b) => far(e, a) - far(e, b))[0];
+        if (c) { used.add(c); hit.push(c); } return !c;
+      });
+    });
+    // An empty line that is no longer there has nothing to hide.
+    left.forEach((e) => { if (e.r != null || !bare(e.t)) lost.push((e.s || e.t.replace(/\|/g, ' ')).trim().slice(0, 60)); });
+    return { hit, lost: Array.from(new Set(lost)) };
+  }
+  // Marks the parts of a list as hidden in a model that was just read from the file. -> the names of those not found
+  function putHidden(blocks, list) { const f = findHidden(blocks, list); f.hit.forEach((x) => { x.u.hz = true; }); return f.lost; }
+  // Where the hidden parts are in a document: by the site's model of it (blocks), or by a list kept from it. -> { at: [{ i, r }], lost }
+  function hiddenAt(live, blocks, list) {
+    if (blocks && sameStruct(blocks, live)) {
+      const at = [];
+      blocks.forEach((b, i) => { if (b.t === 'p') { if (b.hz) at.push({ i }); } else if (b.t === 'tbl') b.rows.forEach((row) => { const r = row.hz ? b.base.indexOf(row.id) : -1; if (r >= 0) at.push({ i, r }); }); });
+      return { at, lost: [] };
+    }
+    const f = findHidden(toModel(live), blocks ? hideList(blocks) : list);
+    return { at: f.hit.map((x) => (x.r == null ? { i: x.i } : { i: x.i, r: x.r })), lost: f.lost };
+  }
+  // One row can be hidden alone when no cell of its own goes on into the rows below it.
+  const canHideRow = (row) => row.c.some((c) => !c.hid && !(c.rs > 1)) && !row.c.some((c) => !c.hid && c.rs > 1);
+  // The requests that take the hidden parts out of a document (a temporary copy, for the PDF). null: a merged cell
+  // is partly hidden, so it can't be done.
+  function hideRequests(live, at) {
+    const out = [], by = new Map(); at.forEach((x) => by.set(x.i, (by.get(x.i) || new Set()).add(x.r == null ? -1 : x.r)));
+    const gone = (i) => { const b = live.blocks[i]; return !!b && b.t === 'tbl' && by.has(i) && by.get(i).size >= b.rows.length; };
+    // The last parts first, so that the places of the others stay as they were read.
+    for (const i of Array.from(by.keys()).sort((a, b) => b - a)) {
+      const b = live.blocks[i], set = by.get(i); if (!b) continue;
+      if (b.t === 'p') {
+        (b.fl || []).forEach((id) => out.push({ deletePositionedObject: { objectId: id } }));
+        // The line itself goes too, but not the one before a table or a section break: Google Docs does not allow it.
+        let e = b.stop, n = i + 1; while (gone(n) && live.blocks[n].start === e) { e = live.blocks[n].stop; n++; }
+        const nx = live.blocks[n];
+        if (!b.bg && nx && nx.t === 'p' && nx.s === e) { out.push(cut(b.s, b.stop)); continue; }
+        if (b.stop - 1 > b.s) out.push(cut(b.s, b.stop - 1));
+        if (b.bullet) out.push({ deleteParagraphBullets: { range: { startIndex: b.s, endIndex: b.s + 1 } } });
+        continue;
+      }
+      if (b.t !== 'tbl') continue;
+      if (gone(i)) { out.push(...dropTable(live, i)); continue; }
+      const start = { index: b.start }, free = new Set();
+      for (const r of set) for (let c = 0; c < b.rows[r].cells.length; c++) {
+        const x = b.rows[r].cells[c]; if (x.hid || !(x.rs > 1)) continue;
+        for (let k = 0; k < x.rs; k++) { if (!set.has(r + k)) return null; for (let q = 0; q < x.sp; q++) free.add((r + k) + ',' + (c + q)); }
+        out.push({ unmergeTableCells: { tableRange: { tableCellLocation: { tableStartLocation: start, rowIndex: r, columnIndex: c }, rowSpan: x.rs, columnSpan: x.sp } } });
+      }
+      for (const r of Array.from(set).sort((x, y) => y - x)) {
+        const c = b.rows[r].cells.findIndex((x, k) => free.has(r + ',' + k) || (!x.hid && x.rs === 1)); if (c < 0) return null;
+        out.push({ deleteTableRow: { tableCellLocation: { tableStartLocation: start, rowIndex: r, columnIndex: c } } });
+      }
+    }
+    return out;
+  }
+  // The document as read, without its hidden rows (their texts are not taken into another document).
+  const withoutHidden = (live, at) => Object.assign({}, live, { blocks: live.blocks.map((b, i) => (b.t === 'tbl' ? Object.assign({}, b, { rows: b.rows.filter((x, r) => !at.some((y) => y.i === i && y.r === r)) }) : b)) });
+
   // A new row for a table: as many empty cells as the row it is added after.
   const newRow = (like) => ({ id: rid(), c: (like ? like.c : [{}]).map(() => ({ x: '', b: '' })) });
 
@@ -785,10 +871,11 @@
   function revert(cur, before, after) {
     let any = false;
     if (!cur || cur.length !== before.length || before.length !== after.length) return any;
+    const rehide = (to, was) => { if (was.hz) to.hz = true; else delete to.hz; };
     cur.forEach((c, i) => {
       const b = before[i], a = after[i];
       if (c.t !== b.t || c.t !== a.t) return;
-      if (c.t === 'p') { if (!c.ro && b.x !== a.x) { c.x = b.x; any = true; } return; }
+      if (c.t === 'p') { if (!c.ro && b.x !== a.x) { c.x = b.x; any = true; } if (!b.hz !== !a.hz) { rehide(c, b); any = true; } return; }
       if (c.t !== 'tbl') return;
       const bRows = new Map(b.rows.map((x) => [x.id, x])), aRows = new Map(a.rows.map((x) => [x.id, x]));
       const head = (ri, ci) => { let k = ri - 1; while (k > 0 && c.rows[k].c[ci] && c.rows[k].c[ci].hid) k--; return k >= 0 ? c.rows[k].c[ci] : null; };
@@ -800,6 +887,7 @@
       }
       c.rows.forEach((row) => {
         const x = bRows.get(row.id), y = aRows.get(row.id); if (!x || !y) return;
+        if (!x.hz !== !y.hz) { rehide(row, x); any = true; }
         row.c.forEach((cell, ci) => { if (!cell.ro && x.c[ci] && y.c[ci] && x.c[ci].x !== y.c[ci].x) { cell.x = x.c[ci].x; any = true; }
           if (x.c[ci] && y.c[ci] && fillOf(x.c[ci]) !== fillOf(y.c[ci])) { cell.f = fillOf(x.c[ci]) || '#ffffff'; any = true; } });
       });
@@ -811,7 +899,7 @@
         // stays, so earlier actions on the row can be undone too.
         let nr = JSON.parse(JSON.stringify(row));
         if (!c.base.includes(row.id)) {
-          nr = Object.assign(newRow(row), { id: row.id }); const up = [];
+          nr = Object.assign(newRow(row), { id: row.id }, row.hz ? { hz: true } : {}); const up = [];
           row.c.forEach((x, ci) => {
             nr.c[ci].x = x.ro ? '' : x.x; if (fillOf(x) && !x.hid) nr.c[ci].f = fillOf(x);
             const side = row.c.some((y, q) => q < ci && !y.hid && q + (y.sp || 1) > ci); // hidden under the cell beside it
@@ -825,7 +913,7 @@
     return any;
   }
 
-  const api = { FILLS, fillOf, fillRequests, dropTable, layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, newRow, rid, plain, fillFrom, textCells, statusPics, groups, moveStop, moveRows, moveFill, dropRows };
+  const api = { FILLS, fillOf, fillRequests, dropTable, layRequests, canLay, picBase, picCut, shape, revert, unitAt, imageInsertRequests, fromDoc, toModel, sameStruct, isClean, structRequests, textRequests, colorRequests, mergeRequests, mergeCleanup, adopt, hasHidden, hideList, putHidden, hiddenAt, canHideRow, hideRequests, withoutHidden, newRow, rid, plain, fillFrom, textCells, statusPics, groups, moveStop, moveRows, moveFill, dropRows };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyClientDoc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
