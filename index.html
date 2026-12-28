@@ -2530,7 +2530,7 @@ html.fm-lock { overflow: hidden; }
   const PSHARE = !CLOUD && GOOGLE;
   const PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
   const PS_META = { updatedAt: 1, updatedBy: 1 };
-  const ps = { via: '', ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, photoMore: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
+  const ps = { via: '', ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
   const psKey = () => STORE_KEY + '-pshare';
   // A protocol's content as one string (keys sorted, without updatedAt / updatedBy), to see what changed.
   function psSig(o) {
@@ -2615,7 +2615,6 @@ html.fm-lock { overflow: hidden; }
         file = ps.fileId ? await G.drive.shared.meta(ps.fileId).catch(() => null) : null;
         if (!file || file.trashed) { file = await G.drive.shared.find(PS_FILE); ps.mod = ''; }
         if (file && file.modifiedTime === ps.mod && !ps.ahead && !manual) {
-          if (ps.photoMore) await psPhotosUp(db.protocols);
           ps.at = Date.now(); ps.err = ''; return;
         }
         if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
@@ -2664,7 +2663,6 @@ html.fm-lock { overflow: hidden; }
         const body = JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), protocols: out, deleted: D });
         const f = await G.drive.shared.write(PS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
         file = f;
-        await psPhotosUp(Object.values(out));
       }
       ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
       if (viaServer) ps.ahead = push; // only what this device has that the shared file lacks (or has older)
@@ -2680,7 +2678,7 @@ html.fm-lock { overflow: hidden; }
       ps.denied = !!(e && e.status === 403);
       if (manual) toast('סנכרון הפרוטוקולים בין המשתמשים נכשל: ' + ps.err);
     } finally {
-      ps.busy = false; psStore();
+      ps.busy = false; psStore(); photosUp();
       if (localChanged) {
         try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
         psRedraw(v0);
@@ -2699,27 +2697,53 @@ html.fm-lock { overflow: hidden; }
       if (!psPending) { psPending = true; a.addEventListener('blur', () => { psPending = false; render(); }, { once: true }); }
     } else render();
   }
-  // The photos of the protocols this browser wrote, so the other users see them too (a few at a time).
-  async function psPhotosUp(list) {
-    const need = []; let failed = false;
-    list.forEach((p) => protoPhotoIds(p).forEach((id) => { if (!ps.up.has(id) && !need.includes(id)) need.push(id); }));
-    for (const id of need.slice(0, 12)) {
-      try {
-        const data = await photoGet(id, true);
-        if (!data) continue;
-        const blob = await (await fetch(data)).blob();
-        if (!(await G.drive.shared.find(id + '.jpg', PS_PHOTOS))) await G.drive.shared.write(id + '.jpg', blob, '', PS_PHOTOS);
-        ps.up.add(id);
-      } catch (e) { failed = true; /* tried again on the next sync */ }
+  // The photos kept in this browser go to the shared folder, so every device and user sees them. This is checked after
+  // every sync and not only after a change was written: a photo whose upload was cut off (the phone was locked, the
+  // connection dropped, the page was closed), or whose report was written to the shared file by another device, still
+  // gets there. Newest first. A photo that is not in this browser is passed over (upNone) and holds up nothing.
+  const PHOTO_ID = /\bph[a-z0-9]+-\d+x\d+\b/g;
+  const upNone = new Set();
+  let upBusy = false, upAgain = false, upWait = 0; // upWait: photos of this browser that are not in the shared folder yet
+  const inTime = (p, ms) => { let t; return Promise.race([p, new Promise((res, rej) => { t = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(t)); };
+  async function photosUp() {
+    if (!PSHARE || db.demo || !ps.ready) return;
+    if (upBusy) { upAgain = true; return; }
+    upBusy = true;
+    const was = upWait;
+    try {
+      const all = (JSON.stringify([db.protocols, Array.from(ssEntries().values())]).match(PHOTO_ID) || []);
+      const mine = [];
+      for (const id of Array.from(new Set(all)).sort().reverse()) {
+        if (ps.up.has(id) || upNone.has(id)) continue;
+        if (photoCache.has(id)) { mine.push(id); continue; }
+        const key = await idbDo('readonly', (st) => st.getKey(id)).catch(() => null); // null: could not look, asked again next time
+        if (key) mine.push(id); else if (key === undefined) upNone.add(id);
+      }
+      upWait = mine.length;
+      for (const id of mine) {
+        if (!G.silent()) break;
+        try {
+          const data = await photoGet(id, true);
+          if (!data) continue;
+          // A request that was asleep with the phone may never answer: given up after a while, and tried again.
+          await inTime((async () => {
+            const blob = await (await fetch(data)).blob();
+            if (!(await G.drive.shared.find(id + '.jpg', PS_PHOTOS))) await G.drive.shared.write(id + '.jpg', blob, '', PS_PHOTOS);
+          })(), 90000);
+          ps.up.add(id); upWait--; psStore();
+        } catch (e) { if (e && e.network) break; /* one that fails does not hold up the others; tried again after the next sync */ }
+      }
+    } finally {
+      upBusy = false;
+      if (was !== upWait) showDriveProtoStatus();
+      if (upAgain) { upAgain = false; setTimeout(photosUp, 1000); }
     }
-    ps.photoMore = failed || need.length > 12;
-    if (need.length > 12) ps.again = true;
   }
   async function psPhotoGet(id) {
     if (PSHARE && !G.silent() && SYNC && !db.demo) {
       const r = await syncReq('/data/photo?id=' + encodeURIComponent(id), { cache: 'default' });
       if (!r.ok) return '';
-      const blob = await r.blob();
+      const blob = await r.blob(); ps.up.add(id);
       return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || '')); fr.onerror = () => res(''); fr.readAsDataURL(blob); });
     }
     if (!PSHARE || !G.silent()) return '';
@@ -2733,6 +2757,9 @@ html.fm-lock { overflow: hidden; }
   const liveOf = (pr) => (pr && pr.live && pr.live.by && pr.live.data && pr.live.by !== psWho() && Date.now() - (pr.live.at || 0) < 120000 ? pr.live : null);
   function psStatusHtml() {
     if (!PSHARE) return '';
+    return psStateHtml() + (upWait ? ` · 🖼️ <span class="overdue">${upWait === 1 ? 'תמונה אחת מהמכשיר הזה עוד לא הועלתה' : upWait + ' תמונות מהמכשיר הזה עוד לא הועלו'} ל-Drive. ${G.silent() ? 'השאירו את האתר פתוח עד שהן יעלו' : 'חברו את חשבון ה-Google כדי שהן יעלו'}</span>` : '');
+  }
+  function psStateHtml() {
     if (!G.silent() && psServerOn() && ps.via === 'server' && !ps.err && ps.at) {
       return ' · 👥 הפרוטוקולים של כל המשתמשים מתעדכנים מהשרת, נבדק ' + esc(agoText(ps.at))
         + (ps.ahead ? ' · <span class="overdue">שינויים שנעשו במכשיר הזה יישלחו לשאר המשתמשים אחרי חיבור חשבון ה-Google (בלשונית "יומן, מייל ו-Drive")</span>' : '');
@@ -2854,7 +2881,7 @@ html.fm-lock { overflow: hidden; }
   const SS_FILE = 'settings.json';
   const SS_LOCAL = { sheetSync: 1, sheetMap: 1, driveImport: 1, ledgerImport: 1, mgmtSync: 1 };
   const SS_SEP = '\u0001';
-  const ss = { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false, busy: false, again: false, timer: null, since: 0, last: 0, err: '', via: '', serverDown: false, photoMore: false };
+  const ss = { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false, busy: false, again: false, timer: null, since: 0, last: 0, err: '', via: '', serverDown: false };
   const ssKey = () => STORE_KEY + '-sshare';
   const ssObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   function ssSig(v) {
@@ -2972,7 +2999,6 @@ html.fm-lock { overflow: hidden; }
         file = ss.fileId ? await G.drive.shared.meta(ss.fileId).catch(() => null) : null;
         if (!file || file.trashed) { file = await G.drive.shared.find(SS_FILE); ss.mod = ''; }
         if (file && file.modifiedTime === ss.mod && !ss.ahead && !manual) {
-          if (ss.photoMore) await ssPhotosUp(ssEntries());
           ss.last = Date.now(); ss.err = ''; return;
         }
         if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
@@ -3015,7 +3041,6 @@ html.fm-lock { overflow: hidden; }
         Object.keys(D).forEach((k) => { if (D[k] < old) delete D[k]; });
         const body = JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), entries: out, deleted: D });
         file = await G.drive.shared.write(SS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
-        await ssPhotosUp(ssEntries());
       }
       ss.fileId = file ? file.id : ''; ss.mod = file ? file.modifiedTime || '' : '';
       ss.ahead = viaServer ? push : false;
@@ -3029,7 +3054,7 @@ html.fm-lock { overflow: hidden; }
       ss.err = e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
       if (manual) toast('סנכרון ההגדרות בין המשתמשים נכשל: ' + ss.err);
     } finally {
-      ss.busy = false; ssStore();
+      ss.busy = false; ssStore(); photosUp();
       if (ss.synced && !ss.err) setTimeout(mergeProjects, 0);
       if (ss.synced && !ss.err) setTimeout(placeMapModels, 0); // over what the shared file has now, also when nothing changed in it
       if (localChanged) {
@@ -3051,25 +3076,6 @@ html.fm-lock { overflow: hidden; }
     if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
       if (!ssPending) { ssPending = true; a.addEventListener('blur', () => { ssPending = false; render(); }, { once: true }); }
     } else render();
-  }
-  // The photos the shared settings and projects point to (clients' logos and the like), so the other users see them too.
-  async function ssPhotosUp(entries) {
-    if (!ps.ready) return;
-    const need = [];
-    entries.forEach((v) => { (JSON.stringify(v).match(/\bph[a-z0-9]+-\d+x\d+\b/g) || []).forEach((id) => { if (!ps.up.has(id) && !need.includes(id)) need.push(id); }); });
-    let failed = false;
-    for (const id of need.slice(0, 12)) {
-      try {
-        const data = await photoGet(id, true);
-        if (!data) { ps.up.add(id); continue; } // not in this browser: another user shared it
-        const blob = await (await fetch(data)).blob();
-        if (!(await G.drive.shared.find(id + '.jpg', PS_PHOTOS))) await G.drive.shared.write(id + '.jpg', blob, '', PS_PHOTOS);
-        ps.up.add(id);
-      } catch (e) { failed = true; /* tried again on the next sync */ }
-    }
-    psStore();
-    ss.photoMore = failed || need.length > 12;
-    if (need.length > 12) ss.again = true;
   }
   function ssStatusHtml() {
     if (!PSHARE) return '';
@@ -11368,7 +11374,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error);
   }));
   async function photoPut(id, data) {
-    photoCache.set(id, data);
+    photoCache.set(id, data); upNone.delete(id);
     await idbDo('readwrite', (st) => st.put(data, id)).catch(() => {});
     if (CLOUD && cloud && cloud.putPhoto) await cloud.putPhoto(id, data);
   }
@@ -11425,7 +11431,38 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // Photos drawn before they were loaded get their picture when it arrives.
   function fillPhotos(root) {
-    $$('img[data-photo]', root).forEach((im) => { if (!im.getAttribute('src')) photoGet(im.dataset.photo).then((v) => { if (v) im.src = v; }); });
+    $$('img[data-photo]', root).forEach((im) => { if (!im.getAttribute('src')) fillPhoto(im, 0); });
+  }
+  // A photo that is still on its way from the device it was added on is looked for again while its place is on the page.
+  function fillPhoto(im, n) {
+    if (im.photoT) { clearTimeout(im.photoT); im.photoT = null; }
+    const id = im.dataset.photo;
+    photoGet(id).catch(() => '').then((v) => {
+      if (im.dataset.photo !== id || im.getAttribute('src')) return;
+      if (v) { im.src = v; return; }
+      if (n >= 30 || !PSHARE || im.photoT) return;
+      im.photoT = setTimeout(() => { im.photoT = null; if (im.isConnected && !im.getAttribute('src')) fillPhoto(im, n + 1); }, Math.min(60000, 5000 * (n + 1)));
+    });
+  }
+  // A Google Doc or a PDF is not written without the photos that have not arrived yet (that would take them out of
+  // it): it is written by itself once they do, while the site is open. run: writes the document again.
+  const photoLate = {}; let photoLateT = null;
+  const photosMissing = (pr) => protoPhotoIds(pr).filter((x) => !photoCache.get(x)).length;
+  function photoLateErr(id, miss, run) {
+    if (!photoLate[id]) photoLate[id] = { n: 0 };
+    photoLate[id].run = run;
+    if (!photoLateT) photoLateT = setInterval(photoLateCheck, 20000);
+    return Object.assign(new Error((miss === 1 ? 'תמונה אחת בדוח עוד לא הועלתה מהמכשיר שבו צורפה' : miss + ' תמונות בדוח עוד לא הועלו מהמכשיר שבו צורפו') + '. פתחו בו את האתר לרגע, והקובץ יתעדכן כאן לבד כשהכל יגיע'), { linkErr: true });
+  }
+  async function photoLateCheck() {
+    if (document.visibilityState !== 'visible') return;
+    for (const id of Object.keys(photoLate)) {
+      const w = photoLate[id], pr = byId(db.protocols, id);
+      if (!pr || ++w.n > 360) { delete photoLate[id]; continue; }
+      await ensurePhotos(pr);
+      if (!photosMissing(pr) && photoLate[id] === w) { delete photoLate[id]; w.run(); }
+    }
+    if (!Object.keys(photoLate).length) { clearInterval(photoLateT); photoLateT = null; }
   }
   // ---------- Photo documentation in Drive: <project folder>/ניהול ובקרה/תיעוד ביצוע/<date>/ ----------
   // Photos taken on the site are kept in the project's Drive folder, one folder per date, and can be put from
@@ -16072,8 +16109,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       // Photos are kept in the browser they were added in. Writing the document from a device that does not have
       // them would take them out of the Google Doc, so it is left as it is.
       await ensurePhotos(pr);
-      const miss = protoPhotoIds(pr).filter((x) => !photoCache.get(x)).length;
-      if (miss) throw Object.assign(new Error((miss === 1 ? 'תמונה אחת בדוח לא נמצאת' : miss + ' תמונות בדוח לא נמצאות') + ' במכשיר הזה. כדי לא למחוק אותן מקובץ ה-Google Docs, הוא לא עודכן. עדכנו אותו מהמכשיר שבו צורפו התמונות'), { linkErr: true });
+      const miss = photosMissing(pr), pdfToo = !!pdfWant[id];
+      if (miss) throw photoLateErr(id, miss, () => { if (pdfToo) pdfWant[id] = true; protoGdocPush(id); });
+      delete photoLate[id];
       const f = await G.drive.save(name, await buildProtocolDocx(pr, target || undefined), target, parent, { gdoc: true, keepName: !!(pj && target), noFallback: !!target });
       if (kindOwn) { pj.kindPath = Object.assign({}, pj.kindPath, { [kKind]: { folder: kp.folder, docId: f.id } }); pr.pathDocId = f.id; save(); }
       else if (pj && !own && pj.gdocId !== f.id) { pj.gdocId = f.id; save(); }
@@ -16098,7 +16136,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       gdocState[id] = { s: 'err', scope, m: e && e.linkErr ? esc(e.message) : scope ? 'חסרה הרשאה לעדכן קבצים ב-Drive. <a href="#" data-gdocauth>אישור עכשיו</a>'
         : e && (e.status === 403 || e.status === 404) ? 'אין הרשאת עריכה למסמך הקבוע של הפרויקט. בדקו שהוא משותף אליכם לעריכה' : esc(gErr(e)) + (e && e.status ? ' (' + e.status + ')' : '') };
     }
-    if (gdocState[id].s === 'err') { toast('Google Docs לא עודכן: ' + gdocState[id].m.replace(/<[^>]+>/g, '')); if (pdfWant[id] && !gdocState[id].scope) { delete pdfWant[id]; protoPdfPush(id, ''); } }
+    if (gdocState[id].s === 'err') { toast('Google Docs לא עודכן: ' + gdocState[id].m.replace(/<[^>]+>/g, '')); if (pdfWant[id] && photoLate[id]) delete pdfWant[id]; else if (pdfWant[id] && !gdocState[id].scope) { delete pdfWant[id]; protoPdfPush(id, ''); } }
     gdocShow(id);
     const again = gdocBusy[id] === 'again'; delete gdocBusy[id];
     if (again) protoGdocPush(id);
@@ -16148,7 +16186,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (fromDoc) buf = await G.drive.exportFile(fromDoc, 'application/pdf');
       else {
         await ensurePhotos(pr);
-        if (protoPhotoIds(pr).some((x) => !photoCache.get(x))) throw new Error('חלק מהתמונות בדוח לא נמצאות במכשיר הזה. עדכנו מהמכשיר שבו צורפו התמונות');
+        const miss = photosMissing(pr);
+        if (miss) throw photoLateErr(id, miss, () => protoPdfPush(id, ''));
         const tmp = await G.drive.save('זמני - ' + protoFileName(pr, 'docx').replace(/\.docx$/, ''), await buildProtocolDocx(pr), '', '', { gdoc: true });
         try { buf = await G.drive.exportFile(tmp.id, 'application/pdf'); } finally { G.drive.remove(tmp.id).catch(() => {}); }
       }
