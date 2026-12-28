@@ -485,6 +485,14 @@ button.crep-pg { position: relative; border: 0; background: none; padding: 4px; 
 .crep-t tr.crep-alt td:not(.crep-rt) { background: #c6daf3; }
 .crep-new, .crep-t tr.crep-new td:not(.crep-rt) { background: #fef9c3; }
 .crep-t tr.crep-new td.crep-rt > * { opacity: 1; }
+/* A hidden part ("הסתר סעיף"): faded here, and not in the PDF. */
+.crep-t tr.crep-hz td:not(.crep-rt) { background: #eef0f2 !important; border-style: dashed; }
+.crep-t tr.crep-hz td:not(.crep-rt) > *, .crep-pw.crep-hz > .crep-cell { opacity: .4; filter: grayscale(1); }
+.crep-t tr.crep-hz:focus-within td:not(.crep-rt) > *, .crep-pw.crep-hz:focus-within > .crep-cell { opacity: .75; }
+.crep-pw.crep-hz { background: #eef0f2; border-radius: 6px; }
+.crep-t tr.crep-hz td.crep-rt > * { opacity: 1; }
+.hz-tag { flex: none; border: 1px dashed #94a3b8 !important; background: #fff !important; color: #475569; border-radius: 999px !important; padding: 2px 8px !important; font: inherit; font-size: 11.5px !important; cursor: pointer; white-space: nowrap; }
+.hz-tag:hover { background: #e2e8f0 !important; }
 .crep-keep { flex: none; border: 1px solid #ca8a04; background: #fff; color: #854d0e; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; margin-top: 3px; }
 .crep-keep:hover { background: #fef08a; }
 .crep-rt .crep-keep { margin: 0 2px 0 0; padding: 2px 8px; }
@@ -1275,6 +1283,10 @@ details[open]::details-content { height: auto; opacity: 1; }
 .pi-row.pi-alt { background: #c6daf3; border-color: #7fa6d6; border-inline-start: 5px solid #2f6fb5; }
 /* A header row ("שורת כותרת"): coloured across the whole table in the document, as here. */
 .pi-row.pi-hd { background: #d9d9d9; border-color: #a6a6a6; }
+.pi-row.pi-hide, .pi-gen.pi-hide { background: #eef0f2; border: 1px dashed #94a3b8; }
+.pi-gen.pi-hide { padding: 6px; border-radius: 8px; }
+.pi-hide > .pi-fields, .pi-hide > .pi-photos, .pi-hide > .pi-ask, .pi-hide > .pi-top > :not(.pi-opt):not(.hz-tag), .pi-gen.pi-hide > :not(.pi-head):not(.sec-del) { opacity: .4; filter: grayscale(1); }
+.pi-hide:focus-within > .pi-fields, .pi-hide:focus-within > .pi-photos, .pi-hide:focus-within > .pi-top > :not(.pi-opt):not(.hz-tag), .pi-gen.pi-hide:focus-within > :not(.pi-head):not(.sec-del) { opacity: .75; }
 .pi-row.pi-hd .pi-num, .pi-row.pi-hd .pi-black b { color: #1f4e79; }
 .pi-row.pi-hd .pi-top .input { background: #fff; color: #1f4e79; font-size: 1.1em; text-align: center; }
 .pi-subof { flex: 1; min-width: 0; color: var(--muted); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5952,7 +5964,7 @@ html.fm-lock { overflow: hidden; }
     try {
       if (o.interactive) await G.token();
       let live = CDoc.fromDoc(await G.docs.get(id));
-      const loadAnew = () => { const r = cur(); if (!r) return; r.blocks = CDoc.toModel(live); r.gen = CDoc.shape(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; if (st.undo) { st.undo.stack = []; st.undo.before = null; } save(); };
+      const loadAnew = () => { const r = cur(); if (!r) return; const hz = r.blocks ? CDoc.hideList(r.blocks) : repHideOf(id); r.blocks = CDoc.toModel(live); repHideLost(r, CDoc.putHidden(r.blocks, hz)); r.gen = CDoc.shape(live); r.title = live.title; r.syncedAt = Date.now(); st.live = live; st.err = ''; st.conflict = false; if (st.undo) { st.undo.stack = []; st.undo.before = null; } save(); };
       if (!rep.blocks || o.reload) {
         loadAnew();
         const r0 = cur(); if (r0 && applyNewDates(r0)) { save(); st.again = true; }
@@ -6004,7 +6016,7 @@ html.fm-lock { overflow: hidden; }
       const freq = CDoc.fillRequests(work, live); if (freq.length) { creq.push(...freq); st.again = true; }
       if (creq.length) await G.docs.update(id, creq, live.rev);
       const r = cur(); if (!r) return;
-      r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now(); st.live = live;
+      r.blocks = CDoc.adopt(r.blocks, snap, work); r.title = live.title; r.syncedAt = Date.now(); st.live = live; repHideKeep(r);
       if (t.requests.length || sreq.length || creq.length || merged) r.editedAt = Date.now();
       st.err = ''; st.conflict = false; st.tries = 0;
       save();
@@ -6017,6 +6029,51 @@ html.fm-lock { overflow: hidden; }
       if (st.again) { st.again = false; scheduleRepSync(name, 2500); }
     }
   }
+  // ---------- Hidden parts of the client's file ("הסתר סעיף") ----------
+  // A hidden row or line stays in the Google Doc, as that is the file being edited: it is faded on the site, and the PDF
+  // is made from a temporary copy without it. The mark is on the site's model (hz). settings().repHide keeps, for each
+  // file, what its hidden parts are, for when the file is read anew and for files that are no longer the edited one.
+  const repHideOf = (docId) => ((db.settings && db.settings.repHide) || {})[docId] || [];
+  function repHideKeep(r) {
+    if (!r || !r.docId || !r.blocks) return;
+    const l = CDoc.hideList(r.blocks), set = (settings().repHide = settings().repHide || {});
+    if (l.length) { if (JSON.stringify(set[r.docId]) !== JSON.stringify(l)) set[r.docId] = l; } else delete set[r.docId];
+  }
+  // A hidden part that was rewritten in Google Docs, so it is no longer known which one it is.
+  function repHideLost(r, lost) {
+    if (lost.length) { r.hideLost = lost; toast('שימו לב: "' + lost.join('", "') + '" שונה ב-Google Docs, ולכן הוא כבר לא מוסתר. אם צריך, הסתירו אותו שוב', 8000); }
+    repHideKeep(r);
+  }
+  const hideErr = (m) => Object.assign(new Error(m), { hide: true });
+  // The PDF of a Google Doc, without the parts that were hidden in it on the site.
+  async function gdocPdf(docId) {
+    const k = slotOfDoc(docId), blocks = (k && (clientRep(k) || {}).blocks) || null, list = repHideOf(docId);
+    if (!CDoc || !(blocks ? CDoc.hasHidden(blocks) : list.length)) return G.drive.exportFile(docId, 'application/pdf');
+    const tmp = await G.drive.copy(docId, 'זמני - PDF ' + Date.now(), 'root');
+    try {
+      const live = CDoc.fromDoc(await G.docs.get(tmp.id)), { at, lost } = CDoc.hiddenAt(live, blocks, list);
+      if (lost.length) throw hideErr('הסעיף המוסתר "' + lost[0] + '" השתנה ב-Google Docs ולא נמצא בקובץ. פתחו את הדוח באתר, בדקו מה מוסתר ונסו שוב');
+      const rq = CDoc.hideRequests(live, at);
+      if (!rq) throw hideErr('שורה מוסתרת ממוזגת עם שורה שאינה מוסתרת. הסתירו את הסעיף כולו ונסו שוב');
+      if (rq.length) await G.docs.update(tmp.id, rq, live.rev);
+      return await G.drive.exportFile(tmp.id, 'application/pdf');
+    } finally { G.drive.remove(tmp.id).catch(() => {}); }
+  }
+  // find(blocks): the rows / paragraphs to hide or to show again. One step of "ביטול פעולה".
+  function repHideSet(name, find, on, what) {
+    const r = clientRep(name); if (!r || !r.blocks) return;
+    const us = find(r.blocks).filter(Boolean); if (!us.length) return;
+    repEdited(name, () => { us.forEach((u) => { if (on) u.hz = true; else delete u.hz; }); delete r.hideLost; r.editedAt = Date.now(); repHideKeep(r); });
+    toast(on ? what + ': מוסתר. נשאר כאן מוחלש, ולא יופיע ב-PDF' : what + ': יופיע שוב ב-PDF');
+  }
+  // What a title line outside the tables covers: everything down to the next title. null: nothing is under it.
+  function repUnderTitle(blocks, i) {
+    const h = blocks[i]; if (!h || h.t !== 'p' || !(h.h || h.bold)) return null;
+    let n = i + 1; while (n < blocks.length && !(blocks[n].t === 'p' && CDoc.plain(blocks[n].x || '').trim() && (h.h ? blocks[n].h && blocks[n].h <= h.h : blocks[n].h || blocks[n].bold))) n++;
+    const part = blocks.slice(i + 1, n); if (!part.some((b) => b.t === 'tbl' || (b.t === 'p' && (b.x || b.ro)))) return null;
+    return [h].concat(...part.map((b) => (b.t === 'tbl' ? b.rows : b.t === 'p' ? [b] : [])));
+  }
+  const hideLabel = (on, what) => (on ? '🙈 הסתר ' + what + ' (לא יופיע ב-PDF)' : '👁 הצג ' + what + ' (יופיע שוב ב-PDF)');
   // ---------- The client's file, edited together (see "Live editing") ----------
   // Snapshot: the paragraphs' texts ('u<block>'), the parts already checked ('ok:<part>'), and a list per table
   // ('t<block>') with its rows' cells ('c<column>'). '@meta' is only the leader's: what is not in the file yet.
@@ -6026,11 +6083,11 @@ html.fm-lock { overflow: hidden; }
   function repCoTake(name) {
     const r = clientRep(name), s = { f: {}, l: {} }, meta = { b: {}, base: {} };
     ((r && r.blocks) || []).forEach((b, i) => {
-      if (b.t === 'p') { if (!b.ro) { if (b.x) s.f['u' + i] = b.x; if (b.x !== b.b) meta.b[i] = b.b; } return; }
+      if (b.t === 'p') { if (b.hz) s.f['h' + i] = '1'; if (!b.ro) { if (b.x) s.f['u' + i] = b.x; if (b.x !== b.b) meta.b[i] = b.b; } return; }
       if (b.t !== 'tbl') return;
       const L = s.l['t' + i] = { o: [], r: {} }; meta.base[i] = b.base;
       b.rows.forEach((row) => {
-        const x = { n: String(row.c.length) }; if (row.up && row.up.length) x.up = row.up.join(',');
+        const x = { n: String(row.c.length) }; if (row.hz) x.hz = '1'; if (row.up && row.up.length) x.up = row.up.join(',');
         row.c.forEach((c, ci) => { if (c.f) x['f' + ci] = c.f; if (c.ro) return; if (c.x) x['c' + ci] = c.x; if (c.x !== c.b) meta.b[i + '.' + row.id + '.' + ci] = c.b; });
         L.o.push(row.id); L.r[row.id] = x;
       });
@@ -6045,6 +6102,8 @@ html.fm-lock { overflow: hidden; }
     const typing = !!(page && a && page.contains(a) && a.dataset.u), at = typing ? repCoCursor(name) : '', sel = typing ? [rtRaw(a), a.selectionStart, a.selectionEnd, a.getBoundingClientRect().top] : null;
     const go = () => {
       Object.keys(m.f).concat(Object.keys(was.f)).forEach((k) => { const x = /^u(\d+)$/.exec(k), b = x && r.blocks[+x[1]]; if (b && b.t === 'p' && !b.ro) b.x = m.f[k] || ''; });
+      const mark = (u, on) => { if (on) u.hz = true; else delete u.hz; };
+      r.blocks.forEach((b, i) => { if (b.t === 'p') mark(b, m.f['h' + i]); });
       Object.keys(m.l).forEach((k) => {
         const tb = r.blocks[+k.slice(1)], L = m.l[k]; if (!tb || tb.t !== 'tbl' || !L.o.length) return;
         const old = new Map(tb.rows.map((x) => [x.id, x])), rows = [];
@@ -6055,6 +6114,7 @@ html.fm-lock { overflow: hidden; }
             // A split row: its topic is under the row above it, as where it was split.
             if (x.up) { row.up = x.up.split(',').map(Number).filter((c) => row.c[c]); row.up.forEach((c) => { row.c[c].hid = true; let j = rows.length - 1; while (j > 0 && rows[j].c[c] && rows[j].c[c].hid) j--; const h = rows[j] && rows[j].c[c]; if (h) h.rs = (h.rs || 1) + 1; }); }
           } else if (!x.up) delete row.up;
+          mark(row, x.hz);
           row.c.forEach((c, ci) => {
             if (!c.ro) c.x = x['c' + ci] || '';
             // A chosen color; when it is no longer there, it was written to the file.
@@ -6079,7 +6139,7 @@ html.fm-lock { overflow: hidden; }
       }
     };
     if (st.undoFn) st.undoFn.remote(go); else go();
-    clearTimeout(st.coSave); st.coSave = setTimeout(() => { save(); if (!repFollows(name) && !CDoc.isClean(r.blocks)) scheduleRepSync(name, 2500); }, 700);
+    clearTimeout(st.coSave); st.coSave = setTimeout(() => { repHideKeep(r); save(); if (!repFollows(name) && !CDoc.isClean(r.blocks)) scheduleRepSync(name, 2500); }, 700);
     if (!page || page.dataset.name !== name) return;
     if (typing) { const u = repUnit(r.blocks, a.dataset.u); if (u && !u.ro && page.dataset.sig.startsWith(repSig(name) + '|')) coSet(a, u.x); }
     updateRepView(name);
@@ -6104,7 +6164,7 @@ html.fm-lock { overflow: hidden; }
     const l = repCo && repCo.name === page.dataset.name ? repCo.h.peers : [];
     coBar($('[data-cobar]', page), l); coMarks(page, l, (at) => repCoField(page.dataset.name, at));
   };
-  const repCoOn = () => { const k = currentView() === 'client' ? repRouteKey() : null, r = k && clientRep(k), page = $('.crep-page', content()); return page && r && r.docId && r.blocks && page.dataset.name === k && $('.crep', page) ? { name: k, docId: r.docId, gen: (r.gen || '0') + 'p' } : null; }; // p: this version also reads pictures beside a text
+  const repCoOn = () => { const k = currentView() === 'client' ? repRouteKey() : null, r = k && clientRep(k), page = $('.crep-page', content()); return page && r && r.docId && r.blocks && page.dataset.name === k && $('.crep', page) ? { name: k, docId: r.docId, gen: (r.gen || '0') + 'q' } : null; }; // q: this version also reads pictures beside a text, and hides parts
   // Called when the report is drawn, and by itself: opens the shared editing of what is on the screen, and closes it after.
   function repCoWatch() {
     const w = repCoOn();
@@ -6282,10 +6342,14 @@ html.fm-lock { overflow: hidden; }
       fr.srcdoc = html;
     };
     try {
-      const r = await repPdfPages(fr, await G.drive.exportFile(docId, 'application/pdf'), gen);
+      const r = await repPdfPages(fr, await gdocPdf(docId), gen);
       if (r) show(r.html, () => repPdfDraw(fr, r.doc));
       return;
-    } catch (e) { if (fr.__gen !== gen) return; }
+    } catch (e) {
+      if (fr.__gen !== gen) return;
+      // The other previews are of the file itself, with its hidden parts.
+      if (repHideOf(docId).length) { show(`<!doctype html><meta charset="utf-8"><body dir="rtl" style="font:15px sans-serif;color:#64748b;text-align:center;padding:60px 20px">התצוגה המקדימה לא נטענה: ${esc(e && e.hide ? e.message : gErr(e))}</body>`); return; }
+    }
     try {
       const html = new TextDecoder().decode(await G.drive.exportFile(docId, 'text/html'));
       if (fr.__gen !== gen) return;
@@ -6562,6 +6626,7 @@ html.fm-lock { overflow: hidden; }
       // What was already checked goes with its rows.
       const ids = r.blocks[i].rows.map((x) => x.id), ord = ids.map((x, k) => k), mv = ord.splice(at, n); ord.splice(end, 0, ...mv);
       const rv = repReview(r); if (rv) { const o = Object.assign({}, rv.ok); ids.forEach((id, k) => { if (o['r' + ids[ord[k]]]) rv.ok['r' + id] = true; else delete rv.ok['r' + id]; }); }
+      const hz = r.blocks[i].rows.map((x) => x.hz); r.blocks[i].rows.forEach((x, k) => { if (hz[ord[k]]) x.hz = true; else delete x.hz; }); repHideKeep(r);
       // Earlier actions were on the rows as they stood before: they can't be undone one by one any more.
       if (st.undo) { st.undo.stack = []; st.undo.before = null; }
       save(); const pg = $('.crep-page', content());
@@ -6947,7 +7012,7 @@ html.fm-lock { overflow: hidden; }
       const cur = clientRep(k); if (!cur || cur.docId !== r.docId) return;
       let parent = cur.folder || '';
       if (!parent) { try { parent = ((await G.drive.meta(cur.docId, 'parents')).parents || [])[0] || ''; } catch (e) {} }
-      const buf = await G.drive.exportFile(cur.docId, 'application/pdf');
+      const buf = await gdocPdf(cur.docId);
       step = 'שמירת ה-PDF בתיקייה';
       const same = cur.pdfId && cur.pdfFor === cur.docId;
       const f = await pdfReplace((cur.title || slotLabel(k) + ' ' + slotClient(k)) + '.pdf', new Blob([buf], { type: 'application/pdf' }), same ? cur.pdfId : '', parent);
@@ -6958,7 +7023,7 @@ html.fm-lock { overflow: hidden; }
       toast(same ? '📑 ה-PDF הוחלף בתיקייה' : '📑 ה-PDF נשמר בתיקייה');
     } catch (e) {
       // The step that failed and Google's own reason, so a refusal can be told apart (permission, size, folder).
-      const why = e && e.big ? e.message : gErr(e) + (e && e.status && e.message && !/^HTTP /.test(e.message) ? ' (' + e.message + ')' : '');
+      const why = e && (e.big || e.hide) ? e.message : gErr(e) + (e && e.status && e.message && !/^HTTP /.test(e.message) ? ' (' + e.message + ')' : '');
       toast('ה-PDF לא נשמר, בשלב ' + step + ': ' + why);
     }
   }
@@ -6991,7 +7056,7 @@ html.fm-lock { overflow: hidden; }
         const now = clientRep(k) || r;
         if (now.blocks && !CDoc.isClean(now.blocks)) { await syncClientRep(k, { interactive: true }); const e = repSt(k).err; if (e) throw new Error(e); }
         const cur = clientRep(k) || now;
-        const buf = await G.drive.exportFile(cur.docId, 'application/pdf');
+        const buf = await gdocPdf(cur.docId);
         return [{ name: (cur.title || slotLabel(k) + ' ' + client) + '.pdf', blob: new Blob([buf], { type: 'application/pdf' }) }];
       },
       // As with a report: sending a summary that is still being edited ends the editing, and the PDF is kept in the folder.
@@ -7057,7 +7122,9 @@ html.fm-lock { overflow: hidden; }
     const s = statusForMeet(name); if (!s) throw new Error('לא נמצא סטטוס של הלקוח ב-Google Docs');
     // What was edited in the status here and is not in its file yet is written first.
     const sr = clientRep(s.k); if (sr && sr.docId === s.id && sr.blocks && !CDoc.isClean(sr.blocks)) { await syncClientRep(s.k); await waitRepIdle(s.k); }
-    const [from, live] = [CDoc.fromDoc(await G.docs.get(s.id)), CDoc.fromDoc(await G.docs.get(docId))];
+    const [from0, live] = [CDoc.fromDoc(await G.docs.get(s.id)), CDoc.fromDoc(await G.docs.get(docId))];
+    // What is hidden in the status is not brought into the summary.
+    const sb = clientRep(s.k), from = CDoc.withoutHidden(from0, CDoc.hiddenAt(from0, sb && sb.docId === s.id ? sb.blocks : null, repHideOf(s.id)).at);
     const r = clientRep(name); if (!r || r.docId !== docId || !r.blocks) return null;
     if (!CDoc.sameStruct(r.blocks, live)) throw new Error('המבנה של הסיכום השתנה. טענו את הקובץ מחדש ונסו שוב');
     const st = repSt(name), snap = () => { const ok = r.review && r.review.ok ? Object.keys(r.review.ok) : [], blocks = clone(r.blocks); return { docId, blocks, ok, sig: String(Date.now()) }; };
@@ -7124,6 +7191,8 @@ html.fm-lock { overflow: hidden; }
       const r = clientRep(name); if (!r || r.docId !== r0.docId) return;
       if (r.blocks && !CDoc.isClean(r.blocks)) throw new Error(repSt(name).err || 'יש שינויים שעוד לא נכתבו לדוח הנוכחי. נסו שוב בעוד רגע');
       const f = await G.drive.copy(r.docId, nm, r.folder || '');
+      // What was hidden in the previous one is hidden in its copy too.
+      if (repHideOf(r.docId).length) (settings().repHide = settings().repHide || {})[f.id] = clone(repHideOf(r.docId));
       clientReps()[name] = Object.assign({}, repKeep(r), r.folder ? { manual: r.manual } : {}, { docId: f.id, auto: false, made: todayStr(), blocks: null, title: nm, review: { on: true, ok: {}, fill: slotIsMeet(name) && !!statusForMeet(name) || undefined, from, day: titleDay(from) || ((slotHist(name).find((it) => (it.files || []).some((x) => x.id === r.docId)) || {}).date || '') } });
       repState[name] = {}; save();
       // In the list of the previous ones at once, before Drive is read again.
@@ -7162,8 +7231,8 @@ html.fm-lock { overflow: hidden; }
     const r = clientRep(name);
     if (!r || !r.docId) return 'none';
     if (!r.blocks) return 'load|' + r.docId;
-    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + (row.up ? '^' : '') + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '') + (c.rs > 1 ? 'v' + c.rs : '') + CDoc.fillOf(c)).join(',')).join('/')
-      : b.t + (b.ro ? 'r' : '') + (b.h || '') + (b.x || b.b ? '' : 'e')).join(';');
+    return r.docId + '|' + r.blocks.map((b) => b.t === 'tbl' ? b.rows.map((row) => row.id + (row.hz ? '~' : '') + (row.up ? '^' : '') + ':' + row.c.map((c) => (c.ro ? 'r' : '') + (c.hid ? 'h' : '') + (c.sp || '') + (c.rs > 1 ? 'v' + c.rs : '') + CDoc.fillOf(c)).join(',')).join('/')
+      : b.t + (b.hz ? '~' : '') + (b.ro ? 'r' : '') + (b.h || '') + (b.x || b.b ? '' : 'e')).join(';');
   }
   const darkBg = (hex) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 140; };
   // ---------- A new report from the previous one: every part starts as it was, and is kept (✓) or edited ----------
@@ -7191,14 +7260,15 @@ html.fm-lock { overflow: hidden; }
   const repReview = (r) => (r && r.review && r.review.on ? r.review : null);
   // Red / black / bold / underline for the marked text: once, in the bar above the editing (also in each row's "⋯" menu).
   const REP_COLORS = '<span class="crep-colors"><button type="button" class="crep-col pi-red" data-fmtred title="צביעת הטקסט המסומן באדום (לחיצה נוספת מבטלת)"><b>A</b></button><button type="button" class="crep-col pi-black" data-fmtblack title="החזרת הטקסט המסומן לשחור"><b>A</b></button><button type="button" class="crep-col pi-bold" data-fmtbold title="הדגשת הטקסט המסומן (Ctrl+B). לחיצה נוספת מבטלת" aria-label="הדגשה"><b>B</b></button><button type="button" class="crep-col pi-und" data-fmtund title="קו תחתון לטקסט המסומן (Ctrl+U). לחיצה נוספת מבטלת" aria-label="קו תחתון"><u>U</u></button></span>';
+  const hzTag = (at) => `<button type="button" class="hz-tag" data-hzoff="${at}" title="מוסתר: לא מופיע ב-PDF. לחיצה מציגה אותו שוב">🙈 מוסתר</button>`;
   function repBlockHtml(b, i, rv, blocks) {
     const okBtn = (key, title) => rv ? (rv.ok[key] ? '<span class="crep-ok" title="נבדק">✓</span>' : `<button type="button" class="crep-keep" data-keep="${esc(key)}" title="${title || 'להשאיר כמו בדוח הקודם'}">✓ להשאיר</button>`) : '';
     if (b.t === 'x') return '<div class="crep-ro">[רכיב שנערך רק ב-Google Docs]</div>';
     if (b.t === 'p') {
       if (!b.x && (!b.b || b.del) && !b.ro) return `<div class="crep-pics crep-fl" data-pics="${i}"></div>`; // empty paragraphs stay in the file; only their floating pictures are shown here
       const hc = b.h ? ' crep-h crep-h' + Math.min(b.h, 3) : '';
-      if (b.ro) return `<div class="crep-ro pic${hc}" title="פסקה עם תמונה באמצע הטקסט או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${b.x ? fmtHtml(b.x) : ''}</div><span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
-      const ta = `<div class="crep-pw"><div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה, קו תחתון ומחיקה">⋯</button><button type="button" class="sec-del" data-delpara="${i}" title="${b.h || b.bold ? 'מחיקת שורת הכותרת' : 'מחיקת השורה'} (גם מהקובץ)" aria-label="מחיקת השורה">🗑</button></div>`;
+      if (b.ro) return `<div class="crep-ro pic${hc}"${b.hz ? ' style="opacity:.4"' : ''} title="${b.hz ? 'מוסתר ב-PDF. ' : ''}פסקה עם תמונה באמצע הטקסט או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${b.x ? fmtHtml(b.x) : ''}</div><span class="crep-pics" data-pics="${i}">🖼️</span></div>`;
+      const ta = `<div class="crep-pw${b.hz ? ' crep-hz' : ''}">${b.hz ? hzTag(i) : ''}<div class="crep-cell" style="flex:1;min-width:0"><textarea class="crep-in crep-p${hc}${b.bold ? ' crep-b' : ''}" data-u="${i}" rows="1" dir="auto">${esc(b.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}"></div></div><button type="button" class="crep-opt" data-rowopt title="אופציות: צבע טקסט, הדגשה, קו תחתון ומחיקה">⋯</button><button type="button" class="sec-del" data-delpara="${i}" title="${b.h || b.bold ? 'מחיקת שורת הכותרת' : 'מחיקת השורה'} (גם מהקובץ)" aria-label="מחיקת השורה">🗑</button></div>`;
       if (!rv) return ta;
       if (b.h) {
         const sec = repSectionParts(blocks, i); const left = sec.filter((k) => !rv.ok[k]).length;
@@ -7209,14 +7279,14 @@ html.fm-lock { overflow: hidden; }
     const isSubR = (r) => (r.c[0] && r.c[0].hid) || r.up;
     // The topic number of each row: a split row ("crep-sub") stays with the topic above it. Even topics get "crep-alt".
     let tn = 0; const tnum = b.rows.map((r) => (isSubR(r) && tn ? tn : ++tn));
-    const rowCls = (r, ri) => [rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? 'crep-new' : '', isSubR(r) ? 'crep-sub' : '', tnum[ri] % 2 === 0 ? 'crep-alt' : ''].filter(Boolean).join(' ');
+    const rowCls = (r, ri) => [rv && !rv.ok['r' + r.id] && r.c.some((c) => !c.hid && (c.x || c.b)) ? 'crep-new' : '', isSubR(r) ? 'crep-sub' : '', tnum[ri] % 2 === 0 ? 'crep-alt' : '', r.hz ? 'crep-hz' : ''].filter(Boolean).join(' ');
     const rows = b.rows.map((r, ri) => `<tr${rowCls(r, ri) ? ` class="${rowCls(r, ri)}"` : ''} data-key="r${r.id}">${r.c.map((c, ci) => {
       if (c.hid) return '';
       const bg = CDoc.fillOf(c), style = bg ? ` style="background:${esc(bg)};${darkBg(bg) ? 'color:#fff' : ''}"` : '';
       const inner = c.ro ? `<div class="crep-ro pic" title="תא עם תמונה באמצע הטקסט, טבלה פנימית או רכיב מיוחד: הטקסט נערך רק ב-Google Docs"><div class="crep-rot">${fmtHtml(c.x)}</div><span class="crep-pics" data-pics="${i}.${ri}.${ci}">${c.x ? '' : '🖼️'}</span></div>`
         : `<div class="crep-cell"><textarea class="crep-in${c.bold ? ' crep-b' : ''}" data-u="${i}.${ri}.${ci}" rows="1" dir="auto">${esc(c.x)}</textarea><div class="crep-pics crep-fl" data-pics="${i}.${ri}.${ci}"${ci && !r.c.slice(ci + 1).some((x) => !x.hid) ? ' data-canadd' : ''}></div></div>`;
       return `<td${c.sp > 1 ? ` colspan="${c.sp}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${style}>${inner}<button type="button" class="crep-fill" data-fill="${i}.${ri}.${ci}" title="צבע הקובייה: לבן, כתום, ירוק או אדום (גם בקובץ)" aria-label="צבע הקובייה"></button></td>`;
-    }).join('')}<td class="crep-rt">${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button><button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button></span><button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקה (גם מהקובץ)" aria-label="מחיקה">🗑</button></td></tr>`).join('');
+    }).join('')}<td class="crep-rt">${r.hz ? hzTag(i + '.' + ri) : ''}${rv && r.c.some((c) => !c.hid && (c.x || c.b)) ? okBtn('r' + r.id, 'להשאיר את השורה כמו בדוח הקודם') : ''}<button type="button" class="crep-opt" data-rowopt title="אופציות לשורה: פיצול, צבע טקסט, הדגשה, קו תחתון, הוספה, הזזה, מחיקה">⋯</button><span hidden>${r.c.length > 1 ? `<button type="button" data-splitrow="${i}.${ri}" title="פיצול שורה: עוד שורה באותו סעיף, מתחת לשורה הזו. הנושא (העמודה הראשונה) מתמזג עם השורה הזו, כמו בשאר הסיכומים והדוחות">↳</button>` : ''}<button type="button" data-addrow="${i}.${ri}" title="הוספת שורה מתחת לשורה הזו (גם בקובץ)">➕</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.-1" title="העברת השורה למעלה (התוכן מתחלף עם השורה שמעליה)">▲</button><button type="button" class="crep-up-b" data-mvrow="${i}.${ri}.1" title="העברת השורה למטה (התוכן מתחלף עם השורה שמתחתיה)">▼</button><button type="button" data-delrow="${i}.${ri}" title="מחיקת השורה (גם מהקובץ)">🗑</button></span><button type="button" class="sec-del" data-delrow="${i}.${ri}" title="מחיקה (גם מהקובץ)" aria-label="מחיקה">🗑</button></td></tr>`).join('');
     return `<div class="crep-tw"><table class="crep-t" data-tb="${i}"><colgroup>${(b.rows[0] ? b.rows[0].c : []).map((c, k) => `<col data-c="${k}">`).join('')}<col></colgroup><tbody>${rows}</tbody></table></div>`;
   }
   function repStatusHtml(name) {
@@ -7225,6 +7295,7 @@ html.fm-lock { overflow: hidden; }
     if (Object.keys(st.picPlan || {}).length) return '<span>⟳ שומר את התמונות בקובץ...</span>';
     if (st.busy) return '<span>⟳ מסנכרן עם Google Docs...</span>';
     if (st.picErr || st.err) return `<span class="cl-behind">⚠ ${esc(st.picErr || st.err)}</span>`;
+    if (r.hideLost && r.hideLost.length) return `<span class="cl-behind">⚠ "${esc(r.hideLost.join('", "'))}" שונה ב-Google Docs וכבר לא מוסתר ב-PDF</span>`;
     if (!GOOGLE) return '<span>החיבור ל-Google לא הוגדר באתר</span>';
     if (st.wait || !G.silent()) return '<span>כדי לסנכרן עם הקובץ מתחברים לחשבון Google (בהגדרות) או לוחצים "שמירה"</span>';
     if (r.blocks && !CDoc.isClean(r.blocks)) return '<span>✎ שינויים ממתינים, ייכתבו לקובץ בעוד רגע</span>';
@@ -7408,7 +7479,7 @@ html.fm-lock { overflow: hidden; }
       const undo = editUndo({
         root: page, st: (st.undo = st.undo || {}), model: true, buttons: () => $$('.crep-page [data-undo]').filter((b) => b.closest('.crep-page').dataset.name === name),
         take: () => { const c = clientRep(name); if (!c || !c.blocks) return null; const ok = c.review && c.review.ok ? Object.keys(c.review.ok) : []; const blocks = clone(c.blocks);
-          return { docId: c.docId, blocks, ok, sig: JSON.stringify([c.docId, ok, blocks.map((b) => (b.t === 'tbl' ? b.rows.map((x) => [x.id, x.c.map((y) => y.x), x.c.map(CDoc.fillOf)]) : b.x))]) }; },
+          return { docId: c.docId, blocks, ok, sig: JSON.stringify([c.docId, ok, blocks.map((b) => (b.t === 'tbl' ? b.rows.map((x) => [x.id, x.c.map((y) => y.x), x.c.map(CDoc.fillOf), !!x.hz]) : [b.x, !!b.hz]))]) }; },
         apply: (b, a) => {
           const c = clientRep(name); if (!c || !c.blocks || c.docId !== b.docId) return false;
           const put = CDoc.revert(c.blocks, b.blocks, a.blocks);
@@ -7497,8 +7568,21 @@ html.fm-lock { overflow: hidden; }
               .concat(free.filter((x) => x !== sec.g).map((x) => ({ label: 'אחרי: ' + repSecName(x), disabled: x === up, fn: to(x.at + x.n) }))), { align: 'end', title: 'העברת "' + repSecName(sec.g) + '" עם התמונות:' }), 0) }];
         };
         const dp = !hid && $('[data-delpara]', scope);
-        if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : [], dp ? [{ sep: true }, { label: '🗑 ' + dp.title, fn: () => repDelPara(name, +dp.dataset.delpara) }] : []), { align: 'end' }); return; }
+        const paraHide = () => {
+          const i = +dp.dataset.delpara, bl = clientRep(name).blocks, b = bl[i], sec = repUnderTitle(bl, i), out = [{ sep: true }], all = sec && sec.every((u) => u.hz);
+          if (sec) out.push({ label: hideLabel(!all, 'סעיף: הכותרת וכל מה שמתחתיה'), fn: () => repHideSet(name, (x) => repUnderTitle(x, i) || [], !all, 'הסעיף') });
+          if (!all) out.push({ label: hideLabel(!b.hz, sec ? 'את שורת הכותרת בלבד' : 'שורה'), fn: () => repHideSet(name, (x) => [x[i]], !b.hz, 'השורה') });
+          return out;
+        };
+        if (!hid) { mbMenu(ob, fmtItems.concat(picItem ? [{ sep: true }, picItem] : [], dp ? paraHide() : [], dp ? [{ sep: true }, { label: '🗑 ' + dp.title, fn: () => repDelPara(name, +dp.dataset.delpara) }] : []), { align: 'end' }); return; }
         const rows = clientRep(name).blocks[bi].rows, isTitle = !!sec && sec.g.head && ri === sec.g.at, isCols = !!sec && (sec.g.fixed || repIsCols(rows, sec.g, ri));
+        const hideItems = () => {
+          const out = [{ sep: true }], row = rows[ri], g = sec && !sec.g.fixed ? sec.g : null, ids = g ? rows.slice(g.at, g.at + g.n).map((x) => x.id) : [];
+          const byIds = (l) => (bl) => ((bl[bi] || {}).rows || []).filter((x) => l.includes(x.id)), all = !!g && rows.slice(g.at, g.at + g.n).every((x) => x.hz);
+          if (g) out.push({ label: hideLabel(!all, 'סעיף'), fn: () => { if (!all && !g.whole) { toast('בסעיף הזה יש תא שממוזג עם סעיף אחר, ולכן אי אפשר להסתיר אותו לבד'); return; } repHideSet(name, byIds(ids), !all, 'הסעיף'); } });
+          if ((!g || g.n > 1) && !all && (row.hz || CDoc.canHideRow(row))) out.push({ label: hideLabel(!row.hz, g ? 'את השורה הזו בלבד' : 'שורה'), fn: () => repHideSet(name, byIds([row.id]), !row.hz, 'השורה') });
+          return out;
+        };
         mbMenu(ob, [
           has('[data-splitrow]') ? { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-splitrow]') } : null,
           { sep: true }, ...fmtItems, { sep: true }, picItem,
@@ -7507,6 +7591,7 @@ html.fm-lock { overflow: hidden; }
           ...secItems(),
           inSec(-1) ? { label: '▲ הזזת השורה למעלה בתוך הסעיף', fn: go('[data-mvrow$=".-1"]') } : null,
           inSec(1) ? { label: '▼ הזזת השורה למטה בתוך הסעיף', fn: go('[data-mvrow$=".1"]:not([data-mvrow$=".-1"])') } : null,
+          ...hideItems(),
           has('[data-delrow]') ? { sep: true } : null,
           sec && !sec.g.fixed && sec.g.n > 1 ? { label: '🗑 מחיקת הסעיף כולו, עם התמונות', fn: () => repDelSection(name, bi, ri) } : null,
           has('[data-delrow]') ? { label: isTitle ? '🗑 מחיקת שורת הכותרת בלבד' : isCols ? '🗑 מחיקת ראש הטבלה' : sec && sec.g.n > 1 ? '🗑 מחיקת השורה הזו בלבד' : '🗑 מחיקת השורה', fn: () => repDelRow(name, bi, ri, isTitle ? 'שורת הכותרת' : isCols ? 'שורת ראש הטבלה' : '') } : null,
@@ -7527,7 +7612,7 @@ html.fm-lock { overflow: hidden; }
             if (up.some((k) => lead(k).ro || (tb.rows[ri].c[k] || {}).sp > 1)) { toast('את השורה הזו אפשר לפצל רק ב-Google Docs (תא ממוזג או עם תמונה)'); return; }
             // Below this row's topic (after the rows already split from it).
             let at = ri + 1; while (at < tb.rows.length && up.every((k) => tb.rows[at].c[k] && tb.rows[at].c[k].hid)) at++;
-            const nr = CDoc.newRow(tb.rows[ri]); nr.up = up; up.forEach((k) => { nr.c[k].hid = true; const h = lead(k); h.rs = (h.rs || 1) + 1; });
+            const nr = CDoc.newRow(tb.rows[ri]); if (tb.rows[ri].hz) nr.hz = true; nr.up = up; up.forEach((k) => { nr.c[k].hid = true; const h = lead(k); h.rs = (h.rs || 1) + 1; });
             tb.rows.splice(at, 0, nr);
             const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true;
             save(); renderClientRep(el, name); scheduleRepSync(name, 800);
@@ -7548,10 +7633,18 @@ html.fm-lock { overflow: hidden; }
           const ok = A.c.length === B.c.length && A.c.every((c, k) => swap[k] ? !c.ro && !B.c[k].ro && (c.sp || 1) === (B.c[k].sp || 1) : (hz(A, k) && hz(B, k)) || shared(k)) && swap.some(Boolean);
           if (!ok) { toast('את השורה הזו אפשר להזיז רק ב-Google Docs (תאים ממוזגים או עם תמונה)'); return; }
           A.c.forEach((c, k) => { if (!swap[k]) return; const t = c.x; c.x = B.c[k].x; B.c[k].x = t; });
+          { const h = A.hz; if (B.hz) A.hz = true; else delete A.hz; if (h) B.hz = true; else delete B.hz; }
           const rv = repReview(cur); if (rv) { rv.ok['r' + A.id] = true; rv.ok['r' + B.id] = true; }
           save(); renderClientRep(el, name); scheduleRepSync(name, 1500);
           const btn = $(`[data-mvrow="${i}.${j}.${d}"]`, el); if (btn) btn.focus();
           return;
+        }
+        const hz = e.target.closest('[data-hzoff]');
+        if (hz) {
+          // The whole section, when all of it is hidden; else this row or line alone.
+          const [i, ri] = hz.dataset.hzoff.split('.').map(Number), bl = clientRep(name).blocks, g = ri >= 0 ? (repGroup(bl, i, ri) || {}).g : null, sec = ri >= 0 ? null : repUnderTitle(bl, i);
+          const part = g ? bl[i].rows.slice(g.at, g.at + g.n) : sec, all = !!part && part.length > 1 && part.every((x) => x.hz);
+          repHideSet(name, () => (all ? part : [ri >= 0 ? bl[i].rows[ri] : bl[i]]), false, all ? 'הסעיף' : 'השורה'); return;
         }
         const fl = e.target.closest('[data-fill]'); if (fl) { repFillMenu(name, fl); return; }
         const dp = e.target.closest('[data-delpara]'); if (dp) { repDelPara(name, +dp.dataset.delpara); return; }
@@ -7574,7 +7667,7 @@ html.fm-lock { overflow: hidden; }
         }
         const [i, ri] = add.dataset.addrow.split('.').map(Number);
         const tb = cur.blocks[i]; if (!tb || tb.t !== 'tbl') return;
-        const nr = CDoc.newRow(tb.rows[ri]); tb.rows.splice(ri + 1, 0, nr); const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true;
+        const nr = CDoc.newRow(tb.rows[ri]); if (tb.rows[ri].hz) nr.hz = true; tb.rows.splice(ri + 1, 0, nr); const rv = repReview(cur); if (rv) rv.ok['r' + nr.id] = true;
         save(); renderClientRep(el, name); scheduleRepSync(name, 1500);
         const ta = $(`textarea[data-u^="${i}.${ri + 1}."]`, el); if (ta) ta.focus();
       });
@@ -9966,7 +10059,7 @@ html.fm-lock { overflow: hidden; }
     const name = ex && !new RegExp('\\.' + ex[1] + '$', 'i').test(f.name) ? f.name + '.' + ex[1] : f.name;
     if (fpv.f === f && fpv.blob) return { name, blob: fpv.blob };
     if (!GOOGLE || !G.valid()) return null;
-    const blob = ex ? new Blob([await G.drive.exportFile(f.id, ex[0])], { type: ex[0] }) : await G.drive.readBlob(f.id);
+    const blob = ex ? new Blob([ex[0] === 'application/pdf' && gKind(f) === 'document' ? await gdocPdf(f.id) : await G.drive.exportFile(f.id, ex[0])], { type: ex[0] }) : await G.drive.readBlob(f.id);
     if (fpv.f === f) fpv.blob = blob;
     return { name, blob };
   }
@@ -10129,7 +10222,7 @@ html.fm-lock { overflow: hidden; }
     if (GOOGLE && G.valid()) {
       fpvToast('מוריד את "' + name + '"...');
       try {
-        const blob = ex ? new Blob([await G.drive.exportFile(f.id, ex[0])], { type: ex[0] }) : await G.drive.readBlob(f.id);
+        const blob = ex ? new Blob([ex[0] === 'application/pdf' && gKind(f) === 'document' ? await gdocPdf(f.id) : await G.drive.exportFile(f.id, ex[0])], { type: ex[0] }) : await G.drive.readBlob(f.id);
         downloadBlob(name, blob);
         if (toOpen) fpvToast('הקובץ ירד. לחצו עליו בשורת ההורדות של הדפדפן והוא ייפתח בתוכנה שלו. לפתיחה ישירה בלי הורדה, ראו "פתיחה ישירה בתוכנה" בתחתית החלון');
         return;
@@ -11739,6 +11832,26 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     });
     return out;
   }
+  // Hidden ("הסתר סעיף", hide '1'): the row stays in the editing, faded, and is left out of the document. A topic is hidden
+  // with all of its split rows.
+  const protoHidden = (items, n) => { let a = n; while (a > 0 && items[a].split) a--; return items[n].hide === '1' || items[a].hide === '1'; };
+  // The rows of a previous report as they are read from its Google Doc (items), with the ones that were hidden in it on the
+  // site (was), as the file does not have them: each after the row that was before it.
+  function protoHiddenBack(items, was) {
+    const hid = (was || []).map((x, n) => protoHidden(was, n)); if (!hid.some(Boolean)) return items;
+    const vis = was.filter((x, n) => !hid[n]), vk = protoTopicKeys(vis), fk = protoTopicKeys(items), out = items.slice(), txt = (t) => noRed(t || '').replace(/\s+/g, ' ').trim();
+    let last = null, v = 0;
+    was.forEach((x, n) => {
+      if (!hid[n]) { const k = fk.indexOf(vk[v++]); if (k >= 0) last = items[k]; return; }
+      const it = Object.assign({}, x), old = out.findIndex((y) => !y.hide && txt(y.topic) === txt(x.topic) && !!y.split === !!x.split && txt(y.details) === txt(x.details) && (txt(x.topic) || txt(x.details)));
+      // Hidden after the file was last written: it is still there.
+      if (old >= 0) { out[old] = Object.assign({}, out[old], { hide: x.hide }); if (!x.hide) delete out[old].hide; last = out[old]; return; }
+      let at = last ? out.indexOf(last) + 1 : 0; if (!it.split) while (at < out.length && out[at].split) at++;
+      if (it.split && !at) delete it.split;
+      out.splice(at, 0, it); last = it;
+    });
+    return out;
+  }
   // The topic of item n: a split row has the topic of the row it continues.
   function protoTopicAt(items, n) {
     while (n > 0 && items[n] && items[n].split) n--;
@@ -11766,7 +11879,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     blocks.push({ kind: 'kv', head: true, rows: meta.filter((m) => m[1]).map((m) => [m[0],
       cellOf(m[1], m[0] === 'הנדון' || m[0] === 'שם הפרויקט', m[0] === 'שם הפרויקט' ? { u: true } : null),
       m[0] === 'תאריך' ? 'date' : m[0] === 'הנדון' ? 'subj' : '']) });
-    const items = (pr.items || []).filter((i) => t.cols.some((c) => (i[c[0]] || '').trim()) || photoIds(i.photos).length);
+    const items = (pr.items || []).filter((i, n, all) => !protoHidden(all, n)).filter((i) => t.cols.some((c) => (i[c[0]] || '').trim()) || photoIds(i.photos).length);
     if (pr.template === 'tour') {
       if (items.length) blocks.push({ kind: 'table', title: 'סיכום החלטות, הבהרות והנחיות', cols: [['מס"ד', 800, 'num'], ['תיאור', 7500, 'details']],
         rows: protoSplitRows(items, (it, n) => [cellOf(String(n) + '.'), [...(it.topic ? [{ t: it.topic + ':', u: true }] : []), ...cellOf(it.details), ...photoLines(it)]],
@@ -11778,7 +11891,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         // The whole text as it was written, in one cell, not split into parts.
         // Photos added to the general status come under its text, or beside it at its left (genPhotoPos), in the same cell.
         const gs = protoGenStatus(pr), gph = photoLines({ photos: pr.genPhotos, photoPos: pr.genPhotoPos, photoScale: pr.genPhotoScale });
-        if (gs.trim() || gph.length) status = cellOf(gs).concat(gph);
+        if (pr.genHide !== '1' && (gs.trim() || gph.length)) status = cellOf(gs).concat(gph);
       }
       // A topic with nothing else filled in is a section row across the table (a building, a street).
       // A topic split into rows (two subjects under "מיזוג אוויר") is not a section row, even if its first row is empty.
@@ -12214,7 +12327,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             next: opens ? (it.kind === 'report' ? 'הדוחות הבאים' : 'הסיכומים הבאים') + (p ? ' של הפרויקט' : '') : '' }) };
       },
       files: async () => {
-        if (f.ext === 'gdoc') return [{ name: it.title + '.pdf', blob: new Blob([await G.drive.exportFile(f.id, 'application/pdf')], { type: 'application/pdf' }) }];
+        if (f.ext === 'gdoc') return [{ name: it.title + '.pdf', blob: new Blob([await gdocPdf(f.id)], { type: 'application/pdf' }) }];
         return [{ name: f.name || it.title + '.' + f.ext, blob: await G.drive.readBlob(f.id) }];
       },
       sent: (to) => { const c = slotKey && clientRep(slotKey); if (c && to) c.emailTo = to; },
@@ -12658,7 +12771,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   const protoPrevSnap = (pv) => JSON.parse(JSON.stringify({
     id: pv.id || '', template: pv.template, projectId: pv.projectId || '', reportNo: pv.reportNo || '', date: pv.date || '', _drive: pv._drive || null, _tpl: pv._tpl || '', _docTpl: pv._docTpl || '',
     participants: pv.participants || '', location: pv.location || '', status: pv.status || '', copies: pv.copies || '',
-    generalStatus: protoGenStatus(pv), genPhotos: pv.genPhotos || '', genPhotoPos: pv.genPhotoPos || '', genPhotoScale: pv.genPhotoScale || '',
+    generalStatus: protoGenStatus(pv), genPhotos: pv.genPhotos || '', genPhotoPos: pv.genPhotoPos || '', genPhotoScale: pv.genPhotoScale || '', genHide: pv.genHide || '',
     items: (pv.items || []).filter((i) => (i.topic || '').trim() || protoHasContent(pv.template, i)),
   }));
   // The projects that have a report / summary of this template (here or in Drive), to take it as a template.
@@ -13008,13 +13121,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     protoAsk = null;
     if (!prev || tpl === 'tour' || !PROTO_TPL[tpl]) return items;
     // A template from another project brings its topics and texts, not its photos.
-    const pitems = (prev.items || []).map((i) => { if (!prev._tpl) return i; const c = Object.assign({}, i); delete c.photos; delete c.photoPos; delete c.photoScale; return c; })
+    const pitems = (prev.items || []).map((i) => { if (!prev._tpl) return i; const c = Object.assign({}, i); delete c.photos; delete c.photoPos; delete c.photoScale; delete c.hide; return c; })
       .filter((i) => (i.topic || '').trim() || protoHasContent(tpl, i));
     const map = new Map();
     protoTopicKeys(pitems).forEach((k, n) => { if (protoHasContent(tpl, pitems[n])) map.set(k, pitems[n]); });
     protoAsk = { prev, tpl, map, done: new Set((done || []).filter((k) => !/^f:/.test(k))) };
     const cur = items.map((i) => Object.assign({}, i));
-    let fromPrev = pitems.map((i) => Object.assign(protoHasContent(tpl, i) ? { topic: i.topic || '', _fromPrev: '1' } : { topic: i.topic }, i.split ? { split: '1' } : {}, i.head ? { head: i.head } : {}));
+    let fromPrev = pitems.map((i) => Object.assign(protoHasContent(tpl, i) ? { topic: i.topic || '', _fromPrev: '1' } : { topic: i.topic }, i.split ? { split: '1' } : {}, i.head ? { head: i.head } : {}, i.hide && !prev._tpl ? { hide: i.hide } : {}));
     let want = protoTopicKeys(fromPrev);
     const keepRow = fromPrev.map((i, n) => !(i._fromPrev && protoAsk.done.has(want[n])));
     fromPrev = fromPrev.filter((i, n) => keepRow[n]); want = want.filter((k, n) => keepRow[n]);
@@ -13140,8 +13253,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="field" ${vis('supervision')}><label>סטטוס פרויקט</label><input class="input" name="status" value="${esc(p.status)}" placeholder="ביצוע" list="protoStatusList"><datalist id="protoStatusList"><option>תכנון</option><option>מכרז</option><option>ביצוע</option><option>מסירה</option></datalist></div>
       <div class="field full"><label>משתתפים</label><textarea class="input" name="participants" rows="3" style="min-height:60px" placeholder="גורם: שם, שורה לכל גורם. למשל: ניהול פרויקט: מוטי דיקמן">${esc(p.participants)}</textarea><div data-teampick></div></div>
       <div class="field full"><label>העתקים</label><input class="input" name="copies" value="${esc(p.copies)}"></div>
-      <div class="field full pi-gen" ${vis('supervision')}><div class="pi-head"><label>סטטוס כללי</label><span class="spacer"></span>${piFmtHtml()}<button type="button" class="btn sm pi-opt" data-genopt title="אופציות: צבע טקסט, הדגשה, קו תחתון, מחיקה">⋯ אופציות</button></div><textarea class="input" name="generalStatus" style="min-height:120px" placeholder="הסטטוס הכללי כולו, כמו שהוא ייכתב בדוח: עבודות שבוצעו, הספקים לשבוע הקרוב, עבודות שלא בוצעו...">${esc(protoGenStatus(p))}</textarea><div data-fask="generalStatus"></div>
-        <input type="hidden" name="genPhotos" value="${esc(p.genPhotos || '')}"><input type="hidden" name="genPhotoPos" value="${esc(p.genPhotoPos || '')}"><input type="hidden" name="genPhotoScale" value="${esc(p.genPhotoScale || '')}"><div class="pi-photos" data-genph></div>
+      <div class="field full pi-gen" ${vis('supervision')}><div class="pi-head"><label>סטטוס כללי</label><button type="button" class="hz-tag" data-genhz hidden title="מוסתר: לא מופיע ב-PDF. לחיצה מציגה אותו שוב">🙈 מוסתר</button><span class="spacer"></span>${piFmtHtml()}<button type="button" class="btn sm pi-opt" data-genopt title="אופציות: צבע טקסט, הדגשה, קו תחתון, מחיקה">⋯ אופציות</button></div><textarea class="input" name="generalStatus" style="min-height:120px" placeholder="הסטטוס הכללי כולו, כמו שהוא ייכתב בדוח: עבודות שבוצעו, הספקים לשבוע הקרוב, עבודות שלא בוצעו...">${esc(protoGenStatus(p))}</textarea><div data-fask="generalStatus"></div>
+        <input type="hidden" name="genPhotos" value="${esc(p.genPhotos || '')}"><input type="hidden" name="genPhotoPos" value="${esc(p.genPhotoPos || '')}"><input type="hidden" name="genPhotoScale" value="${esc(p.genPhotoScale || '')}"><input type="hidden" name="genHide" value="${esc(p.genHide || '')}"><div class="pi-photos" data-genph></div>
         <button type="button" class="sec-del" data-gendel title="מחיקת הסטטוס הכללי" aria-label="מחיקת הסטטוס הכללי">🗑</button></div>
       <div class="field full"><div class="pi-head"><label data-lbl-items>${p.template === 'tour' ? 'סיכום החלטות, הבהרות והנחיות' : 'נושאים'}</label>
         <span class="spacer"></span><button type="button" class="btn sm" data-prev>העתקת נושאים מהפרוטוקול הקודם</button></div>
@@ -13300,8 +13413,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
             // The report saved here gives what the file does not say (its number, its subject); the file gives the rest.
             const base = prev && !prev._tpl && !prev._drive && !prev._docTpl && prev.template === tpl ? prev : {};
             const got = {}; ['date', 'reportNo', 'subject', 'status', 'location', 'participants', 'copies', 'generalStatus', 'genPhotos', 'genPhotoPos'].forEach((k) => { if (src[k]) got[k] = src[k]; });
-            prev = Object.assign({}, base, got, { template: tpl, projectId: pid, items: src.items || [], _gdoc: fd.id });
-            if (!got.generalStatus) delete prev.generalStatus;
+            prev = Object.assign({}, base, got, { template: tpl, projectId: pid, items: protoHiddenBack(src.items || [], base.items), _gdoc: fd.id });
+            if (!got.generalStatus && base.genHide !== '1') delete prev.generalStatus;
             ['doneWork', 'nextWork', 'notDone'].forEach((k) => { if (got.generalStatus) delete prev[k]; });
             const tf = $('[data-tplfrom]', body); if (tf) tf.value = '';
             drawProtoItems(curTpl, protoAskSetup(curTpl, prev, readProtoItems().filter((i) => !i._fromPrev), askDone0));
@@ -13636,7 +13749,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // ---------- Edited together with the others who have it open ----------
     let co = null, coT = null, coMine = 0;
     const CO_SKIP = ['pdfName', 'tplFrom', 'tplDoc', 'gdocPick', 'gdocPaste'];
-    const CO_ATOM = new Set(['template', 'projectId', 'date', 'reportNo', 'genPhotoPos', 'genPhotoScale', 'split', 'head', 'photoPos', 'photoScale', '_fromPrev', 'rid']);
+    const CO_ATOM = new Set(['template', 'projectId', 'date', 'reportNo', 'genPhotoPos', 'genPhotoScale', 'genHide', 'split', 'head', 'hide', 'photoPos', 'photoScale', '_fromPrev', 'rid']);
     const coKind = (k) => (k === 'photos' || k === 'genPhotos' ? 'ids' : k[0] === '@' || CO_ATOM.has(k) ? 'atom' : 'text');
     const coRows = (items) => { const L = { o: [], r: {} }; items.forEach((i) => { const r = Object.assign({}, i); delete r.rid; L.o.push(i.rid); L.r[i.rid] = r; }); return L; };
     const coItems = (s) => { const L = (s.l || {}).items || { o: [], r: {} }; return L.o.map((id) => Object.assign({}, L.r[id], { rid: id })); };
@@ -13689,7 +13802,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         // The row being typed in stays where it is on the screen, also when rows were added above it.
         if (f) { const by = f.closest('.pi-row').getBoundingClientRect().top - row0, sc = body.scrollHeight > body.clientHeight + 2 ? body : form; if (Math.abs(by) > 1) sc.scrollTop += by; }
       } else if (L) Object.keys(L.r).forEach((id) => { const row = coRow(id); Object.keys(L.r[id]).forEach((k) => coSet($(`[data-k="${k}"]`, row), L.r[id][k])); });
-      if (F.genPhotos != null || F.genPhotoPos != null || F.genPhotoScale != null) drawGenPhotos();
+      if (F.genPhotos != null || F.genPhotoPos != null || F.genPhotoScale != null || F.genHide != null) drawGenPhotos();
       if (F.participants != null) drawTeamPick(); else if (F.emailTo != null) drawMailPick();
       if (asks || F.generalStatus != null) drawFieldAsks();
       if (pdfInp) { const data = modalData(); delete data.pdfName; pdfInp.value = protoAutoPdfName(Object.assign({}, p, data)); }
@@ -13757,7 +13870,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       save(); render(); toast(delKind().replace(/^ה/, '') + ' נמחק');
     };
     // Photos in the general status of a supervision report: from the camera or the gallery, shown under its text.
+    const drawGenHide = () => { const on = $('[name="genHide"]', body).value === '1'; $('.pi-gen', body).classList.toggle('pi-hide', on); $('[data-genhz]', body).hidden = !on; };
     const drawGenPhotos = () => {
+      drawGenHide();
       const box = $('[data-genph]', body); const inp = $('[name="genPhotos"]', body); if (!box || !inp) return;
       const pos = $('[name="genPhotoPos"]', body), scl = $('[name="genPhotoScale"]', body);
       const ids = photoIds(inp.value);
@@ -13795,13 +13910,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const inp = $('[name="genPhotos"]', body);
       if (!genTa.value.trim() && !inp.value) { toast('הסטטוס הכללי כבר ריק'); return; }
       if (!confirm('למחוק את הסטטוס הכללי כולו, עם הטקסט והתמונות?')) return;
-      genTa.value = ''; inp.value = ''; drawGenPhotos();
+      genTa.value = ''; inp.value = ''; $('[name="genHide"]', body).value = ''; drawGenPhotos();
       genTa.dispatchEvent(new Event('input', { bubbles: true }));
     };
     $('[data-gendel]', genBox).addEventListener('click', genDel);
+    const genHide = () => {
+      const f = $('[name="genHide"]', body); f.value = f.value === '1' ? '' : '1'; drawGenHide();
+      f.dispatchEvent(new Event('input', { bubbles: true })); schedulePreview();
+    };
+    $('[data-genhz]', genBox).addEventListener('click', genHide);
     const genOpt = $('[data-genopt]', genBox);
     genOpt.addEventListener('mousedown', (e) => e.preventDefault()); // the marked text stays marked
-    genOpt.addEventListener('click', (e) => { e.preventDefault(); mbMenu(genOpt, [...piFmtMenu(genBox), { sep: true }, { label: '🗑 מחיקת הסטטוס הכללי', fn: genDel }], { align: 'end' }); });
+    genOpt.addEventListener('click', (e) => { e.preventDefault(); mbMenu(genOpt, [...piFmtMenu(genBox), { sep: true }, { label: hideLabel($('[name="genHide"]', body).value !== '1', 'סעיף'), fn: genHide }, { label: '🗑 מחיקת הסטטוס הכללי', fn: genDel }], { align: 'end' }); });
     const drawFieldAsks = () => {
       $$('[data-fask]', body).forEach((box) => {
         const k = box.dataset.fask; const f = $(`[name="${k}"]`, body);
@@ -13811,6 +13931,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (!v) return;
         $('[data-copy]', box).addEventListener('click', () => {
           f.value = pv; fieldDone.add(k);
+          if (k === 'generalStatus' && prev.genHide === '1' && !prev._tpl) { $('[name="genHide"]', body).value = '1'; drawGenHide(); }
           // The general status comes with its photos.
           if (k === 'generalStatus' && photoIds(prev.genPhotos).length) { const g = $('[name="genPhotos"]', body); const gp = $('[name="genPhotoPos"]', body), gs = $('[name="genPhotoScale"]', body);
             const j = photoJoin(g.value, gp.value, prev.genPhotos, prev.genPhotoPos); g.value = j.photos; gp.value = j.photoPos;
@@ -14288,16 +14409,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const isSub = (n) => n > 0 && items[n].split;
     // A header row ("שורת כותרת"): only a title, coloured across the whole table in the document, without a number.
     const isHd = (n) => !isSub(n) && items[n].head === '1';
+    // The numbers are the document's: a hidden topic has none.
+    const isHid = (n) => protoHidden(items, n);
     let num = 0;
-    const nums = items.map((it, n) => (isSub(n) || isHd(n) ? num : ++num));
+    const nums = items.map((it, n) => (isSub(n) || isHd(n) || isHid(n) ? num : ++num));
     // Between two topics: "+ סעיף חדש" inserts a new topic right there, not only at the end.
-    const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="${isHd(n) || isHd(n - 1) ? 'הוספת סעיף חדש כאן' : `הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}`}">+ סעיף חדש</button></div>` : '');
-    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}${isHd(n) ? ' pi-hd' : !(nums[n] % 2) && nums[n] ? ' pi-alt' : ''}">
+    const insHtml = (n) => (n > 0 && !isSub(n) ? `<div class="pi-ins"><button type="button" class="pi-ins-b" data-ins="${n}" title="${isHd(n) || isHd(n - 1) || isHid(n) || isHid(n - 1) ? 'הוספת סעיף חדש כאן' : `הוספת סעיף חדש כאן, בין סעיף ${nums[n - 1]} לסעיף ${nums[n]}`}">+ סעיף חדש</button></div>` : '');
+    box.innerHTML = items.map((it, n) => `${insHtml(n)}<div class="pi-row${askOf(it, n) ? ' asking' : ''}${isSub(n) ? ' pi-sub' : ''}${isHd(n) ? ' pi-hd' : !(nums[n] % 2) && nums[n] ? ' pi-alt' : ''}${isHid(n) ? ' pi-hide' : ''}">
       ${askOf(it, n) ? protoAskHtml([protoPrevText(tpl, askOf(it, n)), photoIds(askOf(it, n).photos).length ? (photoIds(askOf(it, n).photos).length === 1 ? '📷 תמונה אחת' : '📷 ' + photoIds(askOf(it, n).photos).length + ' תמונות') : ''].filter(Boolean).join(' · '), tpl, photoIds(askOf(it, n).photos).length) : ''}
       <div class="pi-top">${isSub(n) ? `<span class="pi-num">↳</span><span class="pi-subof" title="שורה נוספת באותו סעיף. בדוח היא מופיעה מתחת לשורה הקודמת, עם אותו מספר ואותו נושא">שורה נוספת ב: <b>${esc(protoTopicAt(items, n) || 'סעיף ' + nums[n])}</b></span><input type="hidden" data-k="split" value="1">`
         : isHd(n) ? `<span class="pi-num" title="שורת כותרת: צבועה לכל רוחב הטבלה במסמך">▬</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="כותרת (למשל בניין א')">`
-        : `<span class="pi-num">${nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
-        ${piFmtHtml(isHd(n))}<button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, קו תחתון, הזזה, מחיקה">⋯ אופציות</button><span hidden>
+        : `<span class="pi-num">${isHid(n) ? '–' : nums[n]}</span><input class="input" data-k="topic" value="${esc(it.topic)}" placeholder="נושא">`}
+        ${it.hide === '1' ? '<button type="button" class="hz-tag" data-hz title="מוסתר: לא מופיע ב-PDF. לחיצה מציגה אותו שוב">🙈 מוסתר</button>' : ''}${piFmtHtml(isHd(n))}<button type="button" class="btn sm pi-opt" data-rowopt title="אופציות: פיצול שורה, צבע טקסט, הדגשה, קו תחתון, הזזה, הסתרה, מחיקה">⋯ אופציות</button><span hidden>
         <button type="button" class="btn sm" data-split title="פיצול שורה: עוד שורה באותו סעיף, עם תוכן ותמונות משלה (למשל שני נושאים במיזוג אוויר)">➕<span class="pi-del-l"> פיצול שורה</span></button>
         <button type="button" class="btn sm" data-up title="למעלה">▲</button><button type="button" class="btn sm" data-down title="למטה">▼</button><button type="button" class="btn sm pi-del" data-del title="${isSub(n) ? 'מחיקת השורה: התוכן והתמונות שלה' : isHd(n) ? 'מחיקת שורת הכותרת' : 'מחיקת הסעיף כולו: הנושא, התוכן והתמונות'}">🗑<span class="pi-del-l"> ${isSub(n) ? 'מחיקת השורה' : isHd(n) ? 'מחיקת הכותרת' : 'מחיקת הסעיף'}</span></button></span></div>
       <div class="pi-fields pi-${tpl}"${isHd(n) ? ' hidden' : ''}>${fields.map((c) => (c[0] === 'details' || c[0] === 'instructions'
@@ -14324,10 +14447,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const [a, b] = groupOf(cur, n);
         if (n > a) {
           const j = n + d; if (j < a || j >= b) return;
-          const topic = cur[a].topic;
+          const topic = cur[a].topic, hid = cur[a].hide;
+          // The first row stands for the whole topic, so a row that is hidden alone does not become the first.
+          if (j === a && cur[n].hide && !hid) { toast('השורה הזו מוסתרת, ולכן היא לא יכולה להיות הראשונה בסעיף. הציגו אותה קודם'); return; }
           [cur[n], cur[j]] = [cur[j], cur[n]];
           for (let k = a; k < b; k++) { delete cur[k].topic; if (k === a) delete cur[k].split; else cur[k].split = '1'; }
           if (topic) cur[a].topic = topic;
+          if (hid) { for (let k = a; k < b; k++) delete cur[k].hide; cur[a].hide = '1'; }
         } else if (d < 0) {
           if (a === 0) return;
           const [pa] = groupOf(cur, a - 1);
@@ -14368,6 +14494,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const setHead = (on) => {
         const cur = readProtoItems(); const it = cur[n];
         if (on) {
+          if (cur[n + 1] && cur[n + 1].split && protoHidden(cur, n + 1)) cur[n + 1].hide = '1';
+          if (protoHidden(cur, n)) it.hide = '1';
           if (it.split) { it.split = ''; it.topic = ''; }
           it.head = '1';
           if (cur[n + 1] && cur[n + 1].split) cur[n + 1].split = '';
@@ -14377,6 +14505,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         box.dispatchEvent(new Event('input', { bubbles: true }));
         if (on && protoHasContent(tpl, it)) toast('הפירוט והתמונות של השורה הוסתרו ולא ייכנסו למסמך. הם יחזרו אם תחזירו אותה לשורה רגילה');
       };
+      // Hidden / shown again: a topic with its split rows, one split row, or a header row.
+      const setHide = () => {
+        const cur = readProtoItems(), k = cur.findIndex((x) => x.rid === rid); if (k < 0) return;
+        if (cur[k].hide) delete cur[k].hide; else cur[k].hide = '1';
+        drawProtoItems(tpl, cur); box.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const hzB = $('[data-hz]', row); if (hzB) hzB.addEventListener('click', setHide);
+      // Under a hidden topic the row is hidden with it: shown again from the topic's own menu.
+      const hideItem = isHid(n) && items[n].hide !== '1' ? null : { label: hideLabel(items[n].hide !== '1', isSub(n) ? 'שורה' : isHd(n) ? 'כותרת' : 'סעיף'), fn: setHide };
       // The row's options, in one menu.
       const ob = $('[data-rowopt]', row);
       ob.addEventListener('mousedown', (e) => e.preventDefault()); // the marked text stays marked
@@ -14394,6 +14531,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           { label: '▼ הזזה למטה', fn: go('[data-down]') },
           { label: '↕ העברת הסעיף למקום אחר...', fn: moveMenu },
           { sep: true },
+          hideItem,
           { label: '🗑 מחיקת שורת הכותרת', fn: go('[data-del]') },
         ] : [
           { label: '↳ פיצול שורה (עוד שורה באותו סעיף)', fn: go('[data-split]') },
@@ -14405,8 +14543,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           { label: '▼ הזזה למטה', fn: go('[data-down]') },
           { label: '↕ העברת הסעיף למקום אחר...', fn: moveMenu },
           { sep: true },
+          hideItem,
           { label: isSub(n) ? '🗑 מחיקת השורה' : '🗑 מחיקת הסעיף', fn: go('[data-del]') },
-        ], { align: 'end' });
+        ].filter(Boolean), { align: 'end' });
       });
       $('[data-up]', row).addEventListener('click', () => move(-1));
       $('[data-down]', row).addEventListener('click', () => move(1));
@@ -14417,7 +14556,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         if (protoHasContent(tpl, cur[n]) && !confirm('למחוק את הסעיף "' + (noRed(cur[n].topic) || (n + 1)) + '" כולו, עם התוכן והתמונות?')) return;
         if (asking && keys[n] && asking.map.has(keys[n])) asking.done.add(keys[n]);
         // Deleting the first row of a split topic: the next row takes the topic.
-        if (!cur[n].split && cur[n + 1] && cur[n + 1].split) { delete cur[n + 1].split; if (cur[n].topic) cur[n + 1].topic = cur[n].topic; }
+        if (!cur[n].split && cur[n + 1] && cur[n + 1].split) {
+          if (cur[n].hide) cur[n + 1].hide = '1';
+          else if (cur[n + 1].hide) { // hidden alone: a row that is shown takes its place as the first, if there is one
+            const [, e] = groupOf(cur, n); let k = n + 1; while (k < e && cur[k].hide) k++;
+            if (k < e) cur.splice(n + 1, 0, cur.splice(k, 1)[0]);
+          }
+          delete cur[n + 1].split; if (cur[n].topic) cur[n + 1].topic = cur[n].topic; }
         cur.splice(n, 1); drawProtoItems(tpl, cur);
         box.dispatchEvent(new Event('input', { bubbles: true }));
       });
