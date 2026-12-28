@@ -512,7 +512,8 @@
   const encWord = (s) => '=?UTF-8?B?' + b64utf8(s) + '?=';
   // To / Cc / Bcc: a display name in Hebrew (any non-ASCII) goes as a MIME encoded word. Written raw, it broke
   // building the mail (btoa accepts only Latin-1), so a mail to "מוטי" <x@y> was never sent.
-  const addrHdr = (s) => String(s || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((a) => a.trim()).filter(Boolean).map((a) => {
+  // Invisible direction marks (pasted with a Hebrew list) are dropped: next to an address they broke it the same way.
+  const addrHdr = (s) => String(s || '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((a) => a.trim()).filter(Boolean).map((a) => {
     if (!/[^\x00-\x7f]/.test(a)) return a;
     const m = /^"?([^"<]*?)"?\s*<([^<>\s]+)>$/.exec(a);
     if (m) return (m[1].trim() ? encWord(m[1].trim()) + ' ' : '') + '<' + m[2] + '>';

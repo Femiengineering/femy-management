@@ -1988,7 +1988,9 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 .mb-cwh .mb-ic { color: #444746; }
 .mb-cwt { flex: 1; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mb-cwb { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.mb-crow { display: flex; align-items: center; min-height: 40px; margin: 0 16px; border-bottom: 1px solid #f1f3f4; gap: 8px; }
+.mb-cw:not(.inline) .mb-cwb { overflow-y: auto; }
+.mb-cw:not(.inline) .mb-cfoot { position: sticky; bottom: 0; background: #fff; z-index: 2; }
+.mb-crow { flex-shrink: 0; display: flex; align-items: center; min-height: 40px; margin: 0 16px; border-bottom: 1px solid #f1f3f4; gap: 8px; }
 .mb-crow label { color: #444746; font-size: 14px; flex-shrink: 0; }
 .mb-ccbtns { display: flex; gap: 8px; flex-shrink: 0; }
 .mb-ccbtns a { color: #1f1f1f !important; font-size: 14px; text-decoration: none; }
@@ -2039,7 +2041,8 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 .mb-cfoot { display: flex; align-items: center; gap: 2px; padding: 12px 16px 14px; padding-inline: 16px 8px; flex-shrink: 0; }
 .mb-send { height: 36px; padding: 0 24px; border-radius: 18px; border: 0; background: #0b57d0; color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; margin-inline-end: 8px; letter-spacing: .25px; }
 .mb-send:hover { background: #0a4fbf; box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
-.mb-csaved { font-size: 12px; color: #5f6368; padding: 0 8px; white-space: nowrap; }
+.mb-csaved { font-size: 12px; color: #5f6368; padding: 0 8px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mb-cfoot > :not(.mb-csaved) { flex-shrink: 0; }
 .mb-cw.inline { width: auto; max-width: none; height: auto; border-radius: 0; box-shadow: none; background: none; overflow: visible; }
 .mb-cwinl { display: flex; gap: 16px; margin-inline-start: -56px; }
 .mb-cwcard { flex: 1; min-width: 0; border-radius: 8px; box-shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15); background: #fff; display: flex; flex-direction: column; }
@@ -14993,8 +14996,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // → [{ name, email }], without repeats. Commas inside quotes or <> do not split; bare addresses split on spaces too.
   function parseAddrList(s) {
     const EM = /[^\s@<>,;:"'()\[\]]+@[^\s@<>,;:"'()\[\]]+\.[^\s@<>,;:"'()\[\]]+/g;
+    // Direction marks around a pasted Hebrew list, as characters or as the text "&rlm;", are not part of an address:
+    // left in, "a@b.com&rlm" was taken as the address, and the draft was neither saved nor sent. A mark after an address ends it.
+    s = String(s || '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/&nbsp;?|\u00a0/gi, ' ')
+      .replace(/<[^<>]*>/g, (x) => x.replace(/&(?:rlm|lrm);?/gi, ''))
+      .replace(/(>|@[^\s@<>,;:"&]+)(?:\s*&(?:rlm|lrm);?)+/gi, '$1, ').replace(/&(?:rlm|lrm);?/gi, '');
     const parts = []; let cur = '', quo = false, ang = false;
-    for (const ch of String(s || '')) {
+    for (const ch of s) {
       if (ch === '"' && !ang) quo = !quo;
       else if (ch === '<' && !quo) ang = true;
       else if (ch === '>' && !quo) ang = false;
@@ -15007,7 +15015,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const k = email.toLowerCase();
       if (seen.has(k)) return;
       seen.add(k);
-      name = name.replace(/^["'\s]+|["'\s]+$/g, '').replace(/\\"/g, '"').trim();
+      name = name.replace(/^["'\s]+|["'\s,]+$/g, '').replace(/\\"/g, '"').trim();
       out.push({ name: name.toLowerCase() === k ? '' : name, email });
     };
     parts.forEach((seg) => {
@@ -19510,7 +19518,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       } catch (e) {
         S.dirty = true; // saved again on the next change, or when the window closes
         if (e.status === 403) S.noDraft = true;
-        $('[data-saved]', el).innerHTML = `<span style="color:var(--red)" title="${esc(gErr(e))}">${e.status === 403 ? 'הטיוטה לא נשמרה: חסרה הרשאה ל-Gmail' : 'שמירת הטיוטה נכשלה'}</span>`;
+        // Gmail refuses a draft with an address that is not valid: the message names it, to correct or remove.
+        const bad = e.status === 400 && to.emails().concat(cc.emails(), bcc.emails()).find((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+        $('[data-saved]', el).innerHTML = `<span style="color:var(--red)" title="${esc(gErr(e))}">${e.status === 403 ? 'הטיוטה לא נשמרה: חסרה הרשאה ל-Gmail' : bad ? `הטיוטה לא נשמרה: הכתובת <bdi>${esc(bad)}</bdi> אינה תקינה` : 'שמירת הטיוטה נכשלה'}</span>`;
       } finally { S.saving = null; }
     }
     function remove() {
