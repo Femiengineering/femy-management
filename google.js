@@ -126,7 +126,7 @@
       const device = rec.device;
       pending = post('/token', { device }).then((j) => { pending = null; return keep(j); }, (e) => {
         pending = null;
-        if (e.status === 401) { rec = null; write(); e.message = 'החיבור ל-Google בוטל. לחצו "חיבור לחשבון Google" כדי להתחבר מחדש'; e.code = 'reconnect'; }
+        if (e.status === 401) { mailWipe(); rec = null; write(); e.message = 'החיבור ל-Google בוטל. לחצו "חיבור לחשבון Google" כדי להתחבר מחדש'; e.code = 'reconnect'; }
         throw e;
       });
       return pending;
@@ -201,7 +201,7 @@
   // "ניתוק": removes access in Google itself (on all devices, in always-on mode).
   function disconnect() {
     const t = rec && rec.token, device = rec && rec.device;
-    rec = null; write();
+    mailWipe(); rec = null; write();
     if (persistent && device) { post('/revoke', { device }).catch(() => {}); return; }
     if (t && !gisMissing()) { try { google.accounts.oauth2.revoke(t, () => {}); } catch (e) { /* ignore */ } }
   }
@@ -209,8 +209,10 @@
   // In always-on mode the next sign-in here takes one click, with no consent screen.
   function forget() {
     const device = rec && rec.device;
+    const wiped = mailWipe();
     rec = null; write();
     if (persistent && device) post('/forget', { device }).catch(() => {});
+    return wiped; // the page reloads after this: wait for it, so the kept mail list is really gone
   }
 
   async function api(tok, url, opts) {
@@ -689,6 +691,103 @@
 
   // ---------- Gmail mailbox: labels, conversations, actions, drafts (the mail page) ----------
   const JH = { 'Content-Type': 'application/json' };
+
+  // What the mail page keeps in this browser (IndexedDB), under the connected Gmail address only: the lines of the
+  // conversations it already read (no mail bodies), the last lists and the labels. The page then opens at once, and
+  // only what changed since is read again. Deleted when the account is disconnected and on sign-out.
+  const KEEP_MAX = 1500;
+  let keepDbP = null;
+  const keepDb = () => keepDbP || (keepDbP = new Promise((res, rej) => {
+    const r = indexedDB.open('femy-mail', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('k');
+    r.onsuccess = () => { res(r.result); setTimeout(keepPrune, 20000); };
+    r.onerror = () => { keepDbP = null; rej(r.error); };
+  }));
+  const keepDo = (mode, fn) => keepDb().then((d) => new Promise((res, rej) => {
+    const tx = d.transaction('k', mode), out = fn(tx.objectStore('k'));
+    tx.oncomplete = () => res(out); tx.onerror = tx.onabort = () => rej(tx.error);
+  }));
+  // A browser that blocks or stalls its storage must not hold the mail back.
+  const soon = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]).catch(() => undefined);
+  const keepKey = (kind, id) => rec.email.toLowerCase() + '|' + kind + '|' + id;
+  async function keepRead(kind, ids) {
+    if (!(rec && rec.email) || !ids.length) return [];
+    const keys = ids.map((id) => keepKey(kind, id));
+    const rs = await soon(keepDo('readonly', (st) => keys.map((k) => st.get(k))), 1500);
+    return (rs || []).map((r) => r.result);
+  }
+  function keepWrite(kind, rows) { // rows: [[id, value]]
+    if (!(rec && rec.email) || !rows.length) return;
+    const list = rows.map(([id, v]) => [keepKey(kind, id), v]);
+    keepDo('readwrite', (st) => { list.forEach(([k, v]) => st.put(v, k)); }).catch(() => {});
+  }
+  const keepView = (name, value) => keepWrite('v', [[name, value]]);
+  const kept = async (name) => (await keepRead('v', [name]))[0] || null;
+  function mailWipe() {
+    if (!(rec && rec.email)) return Promise.resolve();
+    const p = rec.email.toLowerCase() + '|';
+    return soon(keepDo('readwrite', (st) => { st.delete(IDBKeyRange.bound(p, p + '\uffff')); }), 1500);
+  }
+  // Only the newest conversations stay.
+  function keepPrune() {
+    keepDo('readonly', (st) => [st.getAllKeys(), st.getAll()]).then(([k, v]) => {
+      const t = k.result.map((key, i) => [key, v.result[i].at || 0]).filter(([key]) => key.split('|')[1] === 't');
+      if (t.length <= KEEP_MAX) return null;
+      const old = t.sort((a, b) => b[1] - a[1]).slice(KEEP_MAX);
+      return keepDo('readwrite', (st) => { old.forEach(([key]) => st.delete(key)); });
+    }).catch(() => {});
+  }
+
+  // Many reads in one request (Gmail's batch), instead of a request, and a CORS check before it, for each one.
+  // paths: '/labels/X', '/threads/Y?...'. Returns [{ status, body }], in the same order.
+  async function batch(paths) {
+    const b = 'femy' + Math.random().toString(36).slice(2);
+    const body = paths.map((p, i) => `--${b}\r\nContent-Type: application/http\r\nContent-ID: <${i}>\r\n\r\nGET /gmail/v1/users/me${p}\r\n\r\n`).join('') + `--${b}--\r\n`;
+    const r = await api(await token(), 'https://gmail.googleapis.com/batch/gmail/v1', { method: 'POST', headers: { 'Content-Type': 'multipart/mixed; boundary=' + b }, body });
+    const sep = (/boundary="?([^";]+)/i.exec(r.headers.get('content-type') || '') || [])[1];
+    if (!sep) throw new Error('batch');
+    const out = paths.map(() => ({ status: 500, body: null }));
+    (await r.text()).split('--' + sep).forEach((part) => {
+      const id = /content-id:\s*<?response-<?(\d+)/i.exec(part), st = /HTTP\/[\d.]+ (\d+)/.exec(part);
+      if (!id || !st || !out[id[1]]) return;
+      const rest = part.slice(st.index), at = rest.search(/\r?\n\r?\n/);
+      try { out[id[1]] = { status: Number(st[1]), body: JSON.parse(rest.slice(at)) }; } catch (e) { /* stays 500: asked again */ }
+    });
+    return out;
+  }
+  // Reads many paths, `size` in a batch and two batches at a time; onSome(results so far) after each batch.
+  // Gmail allows each user a number of units a minute: what it turned down is asked again, waiting longer each time.
+  async function readMany(paths, size, onSome) {
+    const out = new Array(paths.length).fill(null);
+    let left = paths.map((p, i) => i);
+    for (let t = 0; left.length && t < 6; t++) {
+      if (t) await new Promise((r) => setTimeout(r, 700 * Math.pow(2, t - 1) + Math.random() * 300));
+      const chunks = [], again = [];
+      for (let i = 0; i < left.length; i += size) chunks.push(left.slice(i, i + size));
+      let c = 0, lost = null;
+      await Promise.all([0, 1].map(async () => {
+        while (c < chunks.length && !lost) {
+          const ix = chunks[c++];
+          let rs;
+          try { rs = await batch(ix.map((i) => paths[i])); } catch (e) {
+            if (e.status === 429 || e.status >= 500 || (e.status === 403 && /rate ?limit|quota/i.test(e.message || ''))) { again.push(...ix); continue; }
+            if (e.network || e.status === 401) { lost = e; return; }
+            rs = (await pool(ix, 4, (i) => json(GM + paths[i]))).map((body) => ({ status: body ? 200 : 404, body })); // no batch here: one by one
+          }
+          rs.forEach((r, j) => {
+            const msg = (r.body && r.body.error && r.body.error.message) || '';
+            if (r.status === 200) out[ix[j]] = r.body;
+            else if (r.status === 401) { if (rec) rec.exp = 0; if (silent()) again.push(ix[j]); else lost = Object.assign(new Error(msg), { status: 401 }); }
+            else if (r.status === 429 || r.status >= 500 || (r.status === 403 && /rate ?limit|quota/i.test(msg))) again.push(ix[j]);
+          });
+          if (onSome) onSome(out);
+        }
+      }));
+      if (lost) throw lost;
+      left = again.sort((a, b) => a - b);
+    }
+    return out;
+  }
   // Runs fn over items, a few at a time, retrying when Google asks to slow down (429).
   async function pool(items, n, fn) {
     const out = new Array(items.length); let i = 0;
@@ -699,10 +798,14 @@
     return out;
   }
   // Every label with its counts: [{ id, name, type: 'system'|'user', threadsUnread, threadsTotal, messagesTotal, color }].
-  async function labels() {
+  // onNames(labels) comes first, with the names only.
+  async function labels(onNames) {
     const all = (await json(GM + '/labels')).labels || [];
-    const full = await pool(all, 8, (l) => json(GM + '/labels/' + encodeURIComponent(l.id)));
-    return all.map((l, k) => Object.assign({}, l, full[k] || {}));
+    if (onNames) onNames(all);
+    const full = await readMany(all.map((l) => '/labels/' + encodeURIComponent(l.id)), 50);
+    const out = all.map((l, k) => Object.assign({}, l, full[k] || {}));
+    keepView('labels', out);
+    return out;
   }
   // Only the names and ids, without the counts (fast).
   async function labelList() { return (await json(GM + '/labels')).labels || []; }
@@ -712,7 +815,10 @@
   async function updateLabel(id, o) { return json(GM + '/labels/' + encodeURIComponent(id), { method: 'PATCH', headers: JH, body: JSON.stringify(o) }); }
   async function deleteLabel(id) { await api(await token(), GM + '/labels/' + encodeURIComponent(id), { method: 'DELETE' }); }
   // A page of conversations, as in Gmail's list: { threads, next, estimate }.
-  async function threads({ q, labelIds, n, pageToken, spamTrash }) {
+  // Reading a conversation costs a lot of the user's Gmail quota (50 of them: a third of a minute's worth), so only
+  // those that are new or changed since they were kept (another historyId in the list) are read.
+  // onPart(threads): the first rows of the page, as they arrive.
+  async function threads({ q, labelIds, n, pageToken, spamTrash, onPart }) {
     const p = new URLSearchParams({ maxResults: String(n || 50) });
     if (q) p.set('q', q);
     if (spamTrash) p.set('includeSpamTrash', 'true');
@@ -720,12 +826,22 @@
     if (pageToken) p.set('pageToken', pageToken);
     const r = await json(GM + '/threads?' + p);
     const ids = r.threads || [];
-    const meta = '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date';
-    const one = (t) => json(GM + '/threads/' + t.id + meta);
-    const full = await pool(ids, 8, one);
-    // A conversation that still failed is fetched again on its own, so the page doesn't silently show fewer rows.
-    const miss = ids.filter((t, k) => !full[k]);
-    if (miss.length) { const again = await pool(miss, 1, one); miss.forEach((t, j) => { full[ids.indexOf(t)] = again[j]; }); }
+    const known = await keepRead('t', ids.map((t) => t.id));
+    const full = ids.map((t, k) => (known[k] && t.historyId && known[k].h === t.historyId ? known[k].t : null));
+    const miss = ids.map((t, k) => k).filter((k) => !full[k]);
+    const meta = '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&fields=' + encodeURIComponent('id,snippet,messages(id,labelIds,snippet,internalDate,payload(mimeType,headers))');
+    let shown = 0;
+    const part = () => { let k = 0; while (k < full.length && full[k]) k++; if (onPart && k > shown && k < full.length) { shown = k; onPart(full.slice(0, k).map((t) => threadRow(t, labelIds))); } };
+    part();
+    const saved = new Set();
+    const take = (got) => {
+      const rows = [];
+      miss.forEach((k, j) => { if (!got[j] || saved.has(k)) return; saved.add(k); full[k] = got[j]; if (ids[k].historyId) rows.push([ids[k].id, { h: ids[k].historyId, at: Date.now(), t: got[j] }]); });
+      keepWrite('t', rows); part();
+    };
+    if (miss.length) await readMany(miss.map((k) => '/threads/' + ids[k].id + meta), 10, take);
+    // One that could not be read now is shown as it was kept, so the page doesn't silently show fewer rows.
+    miss.forEach((k) => { if (!full[k] && known[k]) full[k] = known[k].t; });
     return {
       next: r.nextPageToken || '', estimate: r.resultSizeEstimate || 0,
       threads: full.filter(Boolean).map((t) => threadRow(t, labelIds)),
@@ -1157,7 +1273,7 @@
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, react, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
-      labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads,
+      labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads, keep: keepView, kept,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
