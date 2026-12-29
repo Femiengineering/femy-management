@@ -993,6 +993,38 @@
     const parent = await folder(tok);
     return (await api(tok, `${UP}?uploadType=multipart&fields=id,name,webViewLink`, { method: 'POST', body: form(Object.assign({ name, parents: [parent] }, conv)) })).json();
   }
+  // An upload that begins before it is known where the file goes (Drive's resumable upload): everything but the last
+  // piece is sent now, and Drive makes the file only when finish() sends that piece. -> { finish(name, folder), cancel() }
+  // finish gives the file, or null when it did not work and the file should be saved in the ordinary way.
+  function ahead(name, blob, parentId) {
+    const size = blob.size, cut = Math.floor((size - 1) / 262144) * 262144, stop = new AbortController();
+    let url = '', off = false;
+    const send = (body, range, signal) => fetch(url, { method: 'PUT', headers: { 'Content-Range': range }, body, signal });
+    const first = (async () => {
+      const r = await fetch(`${UP}?uploadType=resumable&fields=id,name,webViewLink&supportsAllDrives=true`, {
+        method: 'POST', signal: stop.signal, body: JSON.stringify({ name, parents: [parentId] }),
+        headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': blob.type || 'application/octet-stream', 'X-Upload-Content-Length': String(size) },
+      });
+      url = r.ok ? r.headers.get('Location') || '' : '';
+      if (!url) return false;
+      return !cut || (await send(blob.slice(0, cut), `bytes 0-${cut - 1}/${size}`, stop.signal)).status === 308;
+    })().catch(() => false);
+    const cancel = () => { if (off) return; off = true; stop.abort(); if (url) fetch(url, { method: 'DELETE' }).catch(() => {}); };
+    async function finish(toName, folder) {
+      if (off) return null;
+      if (!(await first)) { cancel(); return null; }
+      off = true;
+      let f = null;
+      try { const r = await send(blob.slice(cut), `bytes ${cut}-${size - 1}/${size}`); if (r.ok) f = await r.json(); } catch (e) { /* asked below */ }
+      // The answer was lost: the file may be there all the same.
+      if (!f) { try { const r = await send(null, `bytes */${size}`); if (r.ok) f = await r.json(); } catch (e) { /* not there */ } }
+      if (!f || !f.id) return null;
+      if (toName === name && folder === parentId) return f;
+      try { await patchFile(f.id, folder === parentId ? {} : { addParents: folder, removeParents: parentId }, { name: toName }); return f; }
+      catch (e) { await trash(f.id).catch(() => {}); return null; }
+    }
+    return { finish, cancel };
+  }
   // ---------- Photo documentation: <project folder>/ניהול ובקרה/תיעוד ביצוע/<YYYY-MM-DD>/ ----------
   const DOC_NAME = 'תיעוד ביצוע';
   // "תיעוד ביצוע" as typed in Drive ("תיעוד ביצוע ", direction marks), or the older "תיעוד" the site used to make.
@@ -1279,7 +1311,7 @@
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
-    drive: { exportFile, copy, rename, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
+    drive: { exportFile, copy, rename, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, ahead, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
       shared: { find: sharedFind, list: sharedList, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
       mine: { find: mineFind, read: sharedRead, write: mineWrite } },
   };
