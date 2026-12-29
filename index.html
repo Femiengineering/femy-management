@@ -1945,6 +1945,18 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-empty a { color: #0b57d0 !important; }
 .mb-loading { display: flex; justify-content: center; padding-top: 12px; }
 .mb-loading span { background: #feefc3; color: #202124; font-size: 13px; font-weight: 500; padding: 4px 16px; border-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+/* Mails on their way: grey rows on the first load, a thin moving line while the shown list is being refreshed. */
+.mb-skr { display: flex; align-items: center; gap: 16px; height: 40px; padding: 0 16px; border-bottom: 1px solid rgba(100,121,143,.122); }
+.mb-skr i { height: 10px; border-radius: 5px; background: #e3e8ee; animation: mbSkel 1.2s ease-in-out infinite alternate; }
+.mb-skr i:nth-child(1) { width: 130px; flex: none; }
+.mb-skr i:nth-child(2) { flex: 1; }
+.mb-skr:nth-child(even) i:nth-child(2) { margin-inline-end: 18%; }
+.mb-skr i:nth-child(3) { width: 44px; flex: none; }
+@keyframes mbSkel { to { opacity: .4; } }
+.mb-busy .mb-bar { position: relative; }
+.mb-busy .mb-bar::after { content: ''; position: absolute; bottom: 0; inset-inline: 0; height: 2px; background: linear-gradient(90deg, transparent, #0b57d0, transparent) no-repeat; background-size: 40% 100%; animation: mbBusy 1.1s linear infinite; }
+@keyframes mbBusy { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+@media (prefers-reduced-motion: reduce) { .mb-skr i, .mb-busy .mb-bar::after { animation: none; } }
 .mb-dragghost { position: fixed; top: -100px; background: #0b57d0; color: #fff; padding: 6px 12px; border-radius: 4px; font: 500 14px Roboto, Arial, sans-serif; }
 
 /* Reading a conversation */
@@ -16796,7 +16808,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   async function signOut() {
     if (!confirm('לצאת מהמערכת במכשיר הזה?')) return;
-    G.forget();
+    await G.forget();
     await cloud.signOut();
     location.reload();
   }
@@ -16941,9 +16953,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
     });
   }
-  function localSignOut() {
+  async function localSignOut() {
     if (!confirm('לצאת מהמערכת במכשיר הזה?')) return;
-    G.forget();
+    await G.forget();
     try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
     location.reload();
   }
@@ -18260,7 +18272,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     '#cc3a21', '#eaa041', '#f2c960', '#149e60', '#3dc789', '#3c78d8', '#8e63ce', '#e07798',
     '#000000', '#434343', '#666666', '#999999', '#cccccc', '#efefef', '#822111', '#1c4587'];
   const MB_AV = ['#1a73e8', '#e8710a', '#188038', '#d93025', '#a142f4', '#12b5cb', '#e52592', '#f9ab00', '#5f6368', '#9334e6', '#c5221f', '#007b83'];
-  const M = { view: 'inbox', arg: '', open: '', page: 0, tokens: [''], cache: {}, labels: null, labelsAt: 0, sel: new Set(), more: false, client: '', collapsed: {}, side: '', drawer: false, convs: {}, scroll: 0, inline: null, focus: -1, sideQ: '' };
+  const M = { view: 'inbox', arg: '', open: '', page: 0, tokens: [''], cache: {}, loading: {}, gen: 0, acting: 0, labels: null, labelsAt: 0, sel: new Set(), more: false, client: '', collapsed: {}, side: '', drawer: false, convs: {}, scroll: 0, inline: null, focus: -1, sideQ: '' };
   try { Object.assign(M, JSON.parse(localStorage.getItem('femy-mailbox') || '{}')); M.sel = new Set(); M.cache = {}; M.convs = {}; M.inline = null; } catch (e) { /* ignore */ }
   // Gmail's "ראשי" tab: the inbox without the other tabs' categories (mail Gmail did not sort stays here, as in Gmail).
   const MB_PRIMARY = 'in:inbox -category:promotions -category:social -category:updates -category:forums';
@@ -18350,10 +18362,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!force && M.labels && Date.now() - M.labelsAt < 60000) return Promise.resolve(M.labels);
     if (mbLabelsLoading) return mbLabelsLoading;
     if (mbTabs()) Promise.all([G.gmail.countThreads(MB_PRIMARY), G.gmail.countThreads(MB_PRIMARY + ' is:unread')]).then(([t, u]) => { M.primary = { total: t, unread: u }; mbDrawNav(); const p = $('#mbPanel'); if (p && !M.open && M.view === 'inbox') { const r = $('.mb-range', p); if (r && M.cache[mbKey()]) mbDrawList(p); } }).catch(() => {});
-    mbLabelsLoading = G.gmail.labels().then((ls) => { M.labels = ls; M.labelsAt = Date.now(); mbDrawNav(); return ls; })
-      .catch(() => M.labels || []).finally(() => { mbLabelsLoading = null; });
+    // The names come first and the counts after them: the list waits only for the names.
+    mbNamesP = new Promise((named) => {
+      mbLabelsLoading = G.gmail.labels((names) => {
+        const first = !M.labels, was = new Map((M.labels || []).map((l) => [l.id, l]));
+        M.labels = names.map((l) => Object.assign({}, was.get(l.id), l));
+        mbDrawNav(); if (first) mbShowList();
+        named();
+      }).then((ls) => { M.labels = ls; M.labelsAt = Date.now(); mbDrawNav(); mbDrawRange(); return ls; })
+        .catch(() => M.labels || []).finally(() => { mbLabelsLoading = null; named(); });
+    });
     return mbLabelsLoading;
   }
+  let mbNamesP = null;
+  const mbNames = () => { mbLoadLabels(); return (mbNamesP || Promise.resolve()).then(() => M.labels || []); };
   let mbCountsT = 0;
   const mbRefreshCounts = () => { clearTimeout(mbCountsT); mbCountsT = setTimeout(() => { mbLoadLabels(true); refreshMailBadge(true); }, 900); };
   function mbCount(s) {
@@ -18517,6 +18539,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (p.view !== M.view || p.arg !== M.arg) { M.page = 0; M.tokens = ['']; M.sel.clear(); M.scroll = 0; M.focus = -1; }
     M.view = p.view; M.arg = p.arg; M.open = p.open;
     M.readKeep = mbReadState();
+    if (G.status().email && M.me !== G.status().email) { // another account was connected
+      if (M.me) { M.cache = {}; M.convs = {}; M.loading = {}; M.labels = null; M.labelsAt = 0; M.sel.clear(); }
+      M.me = G.status().email;
+    }
     if (!M.open) M.unfold = '';
     const s = G.status();
     const me = s.email || '';
@@ -18569,6 +18595,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       $('[data-gconnect]', panel).addEventListener('click', () => G.connect().catch((e) => toast(gErr(e))));
       return;
     }
+    if (!M.labels) G.gmail.kept('labels').then((ls) => { if (ls && !M.labels) { M.labels = ls; mbDrawNav(); mbShowList(); } }); // from the last visit, until they are read
     mbLoadLabels();
     if (M.open) mbDrawReader(panel); else mbDrawList(panel);
   }
@@ -18854,6 +18881,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 
   // ---------- The list ----------
   function mbVisibleList() { const L = M.cache[mbKey()]; return L ? L.threads : []; }
+  // "1–50 מתוך 1,234", above the list.
+  function mbRange(L) {
+    const n = L ? L.threads.length : 0; if (!n || L.part) return '';
+    const from = M.page * 50 + 1, to = M.page * 50 + n;
+    const lab = M.view === 'label' ? mbLabel(M.arg) : null;
+    const total = !L ? 0 : M.view === 'inbox' && !mbTabs() ? Number((mbLabel('INBOX') || {}).threadsTotal) || L.estimate : M.view === 'inbox' && (M.arg || 'primary') === 'primary' && M.primary ? M.primary.total : M.view === 'search' || M.view === 'all' || M.view === 'inbox' ? L.estimate : lab ? Number(lab.threadsTotal) || L.estimate : (mbLabel((mbSpec(M.view, M.arg).labelIds || [])[0] || '') || {}).threadsTotal || L.estimate;
+    return `${from.toLocaleString('he-IL')}–${to.toLocaleString('he-IL')} מתוך ${total > to ? (L.next && M.view === 'search' ? 'כמה' : total.toLocaleString('he-IL')) : to.toLocaleString('he-IL')}`;
+  }
+  function mbDrawRange() { const p = $('#mbPanel'), r = p && !M.open && $('.mb-range', p); if (r) r.textContent = mbRange(M.cache[mbKey()]); }
+  // Draws the list again, when it is what the page shows.
+  function mbShowList() { const p = $('#mbPanel'); if (p && !M.open && currentView() === 'mail' && $('#mbList', p)) mbDrawList(p); }
+  // Grey rows in the place of the mails that are on their way.
+  const mbSkel = (n) => '<div class="mb-skel" role="status" aria-label="טוען מיילים">' + '<div class="mb-skr"><i></i><i></i><i></i></div>'.repeat(n) + '</div>';
   function mbDrawList(panel) {
     const key = mbKey();
     const L = M.cache[key];
@@ -18862,14 +18902,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const threads = L ? L.threads : [];
     const selected = threads.filter((t) => sel.has(t.id));
     const all = threads.length && selected.length === threads.length;
-    const from = M.page * 50 + 1, to = M.page * 50 + threads.length;
-    const lab = M.view === 'label' ? mbLabel(M.arg) : null;
-    const total = !L ? 0 : M.view === 'inbox' && !mbTabs() ? Number((mbLabel('INBOX') || {}).threadsTotal) || L.estimate : M.view === 'inbox' && (M.arg || 'primary') === 'primary' && M.primary ? M.primary.total : M.view === 'search' || M.view === 'all' || M.view === 'inbox' ? L.estimate : lab ? Number(lab.threadsTotal) || L.estimate : (mbLabel((mbSpec(M.view, M.arg).labelIds || [])[0] || '') || {}).threadsTotal || L.estimate;
     panel.innerHTML = `<div class="mb-bar">
         <div class="mb-selwrap"><button class="mb-ic" data-selall title="בחירה">${ms(all ? 'check_box' : selected.length ? 'indeterminate_check_box' : 'check_box_outline_blank', all || selected.length ? 'fill' : '')}</button><button class="mb-ic mb-caret" data-selmenu>${ms('arrow_drop_down')}</button></div>
         ${selected.length ? mbBulkButtons(selected) : `<button class="mb-ic" data-refresh title="רענון">${ms('refresh')}</button><button class="mb-ic" data-listmore title="עוד">${ms('more_vert')}</button>`}
         <span class="mb-sp"></span>
-        ${threads.length ? `<span class="mb-range">${from.toLocaleString('he-IL')}–${to.toLocaleString('he-IL')} מתוך ${total > to ? (L.next && M.view === 'search' ? 'כמה' : total.toLocaleString('he-IL')) : to.toLocaleString('he-IL')}</span>` : ''}
+        ${threads.length ? `<span class="mb-range">${mbRange(L)}</span>` : ''}
         <button class="mb-ic" data-newer ${M.page ? '' : 'disabled'} title="חדשות יותר">${ms('chevron_right')}</button>
         <button class="mb-ic" data-older ${L && L.next ? '' : 'disabled'} title="ישנות יותר">${ms('chevron_left')}</button>
       </div>
@@ -18877,36 +18914,82 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       ${M.view === 'search' ? `<div class="mb-sinfo">חיפוש: <b dir="auto">${esc(M.arg)}</b></div>` : ''}
       ${M.view === 'trash' ? '<div class="mb-note">הודעות שנמצאות באשפה יותר מ-30 יום יימחקו באופן אוטומטי.</div>' : ''}
       ${M.view === 'spam' ? '<div class="mb-note">הודעות שנמצאות בספאם יותר מ-30 יום יימחקו באופן אוטומטי.</div>' : ''}
-      <div class="mb-list" id="mbList">${L ? (threads.map(mbRowHtml).join('') || mbEmpty()) : '<div class="mb-loading"><span>טוען...</span></div>'}</div>
+      <div class="mb-list" id="mbList">${L ? (threads.map(mbRowHtml).join('') || mbEmpty()) + (L.part ? mbSkel(4) : '') : mbSkel(12)}</div>
       ${!mbCanAct() ? '<div class="mb-perm">כדי לסמן, להעביר לארכיון, למחוק ולתייג מכאן צריך לאשר הרשאה נוספת ל-Gmail. <a href="#" data-gperm>אישור עכשיו</a></div>' : ''}`;
     mbBindList(panel);
     const list = $('#mbList', panel);
-    if (L) { list.scrollTop = M.scroll; list.addEventListener('scroll', () => { M.scroll = list.scrollTop; }); return; }
-    const spec = mbSpec(M.view, M.arg);
-    szLoad(spec).then((r) => {
-      M.cache[key] = r;
-      if (r.next) M.tokens[M.page + 1] = r.next;
-      if (mbKey() === key && !M.open && document.body.contains(panel)) mbDrawList(panel);
-    }).catch((e) => { if (document.body.contains(list)) list.innerHTML = `<div class="mb-empty">הטעינה נכשלה: ${esc(gErr(e))}<br><button class="mb-btn" data-retry>ניסיון חוזר</button></div>`; const b = $('[data-retry]', list); if (b) b.addEventListener('click', () => mbDrawList(panel)); });
+    if (L) { list.scrollTop = M.scroll; list.addEventListener('scroll', () => { M.scroll = list.scrollTop; }); }
+    if (L && !L.part && !L.old && !M.page && M.view !== 'search') mbKeepList(key);
+    if (!L || Date.now() - L.at > 60000) mbFetchList(key);
+    panel.classList.toggle('mb-busy', !!(L && M.loading[key]));
+  }
+  // The first page of each view is kept in the browser, and shown on the next visit until Gmail answers.
+  const mbKept = (key) => 'list:' + (mbTabs() ? 'tabs:' : '') + key;
+  const mbKeepT = {};
+  function mbKeepList(key) {
+    clearTimeout(mbKeepT[key]);
+    mbKeepT[key] = setTimeout(() => { const L = M.cache[key]; if (L && !L.part && !L.old) G.gmail.keep(mbKept(key), { threads: L.threads, estimate: L.estimate }); }, 800);
+  }
+  // Reads the view that is on the screen from Gmail. What is already shown stays until the answer comes, and one
+  // reading at a time for each view, however many times the page is drawn meanwhile.
+  function mbFetchList(key) {
+    if (M.loading[key]) return;
+    const run = M.loading[key] = {}, gen = M.gen;
+    const mine = () => M.loading[key] === run;
+    const here = () => mbKey() === key && !M.open;
+    const put = (L) => {
+      const was = M.cache[key], at = here() && was && M.focus >= 0 ? (was.threads[M.focus] || {}).id : '';
+      M.cache[key] = L;
+      if (at) M.focus = L.threads.findIndex((t) => t.id === at);
+      if (here()) mbShowList();
+    };
+    if (!M.cache[key] && !M.page && M.view !== 'search') {
+      G.gmail.kept(mbKept(key)).then((r) => { if (r && r.threads.length && mine() && (!M.cache[key] || M.cache[key].part)) put({ threads: r.threads, estimate: r.estimate, next: '', at: 0, old: true }); });
+    }
+    const onPart = (rows) => { if (mine() && (!M.cache[key] || M.cache[key].part)) put({ threads: rows, next: '', estimate: 0, at: 0, part: true }); };
+    szLoad(mbSpec(M.view, M.arg), onPart).then((r) => {
+      if (!mine()) return;
+      delete M.loading[key];
+      const was = M.cache[key];
+      // Mails were moved or marked while Gmail was answering: this answer is from before that, so it is asked again.
+      if (was && (gen !== M.gen || M.acting)) { if (here()) setTimeout(() => { if (here() && currentView() === 'mail') { mbFetchList(key); const p = $('#mbPanel'); if (p) p.classList.toggle('mb-busy', !!M.loading[key]); } }, 1500); return; }
+      r.at = Date.now();
+      if (r.next && here()) M.tokens[M.page + 1] = r.next;
+      if (was && !was.part && !was.old && was.next === r.next && JSON.stringify(was.threads) === JSON.stringify(r.threads)) {
+        was.at = r.at; const p = $('#mbPanel'); if (p && here()) p.classList.remove('mb-busy'); return; // nothing new: the page stays still
+      }
+      put(r);
+    }).catch((e) => {
+      if (!mine()) return;
+      delete M.loading[key];
+      const was = M.cache[key], p = $('#mbPanel');
+      if (was && !was.part) { was.at = Date.now(); if (p && here()) { p.classList.remove('mb-busy'); mbSnack('רענון המיילים נכשל: ' + gErr(e)); } return; }
+      delete M.cache[key];
+      const list = p && here() && $('#mbList', p); if (!list) return;
+      list.innerHTML = `<div class="mb-empty">הטעינה נכשלה: ${esc(gErr(e))}<br><button class="mb-btn" data-retry>ניסיון חוזר</button></div>`;
+      $('[data-retry]', list).addEventListener('click', () => mbDrawList(p));
+    });
   }
   // A page of the list. "טיפול בהמשך" adds what the site snoozed (soonest first) to what Gmail snoozed; the first
   // page of the inbox starts with what came back from a snooze, as in Gmail.
-  async function szLoad(spec) {
-    const page = () => G.gmail.threads({ q: spec.q, labelIds: spec.labelIds, n: 50, pageToken: M.tokens[M.page] || '', spamTrash: spec.spamTrash });
+  async function szLoad(spec, onPart) {
+    const page = () => G.gmail.threads({ onPart: M.view === 'snoozed' ? null : onPart, q: spec.q, labelIds: spec.labelIds, n: 50, pageToken: M.tokens[M.page] || '', spamTrash: spec.spamTrash });
     const pinTop = M.view === 'inbox' && !M.page && (!mbTabs() || (M.arg || 'primary') === 'primary');
     if (M.view !== 'snoozed' && !pinTop) return page();
-    const ls = await mbLoadLabels();
-    if (M.view === 'snoozed') {
-      const mine = (ls || []).filter((l) => szWhen(l.name));
-      const parts = await Promise.all([page()].concat(mine.map((l) => G.gmail.threads({ labelIds: [l.id], n: 100 }).catch(() => ({ threads: [] })))));
+    const snoozed = M.view === 'snoozed', first = page();
+    first.catch(() => {}); // told below, after the labels
+    const ls = await mbNames();
+    if (snoozed) {
+      const mine = ls.filter((l) => szWhen(l.name));
+      const parts = await Promise.all([first].concat(mine.map((l) => G.gmail.threads({ labelIds: [l.id], n: 100 }).catch(() => ({ threads: [] })))));
       const seen = new Set(), all = [];
       parts.slice(1).concat(parts.slice(0, 1)).forEach((r) => r.threads.forEach((t) => { if (!seen.has(t.id)) { seen.add(t.id); all.push(t); } }));
       all.sort((x, y) => (szUntil(x) || 9e15) - (szUntil(y) || 9e15));
       return { threads: all, next: parts[0].next, estimate: all.length };
     }
     const backId = szBackId();
-    if (!backId) return page();
-    const [r, back] = await Promise.all([page(), G.gmail.threads({ labelIds: [backId, 'INBOX'], n: 50 }).catch(() => ({ threads: [] }))]);
+    if (!backId) return first;
+    const [r, back] = await Promise.all([first, G.gmail.threads({ labelIds: [backId, 'INBOX'], n: 50 }).catch(() => ({ threads: [] }))]);
     if (!back.threads.length) return r;
     const ids = new Set(back.threads.map((t) => t.id));
     return Object.assign({}, r, { threads: back.threads.concat(r.threads.filter((t) => !ids.has(t.id))) });
@@ -18963,10 +19046,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         mbMenu(a, [{ label: 'הכל', fn: pickBy(() => true) }, { label: 'ללא', fn: pickBy(() => false) }, { label: 'נקראו', fn: pickBy((t) => !t.unread) }, { label: 'לא נקראו', fn: pickBy((t) => t.unread) }, { label: 'מסומנים בכוכב', fn: pickBy((t) => t.starred) }, { label: 'לא מסומנים בכוכב', fn: pickBy((t) => !t.starred) }]);
         return;
       }
-      if (a && a.matches('[data-refresh]')) { delete M.cache[mbKey()]; mbLoadLabels(true); refreshMailBadge(true); redraw(); return; }
+      if (a && a.matches('[data-refresh]')) { if (L) L.at = 0; mbLoadLabels(true); refreshMailBadge(true); redraw(); return; }
       if (a && a.matches('[data-listmore]')) {
         mbMenu(a, [{ icon: 'drafts', label: 'סימון של הכל כנקרא', fn: () => { const ids = threads.filter((t) => t.unread).map((t) => t.id); if (ids.length) mbAct('read', ids); else toast('אין הודעות שלא נקראו בעמוד'); } },
-          { icon: 'inbox', label: !mbTabs() ? 'הצגת כרטיסיות בדואר הנכנס (ראשי, קידומי מכירות...)' : 'דואר נכנס בלי כרטיסיות (כל הדואר הנכנס)', fn: () => { M.tabs = !mbTabs(); mbKeep(); M.cache = {}; mbGo('inbox'); } },
+          { icon: 'inbox', label: !mbTabs() ? 'הצגת כרטיסיות בדואר הנכנס (ראשי, קידומי מכירות...)' : 'דואר נכנס בלי כרטיסיות (כל הדואר הנכנס)', fn: () => { M.tabs = !mbTabs(); mbKeep(); M.cache = {}; M.loading = {}; mbGo('inbox'); } },
           { icon: 'label_important', label: M.imp ? 'הסתרת סמני החשיבות' : 'הצגת סמני החשיבות', fn: () => { M.imp = !M.imp; mbKeep(); redraw(); } }]);
         return;
       }
@@ -19084,6 +19167,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // Changes the labels on the screen right away (and drops what no longer belongs in the view).
   function szLocal(ids, add, rm) {
+    M.gen++;
     Object.values(M.cache).forEach((L) => L.threads.forEach((t) => { if (!ids.includes(t.id)) return; const s = new Set(t.labels); add.forEach((l) => s.add(l)); rm.forEach((l) => s.delete(l)); t.labels = Array.from(s); t.unread = s.has('UNREAD'); }));
     Object.values(M.convs).forEach((c) => { if (ids.includes(c.id)) c.msgs.forEach((m) => { const s = new Set(m.labels); add.forEach((l) => s.add(l)); rm.forEach((l) => s.delete(l)); m.labels = Array.from(s); }); });
     const L = M.cache[mbKey()];
@@ -19101,7 +19185,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const l = await szLabel(szName(until));
       const old = szOld(ids).filter((x) => x !== l.id);
       szLocal(ids, [l.id], ['INBOX'].concat(old));
-      await G.gmail.modify(ids, [l.id], ['INBOX'].concat(old));
+      await mbActing(G.gmail.modify(ids, [l.id], ['INBOX'].concat(old)));
       mbRefreshCounts();
       mbSnack(`${ids.length > 1 ? ids.length + ' שיחות יוקפצו' : 'השיחה תוקפץ'} חזרה לדואר הנכנס: ${szWhenText(until)}.`, 'ביטול', () => szUnsnooze(ids, true));
     } catch (e) { M.cache = {}; mbSnack('ההקפצה נכשלה: ' + gErr(e)); render(); }
@@ -19110,7 +19194,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     try {
       const old = szOld(ids);
       szLocal(ids, ['INBOX'], old);
-      await G.gmail.modify(ids, ['INBOX'], old);
+      await mbActing(G.gmail.modify(ids, ['INBOX'], old));
       mbRefreshCounts();
       if (!quiet) mbSnack(ids.length > 1 ? `ההקפצה בוטלה ו-${ids.length} שיחות חזרו לדואר הנכנס.` : 'ההקפצה בוטלה והשיחה חזרה לדואר הנכנס.');
     } catch (e) { M.cache = {}; mbSnack('הפעולה נכשלה: ' + gErr(e)); render(); }
@@ -19176,6 +19260,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (M.view === 'inbox' && !t.labels.includes('INBOX')) return false; // the "ראשי" tab is a search, so check the label itself
     return (spec.labelIds || []).filter((l) => !/^CATEGORY_/.test(l)).every((l) => t.labels.includes(l));
   }
+  // An action on its way to Gmail: a list read meanwhile doesn't replace what the user already sees (mbFetchList).
+  const mbActing = (p) => { M.acting++; return p.finally(() => { M.acting--; M.gen++; }); };
   async function mbAct(kind, ids, labelId, quietOverride) {
     if (!ids.length) return;
     if (!mbCanAct()) { mbSnack('צריך לאשר הרשאה נוספת ל-Gmail כדי לבצע פעולות מכאן.', 'אישור', () => G.connect().then(() => render()).catch((x) => toast(gErr(x)))); return; }
@@ -19183,6 +19269,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       : kind === 'label' ? { add: [labelId], quiet: true } : kind === 'unlabel' ? { rm: [labelId], msg: () => `התווית "${(mbLabel(labelId) || {}).name || ''}" הוסרה.` } : MB_ACTS[kind];
     if (!a) return;
     // Right away on the screen, then in Gmail.
+    M.gen++;
     const touched = [];
     Object.values(M.cache).forEach((L) => L.threads.forEach((t) => {
       if (!ids.includes(t.id)) return;
@@ -19204,9 +19291,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (inReader && leaving.includes(M.open)) mbGo(M.view, M.arg);
     else if (M.open) { const p = $('#mbPanel'); if (p) mbDrawReader(p); } else { const p = $('#mbPanel'); if (p) mbDrawList(p); }
     try {
-      if (kind === 'trash') await G.gmail.trashThreads(ids);
-      else if (kind === 'untrash') await G.gmail.untrashThreads(ids);
-      else await G.gmail.modify(ids, a.add, a.rm);
+      if (kind === 'trash') await mbActing(G.gmail.trashThreads(ids));
+      else if (kind === 'untrash') await mbActing(G.gmail.untrashThreads(ids));
+      else await mbActing(G.gmail.modify(ids, a.add, a.rm));
       mbRefreshCounts();
       if (!a.quiet && !quietOverride && a.msg) mbSnack(a.msg(ids.length), a.undo ? 'ביטול' : '', a.undo ? () => mbAct(a.undo, ids, labelId, true) : null);
     } catch (e) {
@@ -19220,6 +19307,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const ds = await G.gmail.drafts();
       const mine = ds.filter((d) => d.message && threadIds.includes(d.message.threadId));
       await Promise.all(mine.map((d) => G.gmail.deleteDraft(d.id)));
+      M.gen++;
       const L = M.cache[mbKey()]; if (L) L.threads = L.threads.filter((t) => !threadIds.includes(t.id));
       M.sel.clear(); mbSnack(mine.length > 1 ? `${mine.length} טיוטות נמחקו.` : 'הטיוטה נמחקה.'); mbRefreshCounts(); render();
     } catch (e) { mbSnack('המחיקה נכשלה: ' + gErr(e)); }
@@ -19388,6 +19476,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     ev.forEach((k) => r.addEventListener(k, stop, { passive: true })); setTimeout(stop, 3000);
   }
   function mbDrawReader(panel) {
+    panel.classList.remove('mb-busy');
     const id = M.open;
     const was = mbReadState() || M.readKeep; M.readKeep = null;
     const L = M.cache[mbKey()];
@@ -19422,6 +19511,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (M.open === id && document.body.contains(panel)) { mbDrawReader(panel); aiScreen(); }
       if (ms0.some((m) => m.unread) && mbCanAct()) {
         G.gmail.modify([id], [], ['UNREAD']).then(() => {
+          M.gen++;
           ms0.forEach((m) => { m.unread = false; m.labels = m.labels.filter((l) => l !== 'UNREAD'); });
           Object.values(M.cache).forEach((LL) => LL.threads.forEach((t) => { if (t.id === id) { t.unread = false; t.labels = t.labels.filter((l) => l !== 'UNREAD'); t.people.forEach((p) => { p.unread = false; }); } }));
           mbRefreshCounts();
