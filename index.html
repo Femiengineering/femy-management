@@ -1822,6 +1822,24 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-tw .ms { font-size: 20px; }
 [dir=rtl] .mb-tw .ms { transform: scaleX(-1); }
 .mb-lhead { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 4px 26px; padding-inline: 26px 16px; font-size: 16px; font-weight: 500; color: #1f1f1f; }
+.mb-lsub { padding: 14px 26px 4px; color: #5f6368; font-size: 12px; font-weight: 500; }
+.mb-cls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 12px 4px; }
+.mb-cl { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 10px 6px 8px; border: 1px solid #e0e3e7; border-radius: 14px; background: #fff; color: #1f1f1f; font: inherit; cursor: pointer; transition: box-shadow .12s, border-color .12s; }
+.mb-cl:hover { box-shadow: 0 1px 3px rgba(60,64,67,.3); }
+.mb-cl.on { background: #e8f0fe; }
+.mb-cl.open { border-color: #0b57d0; box-shadow: inset 0 0 0 1px #0b57d0; }
+.mb-cl-logo { width: 100%; height: 44px; display: flex; align-items: center; justify-content: center; }
+.mb-cl-logo img { max-width: 100%; max-height: 44px; object-fit: contain; border-radius: 6px; }
+.mb-cl-av { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px; font-weight: 600; }
+.mb-cl-n { max-width: 100%; font-size: 12px; line-height: 1.25; font-weight: 500; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mb-cl-dot { position: absolute; top: 8px; inset-inline-end: 8px; width: 9px; height: 9px; border-radius: 50%; background: #0b57d0; }
+.mb-clp { grid-column: 1 / -1; min-width: 0; padding: 4px 0; border-radius: 14px; background: #fff; border: 1px solid #e0e3e7; }
+.mb-clp .mb-nav { height: auto; min-height: 34px; margin-inline-end: 4px; padding-block: 5px; padding-inline: 12px 8px; gap: 10px; font-size: 13px; line-height: 1.3; }
+.mb-clp .mb-nav .ms { font-size: 18px; }
+.mb-clp .mb-nav-t { white-space: normal; }
+.mb-clp .mb-tw { inset-inline-start: 0; width: 14px; }
+.mb.mini .mb-cls { grid-template-columns: 1fr; padding: 4px 8px; }
+.mb.mini .mb-cl-n, .mb.mini .mb-clp, .mb.mini .mb-lsub { display: none; }
 .mb-lnone { padding: 4px 26px; color: #5f6368; font-size: 13px; }
 .mb-panel { flex: 1; min-width: 0; background: #fff; border-radius: 16px; margin-bottom: 16px; display: flex; flex-direction: column; overflow: hidden; position: relative; }
 .mb-apps { width: 56px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 4px; }
@@ -10492,6 +10510,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       [db.tasks, db.invoices, db.protocols].forEach((arr) => (arr || []).forEach((x) => { if (x.projectId === from) { x.projectId = to; n++; } }));
       const st = settings(), map = st.sheetMap || {}, threads = st.reportThreads || {};
       Object.keys(map).forEach((k) => { if (map[k] === from) { map[k] = to; n++; } });
+      const labs = st.mailLabels || {};
+      Object.keys(labs).forEach((k) => { if (labs[k] === 'p:' + from) { labs[k] = 'p:' + to; n++; } });
       Object.keys(threads).filter((k) => k.includes('|p:' + from + ':')).forEach((k) => {
         const k2 = k.replace('|p:' + from + ':', '|p:' + to + ':');
         if (!threads[k2]) threads[k2] = threads[k];
@@ -18139,28 +18159,25 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     { id: 'snoozed', name: 'טיפול בהמשך', icon: 'schedule', q: 'in:snoozed' },
     { id: 'sent', name: 'נשלח', icon: 'send', label: 'SENT', flip: true },
     { id: 'drafts', name: 'טיוטות', icon: 'draft', label: 'DRAFT', count: 'messagesTotal' },
-    { id: 'purchases', name: 'רכישות', icon: 'shopping_bag', q: 'category:purchases', after: true },
-    { id: 'important', name: 'חשוב', icon: 'label_important', label: 'IMPORTANT', more: true, flip: true },
-    { id: 'chats', name: "צ'אטים", icon: 'chat', q: 'in:chats', more: true },
-    { id: 'scheduled', name: 'מתוזמן', icon: 'schedule_send', q: 'in:scheduled', more: true, flip: true },
-    { id: 'all', name: 'כל הדואר', icon: 'stacks', more: true },
-    { id: 'spam', name: 'ספאם', icon: 'report', label: 'SPAM', count: 'threadsUnread', more: true, spamTrash: true },
-    { id: 'trash', name: 'אשפה', icon: 'delete', label: 'TRASH', more: true, spamTrash: true },
+    { id: 'important', name: 'חשוב', icon: 'label_important', label: 'IMPORTANT', flip: true },
+    { id: 'scheduled', name: 'מתוזמן', icon: 'schedule_send', q: 'in:scheduled', flip: true },
+    { id: 'all', name: 'כל הדואר', icon: 'stacks' },
+    { id: 'spam', name: 'ספאם', icon: 'report', label: 'SPAM', count: 'threadsUnread', spamTrash: true },
+    { id: 'trash', name: 'אשפה', icon: 'delete', label: 'TRASH', spamTrash: true },
   ];
-  const MB_CATLIST = [['social', 'רשתות חברתיות', 'group'], ['updates', 'עדכונים', 'info'], ['forums', 'פורומים', 'forum'], ['promotions', 'קידומי מכירות', 'sell']];
   // Colors Gmail accepts for labels.
   const MB_COLORS = ['#fb4c2f', '#ffad47', '#fad165', '#16a766', '#43d692', '#4a86e8', '#a479e2', '#f691b3',
     '#f6c5be', '#ffe6c7', '#fef1d1', '#b9e4d0', '#c6f3de', '#c9daf8', '#e4d7f5', '#fcdee8',
     '#cc3a21', '#eaa041', '#f2c960', '#149e60', '#3dc789', '#3c78d8', '#8e63ce', '#e07798',
     '#000000', '#434343', '#666666', '#999999', '#cccccc', '#efefef', '#822111', '#1c4587'];
   const MB_AV = ['#1a73e8', '#e8710a', '#188038', '#d93025', '#a142f4', '#12b5cb', '#e52592', '#f9ab00', '#5f6368', '#9334e6', '#c5221f', '#007b83'];
-  const M = { view: 'inbox', arg: '', open: '', page: 0, tokens: [''], cache: {}, labels: null, labelsAt: 0, sel: new Set(), more: false, catsOpen: false, collapsed: {}, side: '', drawer: false, convs: {}, scroll: 0, inline: null, focus: -1, sideQ: '' };
+  const M = { view: 'inbox', arg: '', open: '', page: 0, tokens: [''], cache: {}, labels: null, labelsAt: 0, sel: new Set(), more: false, client: '', collapsed: {}, side: '', drawer: false, convs: {}, scroll: 0, inline: null, focus: -1, sideQ: '' };
   try { Object.assign(M, JSON.parse(localStorage.getItem('femy-mailbox') || '{}')); M.sel = new Set(); M.cache = {}; M.convs = {}; M.inline = null; } catch (e) { /* ignore */ }
   // Gmail's "ראשי" tab: the inbox without the other tabs' categories (mail Gmail did not sort stays here, as in Gmail).
   const MB_PRIMARY = 'in:inbox -category:promotions -category:social -category:updates -category:forums';
   // Without tabs by default: the whole inbox, as in Gmail when tabs are off. The Primary/Promotions tabs are turned on from the list's menu.
   const mbTabs = () => M.tabs === true;
-  const mbKeep = () => { try { localStorage.setItem('femy-mailbox', JSON.stringify({ more: M.more, catsOpen: M.catsOpen, collapsed: M.collapsed, side: M.side, tabs: M.tabs, imp: M.imp })); } catch (e) { /* ignore */ } };
+  const mbKeep = () => { try { localStorage.setItem('femy-mailbox', JSON.stringify({ more: M.more, client: M.client, collapsed: M.collapsed, side: M.side, tabs: M.tabs, imp: M.imp })); } catch (e) { /* ignore */ } };
   const ms = (name, cls) => `<span class="ms${cls ? ' ' + cls : ''}" aria-hidden="true">${name}</span>`;
   const mbEnc = (s) => encodeURIComponent(s).replace(/~/g, '%7E');
   const mbHash = (view, arg, tid) => '#mail/' + view + (arg ? '/' + mbEnc(arg) : '') + (tid ? '~' + tid : '');
@@ -18168,6 +18185,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const h = location.hash.replace(/^#/, '');
     const m = /^mail(?:\/([^/~]+)(?:\/([^~]*))?)?(?:~([\w-]+))?$/.exec(h) || [];
     let arg = ''; try { arg = decodeURIComponent(m[2] || ''); } catch (e) { arg = m[2] || ''; }
+    // An address of a view that is no longer in the panel (categories, purchases, chats) opens the inbox.
+    if (m[1] && !['search', 'label', 'project'].includes(m[1]) && !MB_SYS.some((x) => x.id === m[1])) return { view: 'inbox', arg: '', open: m[3] || '' };
     return { view: m[1] || 'inbox', arg, open: m[3] || '' };
   }
   const mbGo = (view, arg, tid) => { const h = mbHash(view, arg, tid); if (location.hash !== h) location.hash = h; else render(); };
@@ -18177,8 +18196,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // What a view lists: Gmail labels and / or a search.
   function mbSpec(view, arg) {
     if (view === 'inbox') return !mbTabs() ? { labelIds: ['INBOX'] } : !arg || arg === 'primary' ? { q: MB_PRIMARY } : { labelIds: ['INBOX', MB_CATS[arg]] };
-    if (view === 'category') return { labelIds: [MB_CATS[arg]] };
     if (view === 'label') return { labelIds: [arg] };
+    if (view === 'project') return mbProjSpec(byId(db.projects, arg));
     if (view === 'search') return { q: arg };
     const s = MB_SYS.find((x) => x.id === view) || MB_SYS[0];
     if (s.id === 'all') return {};
@@ -18187,7 +18206,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function mbTitle(view, arg) {
     if (view === 'search') return 'תוצאות חיפוש';
     if (view === 'label') { const l = mbLabel(arg); return l ? l.name.split('/').pop() : 'תווית'; }
-    if (view === 'category') return (MB_CATLIST.find((c) => c[0] === arg) || [])[1] || '';
+    if (view === 'project') return (byId(db.projects, arg) || {}).name || 'פרויקט';
     return (MB_SYS.find((x) => x.id === view) || MB_SYS[0]).name;
   }
   const mbKey = () => JSON.stringify([M.view, M.arg, M.page]);
@@ -18228,7 +18247,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // The labels of a conversation worth showing in the list (the user's labels, and Inbox in searches).
   function mbRowChips(t) {
     const out = [];
-    if ((M.view === 'search' || M.view === 'all' || M.view === 'label' || M.view === 'starred' || M.view === 'important') && t.labels.includes('INBOX')) out.push(mbChip({ id: 'INBOX', name: 'דואר נכנס' }));
+    if ((M.view === 'search' || M.view === 'all' || M.view === 'label' || M.view === 'project' || M.view === 'starred' || M.view === 'important') && t.labels.includes('INBOX')) out.push(mbChip({ id: 'INBOX', name: 'דואר נכנס' }));
     const until = szUntil(t);
     if (until) out.push(`<span class="mb-chip mb-szchip" title="תוקפץ לדואר הנכנס במועד הזה">${ms('schedule')}${esc(szWhenText(until))}</span>`);
     else if (szBackId() && t.labels.includes(szBackId()) && t.labels.includes('INBOX')) out.push(`<span class="mb-chip mb-szchip back" title="השיחה הוקפצה מחדש לדואר הנכנס">${ms('schedule')}הוקפץ</span>`);
@@ -18257,26 +18276,49 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const o = opts || {};
     const on = o.on;
     const n = o.n ? (o.n > 9999 ? '9,999+' : o.n.toLocaleString('he-IL')) : '';
-    return `<a class="mb-nav ${on ? 'on' : ''} ${o.bold || (n && o.boldN) ? 'b' : ''}" href="${o.href}" style="${o.indent ? `padding-inline-start:${16 + o.indent * 14}px` : ''}" data-navid="${esc(id)}" ${o.drop ? `data-drop="${esc(o.drop)}"` : ''}>
+    return `<a class="mb-nav ${on ? 'on' : ''} ${o.bold || (n && o.boldN) ? 'b' : ''}" href="${o.href}" style="${o.indent ? `padding-inline-start:${16 + o.indent * 14}px` : ''}" data-navid="${esc(id)}" ${o.title ? `title="${esc(o.title)}"` : ''} ${o.drop ? `data-drop="${esc(o.drop)}"` : ''}>
       ${o.toggle !== undefined ? `<button class="mb-tw" data-tw="${esc(id)}">${ms(o.toggle ? 'arrow_drop_down' : 'arrow_left')}</button>` : ''}
       ${ms(icon, (o.fill ? 'fill ' : '') + (o.flip ? 'flip' : '')).replace('class="ms', o.color ? `style="color:${esc(o.color)}" class="ms` : 'class="ms')}<span class="mb-nav-t">${esc(name)}</span><span class="mb-nav-n">${n}</span>
-      ${o.menu ? `<button class="mb-nav-more" data-lmenu="${esc(id)}" title="אפשרויות">${ms('more_vert')}</button>` : ''}</a>`;
+      ${o.menu ? `<button class="mb-nav-more" data-lmenu="${esc(o.menu === true ? id : o.menu)}" title="אפשרויות">${ms('more_vert')}</button>` : ''}</a>`;
   }
   function mbNavHtml() {
     const cur = (id) => M.view === id;
     const navSys = (list) => list.map((s) => mbNavItem(s.id, s.name, s.icon, { href: mbHash(s.id), on: cur(s.id), n: mbCount(s), boldN: s.id === 'inbox' || s.id === 'spam', flip: s.flip, fill: cur(s.id) && s.id !== 'all', drop: s.label && ['INBOX', 'SPAM', 'TRASH', 'STARRED', 'IMPORTANT'].includes(s.label) ? s.label : '' })).join('');
-    let h = navSys(MB_SYS.filter((s) => !s.more && !s.after));
-    h += mbNavItem('cats', 'קטגוריות', 'label', { href: '#', toggle: M.catsOpen });
-    if (M.catsOpen) h += MB_CATLIST.map(([k, n, ic]) => mbNavItem('cat:' + k, n, ic, { href: mbHash('category', k), on: M.view === 'category' && M.arg === k, indent: 1, n: Number((mbLabel(MB_CATS[k]) || {}).threadsUnread) || 0, boldN: true })).join('');
-    h += navSys(MB_SYS.filter((s) => s.after));
-    if (M.more) {
-      h += navSys(MB_SYS.filter((s) => s.more));
-      h += `<a class="mb-nav" href="#" data-managel>${ms('settings')}<span class="mb-nav-t">ניהול תוויות</span></a>
-        <a class="mb-nav" href="#" data-newlabel>${ms('add')}<span class="mb-nav-t">יצירת תווית חדשה</span></a>`;
-    }
-    h += `<a class="mb-nav mb-morebtn" href="#" data-navmore>${ms(M.more ? 'expand_less' : 'expand_more')}<span class="mb-nav-t">${M.more ? 'פחות' : 'עוד'}</span></a>`;
-    // The user's labels, nested by "/" like Gmail.
-    const ul = mbUserLabels().filter((l) => M.more || l.labelListVisibility !== 'labelHide' || (M.view === 'label' && M.arg === l.id));
+    let h = navSys(MB_SYS);
+    const mine = mbUserLabels(), hidden = mine.filter((l) => l.labelListVisibility === 'labelHide').length;
+    const ul = mine.filter((l) => M.more || l.labelListVisibility !== 'labelHide' || (M.view === 'label' && M.arg === l.id));
+    const of = mbLabelOwners(), at = (l) => of.get(l.id) || {};
+    h += `<div class="mb-lhead"><span>תוויות</span><span><button class="mb-ic" data-managel title="ניהול תוויות">${ms('settings')}</button><button class="mb-ic" data-newlabel title="יצירת תווית חדשה">${ms('add')}</button></span></div>`;
+    // A tile for each client, in the order of the projects page; the open one shows its projects under its row.
+    const clients = mbClients();
+    const here = M.view === 'project' ? clientKey(byId(db.projects, M.arg) || {}) : M.view === 'label' ? (of.get(M.arg) || {}).client || '' : '';
+    let tiles = '', panel = '';
+    clients.forEach((c, i) => {
+      const ls = ul.filter((l) => at(l).client === c.name), open = M.client === c.name;
+      tiles += `<button type="button" class="mb-cl ${open ? 'open' : ''} ${here === c.name ? 'on' : ''}" data-mcl="${esc(c.name)}" aria-expanded="${open}" title="${esc(c.name)}">
+        <span class="mb-cl-logo">${clientLogoHtml(c.name, clientLogo(c.name), '', 'mb-cl-av')}</span><span class="mb-cl-n">${esc(c.name)}</span>
+        ${ls.some((l) => Number(l.threadsUnread)) ? '<span class="mb-cl-dot" title="יש מיילים שלא נקראו"></span>' : ''}</button>`;
+      if (open) {
+        panel = '<div class="mb-clp">' + mbLabelTree(ls.filter((l) => !at(l).pid), 0, true) + c.items.map((p) => {
+          const pl = ls.filter((l) => at(l).pid === p.id), one = pl.length === 1 ? pl[0] : null, bg = one && one.color && one.color.backgroundColor;
+          return mbNavItem('p:' + p.id, p.name, pl.length ? 'label' : 'search', { href: mbHash('project', p.id), on: M.view === 'project' && M.arg === p.id, n: one ? Number(one.threadsUnread) || 0 : 0, boldN: true, fill: !!bg, color: bg,
+            menu: one ? one.id : '', drop: one ? one.id : '', title: p.name + (one ? ' · התווית: ' + one.name : pl.length ? ' · כל התוויות של הפרויקט' : ' · אין תווית לפרויקט, החיפוש הוא לפי השם שלו') })
+            + (pl.length > 1 ? mbLabelTree(pl, 1, true) : '');
+        }).join('') + '</div>';
+      }
+      if (panel && (i % 2 || i === clients.length - 1)) { tiles += panel; panel = ''; }
+    });
+    if (tiles) h += `<div class="mb-cls">${tiles}</div>`;
+    const known = new Set(clients.map((c) => c.name));
+    const rest = mbLabelTree(ul.filter((l) => !known.has(at(l).client)));
+    if (rest) h += (tiles ? '<div class="mb-lsub">תוויות נוספות</div>' : '') + rest;
+    else if (!tiles && !mine.length) h += '<div class="mb-lnone">אין עדיין תוויות משלך</div>';
+    if (hidden) h += `<a class="mb-nav mb-morebtn" href="#" data-navmore>${ms(M.more ? 'expand_less' : 'expand_more')}<span class="mb-nav-t">${M.more ? 'בלי התוויות המוסתרות' : `תוויות מוסתרות (${hidden})`}</span></a>`;
+    return h;
+  }
+  // Labels as rows, nested by "/" like Gmail. A label whose parent is not in the list stands by its full name
+  // (inside a client's tile, by its last part: the client is known).
+  function mbLabelTree(ul, indent, inClient) {
     const names = new Set(ul.map((l) => l.name));
     const rows = [];
     const walk = (prefix, depth) => ul.filter((l) => { const p = l.name.lastIndexOf('/'); return (p < 0 ? '' : l.name.slice(0, p)) === prefix || (prefix === '' && p >= 0 && !names.has(l.name.slice(0, p))); })
@@ -18284,16 +18326,96 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const kids = ul.some((k) => k.name.startsWith(l.name + '/'));
         const open = !M.collapsed[l.id];
         const bg = l.color && l.color.backgroundColor;
-        rows.push(mbNavItem(l.id, l.name.slice(prefix ? prefix.length + 1 : 0), 'label', { href: mbHash('label', l.id), on: M.view === 'label' && M.arg === l.id, indent: depth, n: Number(l.threadsUnread) || 0, boldN: true, fill: !!bg, color: bg, toggle: kids ? open : undefined, menu: true, drop: l.id }));
+        rows.push(mbNavItem(l.id, inClient ? l.name.split('/').pop() : l.name.slice(prefix ? prefix.length + 1 : 0), 'label', { href: mbHash('label', l.id), on: M.view === 'label' && M.arg === l.id, indent: depth, n: Number(l.threadsUnread) || 0, boldN: true, fill: !!bg, color: bg, toggle: kids ? open : undefined, menu: true, drop: l.id, title: l.name }));
         if (kids && open) walk(l.name, depth + 1);
       });
-    walk('', 0);
-    h += `<div class="mb-lhead"><span>תוויות</span><button class="mb-ic" data-newlabel title="יצירת תווית חדשה">${ms('add')}</button></div>` + (rows.join('') || '<div class="mb-lnone">אין עדיין תוויות משלך</div>');
-    return h;
+    walk('', indent || 0);
+    return rows.join('');
+  }
+
+  // ---------- Which client and project a label belongs to ----------
+  function mbClients() {
+    const map = new Map();
+    db.projects.forEach((p) => { const k = clientKey(p); if (!k) return; if (!map.has(k)) map.set(k, []); map.get(k).push(p); });
+    const live = (c) => c.items.filter((p) => p.status !== 'done').length;
+    return Array.from(map, ([name, items]) => ({ name, items: items.sort(projSort) }))
+      .sort((a, b) => live(b) - live(a) || b.items.length - a.items.length || a.name.localeCompare(b.name, 'he'));
+  }
+  const mbWords = (x) => String(x || '').replace(/["'׳״]/g, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+  // Words that many projects share: they do not tell which project it is.
+  const MB_COMMON = new Set(mbWords('מגרש מגרשים שלב בית בתי ספר רחוב מבנה מבני ציבור ציבוריות מתחם פרויקט פרויקטים תיכון מרפאת מרכז שטח קטן גדול כנסת ישיבה ישיבת על של עם כללי פמי'));
+  // Label id -> { client, pid }. What the user chose ("שיוך ללקוח או לפרויקט" in the label's menu) comes first. Otherwise by
+  // the names: the client's name in the label's, then the one project whose own words are in it. A nested label with
+  // nothing of its own follows its parent. The choice is kept per mailbox, as each mailbox has its own labels.
+  function mbLabelOwners() {
+    const set = settings().mailLabels || {}, out = new Map(), all = mbUserLabels(), byName = new Map(all.map((l) => [l.name, l]));
+    const clients = mbClients().map((c) => ({ name: c.name, key: mbWords(c.name).join(' '), own: new Set(mbWords(c.name)) }));
+    const projs = db.projects.map((p) => ({ id: p.id, client: clientKey(p), words: new Set(mbWords([p.name].concat(p.aliases || []).join(' '))) }));
+    const clientIn = (text) => {
+      const t = mbWords(text).join(' '); if (!t) return '';
+      const hit = clients.find((c) => (' ' + t + ' ').includes(' ' + c.key + ' ')); if (hit) return hit.name;
+      for (const [re] of CLIENT_FOLDERS) if (re.test(text)) { const c = clients.find((x) => re.test(x.name)); if (c) return c.name; }
+      return '';
+    };
+    const projIn = (text, client) => {
+      const own = (clients.find((c) => c.name === client) || {}).own, words = Array.from(new Set(mbWords(text))).filter((w) => !own || !own.has(w));
+      const got = projs.filter((p) => !client || p.client === client).map((p) => ({ p, n: words.reduce((n, w) => n + (!p.words.has(w) ? 0 : /^\d{3,}$/.test(w) ? 3 : MB_COMMON.has(w) || /^\d+$/.test(w) ? 0.5 : 2), 0) })).sort((a, b) => b.n - a.n);
+      if (!got.length || got[0].n < (client ? 2 : 3)) return null;
+      const top = got.filter((x) => x.n === got[0].n);
+      // Several projects fit alike: only their client is known, when it is the same one.
+      return top.length === 1 ? { client: got[0].p.client, pid: got[0].p.id } : top.every((x) => x.p.client === top[0].p.client) ? { client: top[0].p.client, pid: '' } : null;
+    };
+    const find = (l) => {
+      if (out.has(l.id)) return out.get(l.id);
+      const v = set[mailThKey(l.id)] || '', cut = l.name.lastIndexOf('/'), up = cut > 0 && byName.get(l.name.slice(0, cut)), par = up ? find(up) : {};
+      const chosen = v.startsWith('p:') && projs.find((p) => p.id === v.slice(2));
+      let o;
+      if (chosen) o = { client: chosen.client, pid: chosen.id };
+      else if (v.startsWith('c:') && clients.some((c) => c.name === v.slice(2))) o = { client: v.slice(2), pid: '' };
+      else if (v === 'none' || par.none) o = { client: '', pid: '', none: true };
+      else {
+        const leaf = l.name.slice(cut + 1), client = clientIn(leaf) || par.client || (up ? '' : clientIn(l.name)), p = projIn(leaf, client);
+        o = p && p.pid ? p : p && !client ? p : { client, pid: client && client === par.client ? par.pid || '' : '' };
+      }
+      out.set(l.id, o); return o;
+    };
+    all.forEach(find);
+    return out;
+  }
+  // A project's mail: its label, or all its labels together. Without a label, a search by its name.
+  function mbProjSpec(p) {
+    if (!p) return { labelIds: ['INBOX'] };
+    const of = mbLabelOwners(), ls = mbUserLabels().filter((l) => (of.get(l.id) || {}).pid === p.id);
+    if (ls.length === 1) return { labelIds: [ls[0].id] };
+    if (ls.length) return { q: '{' + ls.map((l) => 'label:' + l.name.replace(/[\s/()&|{}"]/g, '-')).join(' ') + '}' };
+    // The part before the first dash is the name itself ("רחוב נורוק - אם המושבות"), unless it is only the client's name.
+    const own = new Set(mbWords(clientKey(p))), head = mbWords(String(p.name || '').split(/\s[-–]\s|[:(,]/)[0]);
+    return { q: (head.some((w) => !own.has(w)) ? head : mbWords(p.name)).join(' ') };
+  }
+  function mbLabelAssign(a, l) {
+    const cur = (settings().mailLabels || {})[mailThKey(l.id)] || '';
+    const put = (v) => () => {
+      const st = settings(), k = mailThKey(l.id); st.mailLabels = Object.assign({}, st.mailLabels);
+      if (v) st.mailLabels[k] = v; else delete st.mailLabels[k];
+      save(); M.cache = {};
+      const o = mbLabelOwners().get(l.id); if (o && o.client) { M.client = o.client; mbKeep(); }
+      render();
+    };
+    const it = (v, label) => ({ label: (cur === v ? '✓ ' : '') + label, fn: put(v) });
+    const items = [it('', 'אוטומטי, לפי השם'), it('none', 'בלי לקוח')];
+    mbClients().forEach((c) => { items.push({ sep: true }, it('c:' + c.name, c.name)); c.items.forEach((p) => items.push(it('p:' + p.id, c.name + ' › ' + p.name))); });
+    mbMenu(a, items, { title: 'שיוך התווית:', search: true, align: 'start' });
+  }
+  function mbToggleClient(name) {
+    const nav = $('#mbNav'), root = $('#mb'); if (!nav) return;
+    if (root) root.classList.remove('mini');
+    if (M.client === name) { smoothClose($('.mb-clp', nav), () => { M.client = ''; mbKeep(); mbDrawNav(); }); return; }
+    M.client = name; mbKeep(); mbDrawNav(); smoothOpen($('.mb-clp', nav));
   }
   function mbDrawNav() {
     const nav = $('#mbNav'); if (!nav) return;
-    nav.innerHTML = mbNavHtml();
+    const h = mbNavHtml();
+    if (nav.mbHtml !== h) { nav.mbHtml = h; nav.innerHTML = h; fillPhotos(nav); } // the logos stay still when nothing changed
     const t = $('#mbTitleCount'); if (t) t.textContent = '';
   }
 
@@ -18309,6 +18431,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!M.open) M.unfold = '';
     const s = G.status();
     const me = s.email || '';
+    const navY = ($('#mbNav') || {}).scrollTop || 0;
     el.innerHTML = `<div class="mb ${M.imp ? 'imp' : ''} ${M.side ? 'side-open' : ''} ${M.drawer ? 'drawer' : ''}" id="mb">
       <header class="mb-top">
         <button class="mb-ic mb-burger" data-burger title="תפריט ראשי">${ms('menu')}</button>
@@ -18345,6 +18468,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const fit = () => { const r = root.getBoundingClientRect(); root.style.height = Math.max(420, window.innerHeight - r.top) + 'px'; };
     fit(); window.removeEventListener('resize', mbFit); mbFit = () => { if (document.body.contains(root)) fit(); }; window.addEventListener('resize', mbFit);
     mbDrawNav();
+    $('#mbNav', root).scrollTop = navY;
     mbBindShell(root);
     mbDrawSide();
     const panel = $('#mbPanel', root);
@@ -18370,10 +18494,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.matches('[data-tw]')) {
         e.preventDefault(); e.stopPropagation();
         const id = a.dataset.tw;
-        if (id === 'cats') M.catsOpen = !M.catsOpen; else M.collapsed[id] = !M.collapsed[id];
+        M.collapsed[id] = !M.collapsed[id];
         mbKeep(); mbDrawNav(); return;
       }
-      if (a.matches('[data-navid="cats"]')) { e.preventDefault(); M.catsOpen = !M.catsOpen; mbKeep(); mbDrawNav(); return; }
+      if (a.matches('[data-mcl]')) { mbToggleClient(a.dataset.mcl); return; }
       if (a.matches('[data-lmenu]')) { e.preventDefault(); e.stopPropagation(); mbLabelMenu(a, mbLabel(a.dataset.lmenu)); return; }
       if (a.matches('[data-navmore]')) { e.preventDefault(); M.more = !M.more; mbKeep(); mbDrawNav(); return; }
       if (a.matches('[data-newlabel]')) { e.preventDefault(); mbLabelDialog(); return; }
@@ -18394,7 +18518,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     mbSearchSuggest(root);
     // Drag conversations onto a label in the side panel.
     const nav = $('#mbNav', root);
-    nav.addEventListener('dragover', (e) => { const a = e.target.closest('[data-drop]'); if (a && M.drag) { e.preventDefault(); $$('.mb-nav.dragover', nav).forEach((x) => x.classList.remove('dragover')); a.classList.add('dragover'); } });
+    // Resting on a client's tile while dragging opens its projects.
+    let overT = 0, overC = '';
+    const over = (c) => { if (c === overC) return; overC = c; clearTimeout(overT); if (c && c !== M.client) overT = setTimeout(() => { if (M.drag) mbToggleClient(c); }, 500); };
+    nav.addEventListener('drop', () => over(''));
+    nav.addEventListener('dragover', (e) => { if (M.drag) over((e.target.closest('[data-mcl]') || { dataset: {} }).dataset.mcl || ''); const a = e.target.closest('[data-drop]'); if (a && M.drag) { e.preventDefault(); $$('.mb-nav.dragover', nav).forEach((x) => x.classList.remove('dragover')); a.classList.add('dragover'); } });
     nav.addEventListener('dragleave', (e) => { const a = e.target.closest('[data-drop]'); if (a) a.classList.remove('dragover'); });
     nav.addEventListener('drop', (e) => {
       const a = e.target.closest('[data-drop]'); if (!a || !M.drag) return;
@@ -19094,6 +19222,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!l) return;
     mbMenu(a, [
       { icon: 'palette', label: 'צבע התווית', fn: () => mbColorMenu(a, l), keep: true },
+      { icon: 'drive_file_move', label: 'שיוך ללקוח או לפרויקט', fn: () => mbLabelAssign(a, l), keep: true },
       { sep: true },
       { label: 'בתצוגת התוויות', disabled: true },
       { label: (l.labelListVisibility === 'labelHide' ? '' : '✓ ') + 'הצגה', fn: () => mbLabelUpdate(l, { labelListVisibility: 'labelShow' }) },
@@ -19661,12 +19790,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let custom = null;
     const drawItems = (q) => {
       if (custom) { if (custom.draw) custom.draw(q); return; }
-      wrap.innerHTML = items.map((it, i) => it.sep ? '<div class="mb-msep"></div>' : it.html ? it.html : (q && !(it.label || '').toLowerCase().includes(q)) ? '' : `<button class="mb-mi ${it.disabled ? 'dis' : ''}" data-mi="${i}" ${it.disabled ? 'disabled' : ''}>${it.icon ? ms(it.icon, /reply|forward|label_important/.test(it.icon) ? 'flip' : '') : it.color ? `<span class="mb-mdot" style="background:${esc(it.color)}"></span>` : ''}<span>${esc(it.label)}</span></button>`).join('');
+      wrap.innerHTML = items.map((it, i) => it.sep ? (q ? '' : '<div class="mb-msep"></div>') : it.html ? it.html : (q && !(it.label || '').toLowerCase().includes(q)) ? '' : `<button class="mb-mi ${it.disabled ? 'dis' : ''}" data-mi="${i}" ${it.disabled ? 'disabled' : ''}>${it.icon ? ms(it.icon, /reply|forward|label_important/.test(it.icon) ? 'flip' : '') : it.color ? `<span class="mb-mdot" style="background:${esc(it.color)}"></span>` : ''}<span>${esc(it.label)}</span></button>`).join('');
     };
     if (opts.custom) custom = opts.custom(wrap);
     else drawItems('');
     document.body.appendChild(m);
-    const r = anchor.getBoundingClientRect();
+    // The ⋮ of a label is hidden once the mouse left its row: the menu opens by the row.
+    const r = (anchor.offsetWidth ? anchor : anchor.closest('.mb-nav') || anchor).getBoundingClientRect();
     const w = m.offsetWidth, h = m.offsetHeight;
     let left = opts.align === 'start' ? r.left - w + r.width : opts.align === 'end' ? r.left : r.right - w;
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
