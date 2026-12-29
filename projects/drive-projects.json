@@ -999,6 +999,19 @@
    }
   }
  ],
+ "finishProtocols": [
+  {
+   "id": "my71jk4gp39qe",
+   "no": "14",
+   "set": {
+    "date": "2026-12-28",
+    "doneAt": "2026-12-28T11:06:45.000Z",
+    "pdfId": "1p5vwlQosprdo3QZEr95HJHN7qosxBCg8",
+    "pdfLink": "https://drive.google.com/file/d/1p5vwlQosprdo3QZEr95HJHN7qosxBCg8/view?usp=drivesdk",
+    "pdfFolder": "1d_63j8Le-K-bUfhuEjONvkVNavzJk42r"
+   }
+  }
+ ],
  "mergeProjects": [
   {
    "from": "drv-netivot-968",
