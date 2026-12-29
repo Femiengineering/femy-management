@@ -2641,7 +2641,7 @@ html.fm-lock { overflow: hidden; }
   const PSHARE = !CLOUD && GOOGLE;
   const PS_FILE = 'protocols.json', PS_PHOTOS = 'תמונות';
   const PS_META = { updatedAt: 1, updatedBy: 1 };
-  const ps = { via: '', ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, busy: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
+  const ps = { via: '', ready: false, snap: new Map(), base: {}, rev: 0, run: null, del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false, again: false, timer: null, since: 0, at: 0, err: '', denied: false };
   const psKey = () => STORE_KEY + '-pshare';
   // A protocol's content as one string (keys sorted, without updatedAt / updatedBy), to see what changed.
   function psSig(o) {
@@ -2652,7 +2652,7 @@ html.fm-lock { overflow: hidden; }
     return st(c);
   }
   function psStore() {
-    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at, synced: ps.synced })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(psKey(), JSON.stringify({ snap: Object.fromEntries(ps.snap), base: ps.base, del: ps.del, up: Array.from(ps.up), fileId: ps.fileId, mod: ps.mod, ahead: ps.ahead, at: ps.at, synced: ps.synced })); } catch (e) { /* ignore */ }
   }
   // The state of the last sync, kept in this browser. On the first run, the protocols already here count as seen:
   // they have no updatedAt, so a copy in the shared file always wins over them, and the ones missing there are added.
@@ -2661,7 +2661,7 @@ html.fm-lock { overflow: hidden; }
     let s = null;
     try { s = JSON.parse(localStorage.getItem(psKey()) || 'null'); } catch (e) { /* ignore */ }
     if (s && s.snap) {
-      ps.snap = new Map(Object.entries(s.snap)); ps.del = s.del || {}; ps.up = new Set(s.up || []);
+      ps.snap = new Map(Object.entries(s.snap)); ps.base = s.base || {}; ps.del = s.del || {}; ps.up = new Set(s.up || []);
       ps.fileId = s.fileId || ''; ps.mod = s.mod || ''; ps.ahead = !!s.ahead; ps.at = s.at || 0; ps.synced = !!s.synced;
     } else {
       ps.snap = new Map(db.protocols.map((p) => [p.id, psSig(p)])); ps.ahead = db.protocols.length > 0;
@@ -2670,17 +2670,23 @@ html.fm-lock { overflow: hidden; }
     return true;
   }
   const psWho = () => (localSession && (localSession.name || localSession.username)) || (G.status && G.status().email) || '';
+  // The time of a change: later than the version it was made on, also when this device's clock is behind.
+  const laterThan = (now, prev) => (prev && prev >= now ? new Date(Date.parse(prev) + 1).toISOString() : now);
   // Called on every save: stamps the protocols that changed, marks the deleted ones, and writes them to Drive soon.
+  // ps.base keeps the version each change here was made on, until it is in the shared file: if another device changed
+  // the same protocol meanwhile, only what was really changed here goes on top of it (FemyTaskShare.mergeProto).
   function psStamp() {
     if (!psInit()) return;
     const now = new Date().toISOString(); const seen = new Set(); let changed = false;
     db.protocols.forEach((p) => {
       seen.add(p.id);
       const sig = psSig(p);
-      if (ps.snap.get(p.id) !== sig) { p.updatedAt = now; p.updatedBy = psWho(); ps.snap.set(p.id, sig); changed = true; }
+      if (ps.snap.get(p.id) === sig) return;
+      if (ps.snap.has(p.id) && !ps.base[p.id]) ps.base[p.id] = { at: p.updatedAt || '', s: ps.snap.get(p.id) };
+      p.updatedAt = laterThan(now, p.updatedAt); p.updatedBy = psWho(); ps.snap.set(p.id, sig); changed = true;
     });
-    for (const id of Array.from(ps.snap.keys())) if (!seen.has(id)) { ps.snap.delete(id); ps.del[id] = now; changed = true; }
-    if (changed) { ps.ahead = true; psStore(); psSchedule(2500); }
+    for (const id of Array.from(ps.snap.keys())) if (!seen.has(id)) { ps.snap.delete(id); delete ps.base[id]; ps.del[id] = now; changed = true; }
+    if (changed) { ps.ahead = true; ps.rev++; psStore(); psSchedule(1200); }
   }
   // While changes keep coming (a report being typed), they are still written at least every 10 seconds.
   function psSchedule(delay) {
@@ -2689,6 +2695,8 @@ html.fm-lock { overflow: hidden; }
     clearTimeout(ps.timer); if (!ps.timer) ps.since = Date.now();
     ps.timer = setTimeout(() => { ps.timer = null; psSync(); }, delay);
   }
+  // Written now, without waiting ("סיום עריכה", and the page going to the background).
+  function psNow() { if (!PSHARE || !ps.ready || !ps.ahead) return; clearTimeout(ps.timer); ps.timer = null; psSync(); }
   const psOn = (manual) => PSHARE && !db.demo && (G.silent() || (manual && G.valid()));
   // A device with no Google account connected (usually a phone) still gets the other users' protocols and reports:
   // the sync server reads the shared file for it with the company's sync account. Read only: what is changed on such
@@ -2706,13 +2714,16 @@ html.fm-lock { overflow: hidden; }
     if (!r.ok) throw new Error('שרת הסנכרון: HTTP ' + r.status);
     return r.json();
   }
-  async function psSync(manual) {
+  // One sync at a time; a call during one gets its result, and another one follows it.
+  function psSync(manual) {
+    if (ps.run) { ps.again = true; return ps.run; }
+    ps.run = psRun(manual).finally(() => { ps.run = null; if (ps.again) { ps.again = false; psSchedule(300); } });
+    return ps.run;
+  }
+  async function psRun(manual) {
     const viaServer = !psOn(manual) && psServerOn();
     if (!(psOn(manual) || viaServer) || !psInit()) return;
-    if (ps.busy) { ps.again = true; return; }
-    ps.busy = true;
-    const v0 = currentView();
-    let localChanged = false;
+    let localChanged = false, form = null; const got = new Set();
     try {
       let file = null, remote = {};
       if (viaServer) {
@@ -2730,6 +2741,12 @@ html.fm-lock { overflow: hidden; }
         }
         if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
       }
+      if (db.demo || !ps.ready) return; // wiped meanwhile
+      form = openRec && openRec.gen === modalGen && openRec.kind === 'proto' && $('#modalBg').classList.contains('show') ? openRec : null;
+      const fr = form && (remote.protocols || {})[form.id()], fl = fr && byId(db.protocols, form.id());
+      if (fl && form.flush && (fr.updatedAt || '') > (fl.updatedAt || '')) form.flush(); // what was typed in the last moment takes part in the merge
+      psStamp();
+      const rev = ps.rev;
       const R = remote.protocols || {};
       const D = Object.assign({}, remote.deleted || {});
       let push = !file;
@@ -2752,13 +2769,25 @@ html.fm-lock { overflow: hidden; }
         // (the other copy is the one imported from drive-projects.json, as it was).
         const firstTie = !viaServer && !ps.synced && r && l && !lt && !rt && psSig(r) !== psSig(l);
         if (firstTie) { l.updatedAt = new Date().toISOString(); l.updatedBy = l.updatedBy || psWho(); localChanged = true; }
-        const win = r && l ? (firstTie || (l.updatedAt || '') > rt ? l : r) : (r || l);
+        let win = r && l ? (firstTie || (l.updatedAt || '') > rt ? l : r) : (r || l);
         const wt = win === l ? (l.updatedAt || '') : rt;
         if (D[id] && D[id] >= wt) { if (l) { removed.add(id); localChanged = true; } if (r) push = true; return; }
+        const b = ps.base[id];
+        if (r && l && !firstTie && psSig(r) !== psSig(l) && !(b && rt <= b.at)) {
+          // Another device changed it since: both devices' changes, and a report that was finished on one stays finished.
+          const m = FemyTaskShare.mergeProto(b ? JSON.parse(b.s) : null, l, r, lt > rt);
+          if (psSig(m) === psSig(r)) win = r;
+          else {
+            if (psSig(m) !== psSig(l)) { Object.keys(l).forEach((k) => { if (!(k in m)) delete l[k]; }); Object.assign(l, JSON.parse(JSON.stringify(m))); localChanged = true; got.add(id); }
+            l.updatedAt = laterThan(new Date().toISOString(), lt > rt ? lt : rt); l.updatedBy = psWho();
+            ps.base[id] = { at: rt, s: psSig(r) }; out[id] = l; push = true; return;
+          }
+        }
+        if (win === r) delete ps.base[id];
         out[id] = win;
         if (win === l) { if (!r || rt !== lt || psSig(r) !== psSig(l)) push = true; return; }
         if (l && lt === rt && psSig(l) === psSig(r)) return;
-        localChanged = true;
+        localChanged = true; got.add(id);
         if (l) { Object.keys(l).forEach((k) => { if (!(k in r)) delete l[k]; }); Object.assign(l, JSON.parse(JSON.stringify(r))); }
         else added.push(JSON.parse(JSON.stringify(r)));
       });
@@ -2772,12 +2801,22 @@ html.fm-lock { overflow: hidden; }
         const old = new Date(Date.now() - 183 * 86400000).toISOString();
         Object.keys(D).forEach((id) => { if (D[id] < old) delete D[id]; });
         const body = JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), protocols: out, deleted: D });
-        const f = await G.drive.shared.write(PS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
-        file = f;
+        // Another device wrote the file while this one was merging: merged again with what it wrote, not over it.
+        const now = file && await G.drive.shared.meta(file.id).catch(() => null);
+        if (now && now.modifiedTime !== file.modifiedTime) { ps.fileId = file.id; ps.mod = ''; ps.ahead = true; ps.again = true; return; }
+        const wrote = new Map(Object.keys(out).filter((id) => L.has(id)).map((id) => [id, { at: out[id].updatedAt || '', s: psSig(out[id]) }]));
+        file = await G.drive.shared.write(PS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
+        if (!ps.ready) return;
+        // In the shared file now. What was changed here during the writing is a change on top of the written version.
+        wrote.forEach((w, id) => { if (ps.snap.get(id) === w.s) delete ps.base[id]; else if (ps.snap.has(id)) ps.base[id] = w; });
       }
       ps.fileId = file ? file.id : ''; ps.mod = file ? file.modifiedTime || '' : '';
       if (viaServer) ps.ahead = push; // only what this device has that the shared file lacks (or has older)
-      else { ps.ahead = false; ps.synced = true; ps.denied = false; }
+      else {
+        // A change made while the file was being written (like "סיום עריכה" right after typing) still has to be sent.
+        ps.ahead = ps.rev !== rev; if (ps.ahead) ps.again = true;
+        ps.synced = true; ps.denied = false;
+      }
       ps.at = Date.now(); ps.err = '';
     } catch (e) {
       if (viaServer) {
@@ -2789,20 +2828,22 @@ html.fm-lock { overflow: hidden; }
       ps.denied = !!(e && e.status === 403);
       if (manual) toast('סנכרון הפרוטוקולים בין המשתמשים נכשל: ' + ps.err);
     } finally {
-      ps.busy = false; psStore(); photosUp();
+      psStore(); photosUp();
+      if (ps.synced && !ps.err) setTimeout(finishLost, 0);
       if (localChanged) {
         try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
-        psRedraw(v0);
+        psRedraw();
+        if (form && form.remote && got.has(form.id())) form.remote();
       } else showDriveProtoStatus();
-      if (ps.again) { ps.again = false; psSchedule(500); }
+      shareTell();
     }
   }
   // Another user's change shows right away, unless the user is typing in a search box or filter on the page.
   let psPending = false;
-  function psRedraw(v0) {
+  function psRedraw() {
     const v = currentView();
-    if (v !== v0 || !['dashboard', 'protocols', 'project', 'client'].includes(v)) return;
-    if (picking()) { setTimeout(() => psRedraw(v0), 3000); return; }
+    if (!['dashboard', 'projects', 'protocols', 'project', 'client'].includes(v)) return;
+    if (picking()) { setTimeout(psRedraw, 3000); return; }
     const a = document.activeElement;
     if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
       if (!psPending) { psPending = true; a.addEventListener('blur', () => { psPending = false; render(); }, { once: true }); }
@@ -2879,23 +2920,40 @@ html.fm-lock { overflow: hidden; }
     if (ps.err) return ` · 👥 <span class="overdue">שיתוף עם המשתמשים: ${esc(ps.err)}</span>`;
     return ps.at ? ' · 👥 משותף לכל המשתמשים, נבדק ' + esc(agoText(ps.at)) : ' · 👥 משותף לכל המשתמשים';
   }
+  // Before a report is opened or started: what the other devices did is brought first (also "סיום עריכה"), so an old
+  // copy is not opened again and moved to today. Nothing to wait for when it was checked in the last seconds.
+  let psStarted = null; const psReady = new Promise((r) => { psStarted = r; });
+  const psIsFresh = () => !PSHARE || db.demo || !(psOn() || psServerOn()) || (!!ps.at && !ps.run && Date.now() - ps.at < (shareLink.on ? 7000 : 2000)) || navigator.onLine === false;
+  let psAsk = 0;
+  // Goes on with fn when it is up to date, unless the user went on to something else meanwhile.
+  function psFresh(fn) {
+    const mine = ++psAsk;
+    if (psIsFresh()) { fn(); return; }
+    const gen = modalGen, hash = location.hash, slow = setTimeout(() => toast('בודק עדכונים מהמכשירים האחרים...'), 500);
+    inTime(psReady.then(() => psSync()), 10000).catch(() => {}).then(() => {
+      clearTimeout(slow);
+      if (mine === psAsk && gen === modalGen && hash === location.hash) fn();
+    });
+  }
   function psStart() {
     if (!PSHARE) return;
+    psStarted();
     // Live typing left behind by this user (no form is open yet at startup) is taken away, so it is not shown in
     // place of the saved document. Such leftovers came from a form that kept listening after it was closed.
     let stale = false;
     db.protocols.forEach((p) => { if (p.live && (!p.live.by || p.live.by === psWho())) { delete p.live; stale = true; } });
     if (stale) save();
     psSync();
-    // Every 15 seconds, and every 4 seconds while another user is typing in a protocol (to follow it as it is written).
+    // A change is announced to the other devices at once (shareLink). Besides that, every 5 seconds, and every 4 while
+    // another user is typing in a protocol (to follow it as it is written).
     let last = Date.now();
     setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       const live = db.protocols.some((p) => liveOf(p));
-      const every = live ? 4000 : ps.via === 'server' && !G.silent() ? 30000 : 15000;
+      const every = live ? 4000 : ps.via === 'server' && !G.silent() ? 30000 : ps.err ? 15000 : 5000;
       if (Date.now() - last >= every) { last = Date.now(); psSync(); }
     }, 2000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') psSync(); else psNow(); });
     window.addEventListener('online', () => psSync());
     G.onChange(() => { if (G.silent()) psSync(); });
   }
@@ -2978,6 +3036,64 @@ html.fm-lock { overflow: hidden; }
     });
   }
 
+  // ---------- A change shows on every device at once ----------
+  // Every open site is in one room of the live server (the same rooms as the shared editing), and says there which
+  // version of the shared files (protocols, settings, tasks) it has. A device that wrote one is thereby announced to all
+  // the others, which read it at once. The room carries only these times. Without the server the checks every few
+  // seconds do the same, a little slower.
+  const shareLink = { ws: null, said: '', heard: 0, tries: 0, timer: null, asking: false };
+  const shareMods = () => [ps.mod, ss.mod, ts.mod].map((x) => x || '').join('|');
+  function shareTell() {
+    const w = shareLink.ws, at = shareMods();
+    if (w && w.readyState === 1 && shareLink.on && at !== shareLink.said) { shareLink.said = at; w.send(JSON.stringify({ t: 'at', at })); }
+  }
+  function shareHeard(peers) {
+    if (document.visibilityState !== 'visible') return; // on coming back everything is checked anyway
+    const news = [false, false, false], mine = shareMods().split('|');
+    (peers || []).forEach((p) => String((p && p.at) || '').split('|').forEach((m, i) => { if (i < 3 && /^\d{4}-/.test(m) && m > mine[i]) news[i] = true; }));
+    if (news[0]) psSync(); if (news[1]) ssSync(); if (news[2]) tsSync();
+  }
+  async function shareJoin() {
+    const S = shareLink; if (S.ws || S.asking || !PSHARE || db.demo || document.visibilityState !== 'visible') return;
+    S.asking = true; clearTimeout(S.timer);
+    const again = () => { clearTimeout(S.timer); S.timer = setTimeout(shareJoin, Math.min(60000, 1500 * Math.pow(2, S.tries++))); };
+    try {
+      const link = await coLink();
+      if (!link || !link.url) { S.tries = Math.max(S.tries, 6); again(); return; }
+      const w = S.ws = new WebSocket(link.url + '?room=femy-share', ['femy-live', link.key]);
+      S.on = false; S.said = ''; S.heard = Date.now();
+      w.onopen = () => w.send(JSON.stringify({ t: 'join', name: '', at: '', epoch: '', v: 0, s: { f: {}, l: {} } }));
+      w.onmessage = (e) => {
+        if (w !== S.ws) return;
+        S.heard = Date.now(); if (e.data === 'pong') return;
+        let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+        if (m.t === 'state') { S.on = true; S.tries = 0; shareTell(); }
+        if (m.t === 'state' || m.t === 'peers') shareHeard(m.peers);
+      };
+      w.onclose = () => { if (w !== S.ws) return; S.ws = null; S.on = false; again(); };
+    } catch (e) { S.ws = null; again(); } finally { S.asking = false; }
+  }
+  function shareStart() {
+    if (!PSHARE) return;
+    shareJoin();
+    setInterval(() => {
+      const w = shareLink.ws; if (!w || w.readyState !== 1) return;
+      if (Date.now() - shareLink.heard > 55000) { w.close(); if (w.onclose) w.onclose(); return; } // the phone slept, the network changed
+      w.send('ping');
+    }, 20000);
+    // Back to the page, in any way a phone or a computer does it: everything is checked, and the link opened again.
+    let last = 0;
+    const wake = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 3000) return;
+      last = Date.now(); shareLink.tries = 0;
+      const w = shareLink.ws; if (w && Date.now() - shareLink.heard > 30000) { shareLink.ws = null; shareLink.on = false; try { w.close(); } catch (e) { /* closed already */ } }
+      shareJoin(); psSync(); ssSync(); tsSync();
+    };
+    ['focus', 'pageshow', 'online'].forEach((n) => window.addEventListener(n, wake));
+    document.addEventListener('visibilitychange', wake);
+    G.onChange(() => shareJoin());
+  }
+
   // ---------- Shared settings and projects (local mode) ----------
   // Like the protocols, the settings and the projects are kept in one file in the company's Drive ("נתוני מערכת
   // הניהול/settings.json" beside protocols.json), so every user sees the same settings: the mail recipients and how
@@ -2992,7 +3108,7 @@ html.fm-lock { overflow: hidden; }
   const SS_FILE = 'settings.json';
   const SS_LOCAL = { sheetSync: 1, sheetMap: 1, driveImport: 1, ledgerImport: 1, mgmtSync: 1 };
   const SS_SEP = '\u0001';
-  const ss = { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false, busy: false, again: false, timer: null, since: 0, last: 0, err: '', via: '', serverDown: false };
+  const ss = { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false, rev: 0, busy: false, again: false, timer: null, since: 0, last: 0, err: '', via: '', serverDown: false };
   const ssKey = () => STORE_KEY + '-sshare';
   const ssObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   function ssSig(v) {
@@ -3038,14 +3154,14 @@ html.fm-lock { overflow: hidden; }
       const sig = ssSig(v);
       if (ss.snap.get(k) === sig) return;
       ss.snap.set(k, sig); changed = true;
-      if (ss.synced) { ss.at[k] = now; delete ss.del[k]; }
+      if (ss.synced) { ss.at[k] = laterThan(now, ss.at[k]); delete ss.del[k]; }
     });
     for (const k of Array.from(ss.snap.keys())) {
       if (cur.has(k)) continue;
       ss.snap.delete(k); delete ss.at[k]; changed = true;
       if (ss.synced) ss.del[k] = now;
     }
-    if (changed) { ss.ahead = true; ssStore(); ssSchedule(2500); }
+    if (changed) { ss.ahead = true; ss.rev++; ssStore(); ssSchedule(1200); }
   }
   function ssSchedule(delay) {
     if (!PSHARE) return;
@@ -3095,7 +3211,6 @@ html.fm-lock { overflow: hidden; }
     if (!(psOn(manual) || viaServer) || !ssInit()) return;
     if (ss.busy) { ss.again = true; return; }
     ss.busy = true;
-    const v0 = currentView();
     let localChanged = false;
     try {
       let file = null, remote = {};
@@ -3114,6 +3229,9 @@ html.fm-lock { overflow: hidden; }
         }
         if (file) { try { remote = JSON.parse(await G.drive.shared.read(file.id)) || {}; } catch (e) { if (e instanceof SyntaxError) remote = {}; else throw e; } }
       }
+      if (db.demo || !ss.ready) return; // wiped meanwhile
+      ssStamp();
+      const rev = ss.rev;
       const R = remote.entries || {};
       const D = Object.assign({}, remote.deleted || {});
       let push = !file && !viaServer;
@@ -3151,10 +3269,13 @@ html.fm-lock { overflow: hidden; }
         const old = new Date(Date.now() - 183 * 86400000).toISOString();
         Object.keys(D).forEach((k) => { if (D[k] < old) delete D[k]; });
         const body = JSON.stringify({ v: 1, updatedAt: new Date().toISOString(), updatedBy: psWho(), entries: out, deleted: D });
+        // Another device wrote the file while this one was merging: merged again with what it wrote, not over it.
+        const now = file && await G.drive.shared.meta(file.id).catch(() => null);
+        if (now && now.modifiedTime !== file.modifiedTime) { ss.fileId = file.id; ss.mod = ''; ss.ahead = true; ss.synced = true; ss.again = true; return; }
         file = await G.drive.shared.write(SS_FILE, new Blob([body], { type: 'application/json' }), file && file.id);
       }
       ss.fileId = file ? file.id : ''; ss.mod = file ? file.modifiedTime || '' : '';
-      ss.ahead = viaServer ? push : false;
+      ss.ahead = viaServer ? push : ss.rev !== rev; if (!viaServer && ss.ahead) ss.again = true; // changed while the file was being written
       ss.synced = true; ss.last = Date.now(); ss.err = '';
     } catch (e) {
       if (viaServer) {
@@ -3171,18 +3292,19 @@ html.fm-lock { overflow: hidden; }
       if (localChanged) {
         mergeContacts();
         try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
-        ssRedraw(v0);
+        ssRedraw();
       } else if (currentView() === 'settings') { const e = $('#ssStatus'); if (e) e.innerHTML = ssStatusHtml(); }
       if (ss.again) { ss.again = false; ssSchedule(500); }
+      shareTell();
     }
   }
   // Another user's change shows right away, unless a form is open or the user is typing on the page.
   let ssPending = false;
-  function ssRedraw(v0) {
+  function ssRedraw() {
     const v = currentView();
-    if (v !== v0 || v === 'mail' || v === 'google') return;
+    if (v === 'mail' || v === 'google') return;
     if ($('#modalBg') && $('#modalBg').classList.contains('show')) { updateBadge(); return; }
-    if (picking()) { setTimeout(() => ssRedraw(v0), 3000); return; }
+    if (picking()) { setTimeout(ssRedraw, 3000); return; }
     const a = document.activeElement;
     if (a && content().contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
       if (!ssPending) { ssPending = true; a.addEventListener('blur', () => { ssPending = false; render(); }, { once: true }); }
@@ -3205,9 +3327,9 @@ html.fm-lock { overflow: hidden; }
     let last = Date.now();
     setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (Date.now() - last >= (ss.via === 'server' && !G.silent() ? 60000 : 30000)) { last = Date.now(); ssSync(); }
-    }, 5000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ssSync(); });
+      if (Date.now() - last >= (ss.via === 'server' && !G.silent() ? 60000 : ss.err ? 30000 : 10000)) { last = Date.now(); ssSync(); }
+    }, 2000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ssSync(); else if (ss.ahead) { clearTimeout(ss.timer); ss.timer = null; ssSync(); } });
     window.addEventListener('online', () => ssSync());
     G.onChange(() => { if (G.silent()) ssSync(); });
   }
@@ -3334,7 +3456,7 @@ html.fm-lock { overflow: hidden; }
           : e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לכתוב בתיקיית הפרויקטים ב-Drive' : gErr(e);
     } finally {
       if (changes) tsShow(changes); else if (ts.ready) tsStore();
-      showSheetStatus();
+      showSheetStatus(); shareTell();
       if (again) tsSchedule(300);
     }
   }
@@ -3419,7 +3541,7 @@ html.fm-lock { overflow: hidden; }
     if (!PSHARE) return;
     clearTimeout(ps.timer); ps.timer = null; clearTimeout(ss.timer); ss.timer = null; tsReset();
     try { localStorage.removeItem(psKey()); localStorage.removeItem(ssKey()); } catch (e) { /* ignore */ }
-    Object.assign(ps, { ready: false, snap: new Map(), del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false });
+    Object.assign(ps, { ready: false, snap: new Map(), base: {}, del: {}, up: new Set(), fileId: '', mod: '', ahead: false, synced: false });
     Object.assign(ss, { ready: false, snap: new Map(), at: {}, del: {}, fileId: '', mod: '', ahead: false, synced: false });
   }
 
@@ -10777,7 +10899,22 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       db.projects = db.projects.filter((p) => p !== a); n++;
       if (ui.projectId === from) { ui.projectId = to; if (currentView() === 'project') location.hash = 'project/' + encodeURIComponent(to); }
     });
-    if (n) { save(); ssRedraw(currentView()); }
+    if (n) { save(); ssRedraw(); }
+  }
+  // Reports whose "סיום עריכה" was lost before it reached the other devices (finishProtocols in drive-projects.json):
+  // ended as they were, with their date and their PDF. One that has been finished since is not touched.
+  let finishDone = false;
+  async function finishLost() {
+    if (finishDone || !ps.synced || db.demo) return;
+    finishDone = true;
+    let list;
+    try { list = (await (await fetch('projects/drive-projects.json', { cache: 'no-cache' })).json()).finishProtocols; } catch (e) { finishDone = false; return; }
+    let n = 0;
+    (list || []).forEach(({ id, no, set }) => {
+      const pr = byId(db.protocols, id); if (!pr || protoSent(pr) || String(pr.reportNo) !== no) return;
+      protoMarkSent(pr, true); Object.assign(pr, set); delete pr.live; n++;
+    });
+    if (n) { save(); psNow(); psRedraw(); }
   }
   // 3D models placed by the coordinates of the project's own drawings (mapModels in drive-projects.json). Each is put
   // on the map once for everyone: the project keeps the mark (map.set), so what is changed or removed later stays so.
@@ -12772,8 +12909,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // The report / summary of a project still being written (of its kind), if any.
   // The project's edit panel: the report / summary in editing, else a new one. reopen: else its latest one,
   // opened again for editing after "סיום עריכה" (a click on the document being edited, at the top of the list).
-  function projEditDoc(p, reopen) {
-    if (!p) return;
+  function projEditDoc(p, reopen) { if (p) psFresh(() => projEditNow(byId(db.projects, p.id) || p, reopen)); }
+  function projEditNow(p, reopen) {
     const kind = projDocKind(p);
     const d = projDraft(p, kind) || (reopen ? db.protocols.filter((x) => x.projectId === p.id && protoKind(x) === kind && protoTpl(x))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.reportNo) || 0) - (Number(a.reportNo) || 0))[0] : null);
@@ -13040,7 +13177,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     // Sent by mail: that also ends the editing, so the PDF is kept in the folder (finishedOnly: protoFinish does it).
     if (!finishedOnly && !protoSent(pr)) setTimeout(() => protoFinishDrive(byId(db.protocols, pr.id) || pr), 0);
     pr[finishedOnly ? 'doneAt' : 'sentAt'] = new Date().toISOString();
-    ['draft', 'draftRows', 'askDone', 'prevSnap', 'editing'].forEach((k) => { delete pr[k]; });
+    ['draft', 'draftRows', 'askDone', 'prevSnap', 'editing', 'redated'].forEach((k) => { delete pr[k]; });
   }
   // What a draft keeps of the previous report, so the same options come back when it is opened again.
   const protoPrevSnap = (pv) => JSON.parse(JSON.stringify({
@@ -13470,7 +13607,19 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       mailPickDraw(el, to, people, label, changed);
     }));
   }
+  // The latest version is brought first: a report that was finished on another device opens as finished, with its own
+  // date, and a new one takes its number and topics from it.
   function openProtocolForm(proto, defaults) {
+    if (psIsFresh()) { openProtocolNow(proto, defaults); return; }
+    const wasOpen = !!proto && protoInEdit(proto);
+    psFresh(() => {
+      const now = proto && byId(db.protocols, proto.id);
+      if (proto && !now) { toast('המסמך נמחק במכשיר אחר'); render(); return; }
+      if (now && protoSent(now) && wasOpen) toast('העריכה של המסמך הזה כבר הסתיימה במכשיר אחר');
+      openProtocolNow(now || null, defaults);
+    });
+  }
+  function openProtocolNow(proto, defaults) {
     if (proto && !protoTpl(proto)) { openLegacyProtocolForm(proto); return; }
     const p = proto ? Object.assign({}, proto) : Object.assign({ date: todayStr(), template: 'meeting', title: '', projectId: currentView() === 'protocols' && byId(db.projects, ui.protoOpenGroup) ? ui.protoOpenGroup : '', location: '', participants: '', copies: '', status: '', reportNo: '' }, defaults || {});
     // A new document without a chosen template takes the one the project's latest document used.
@@ -13480,9 +13629,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const inEdit = !proto || protoInEdit(proto);
     // A report still being written moves to today's date when it is opened again on a later day (and so does a
     // date in its subject typed by hand). A report that was sent or finished keeps its date.
+    let redated = null; // moved by itself, not by the user: given up if it turns out the report was finished on another device
     if (proto && inEdit && !protoSent(proto) && p.date && p.date < todayStr()) {
       const was = p.date; p.date = todayStr();
+      redated = { date: p.date };
       if (p.subject) p.subject = nextSubject({ s: p.subject, date: was, no: '' }, p.date, '');
+      redated.subject = p.subject || '';
       setTimeout(() => toast('התאריך עודכן להיום (' + fmtDate(p.date) + ')'), 300);
     }
     const prevFor = (tpl, pid) => (proto ? (inEdit ? protoPrev(tpl, pid, proto.id, proto.date) : null)
@@ -13491,7 +13643,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let prev = proto && inEdit && proto.prevSnap && proto.prevSnap.template === p.template ? proto.prevSnap : prevFor(p.template, p.projectId);
     const askDone0 = (proto && inEdit && proto.askDone) || [];
     delete p.prevId;
-    ['draft', 'draftRows', 'askDone', 'prevSnap', 'editing'].forEach((k) => { delete p[k]; });
+    ['draft', 'draftRows', 'askDone', 'prevSnap', 'editing', 'redated'].forEach((k) => { delete p[k]; });
     protoAsk = null;
     if (!proto && !p.items) p.items = defaultItems(p.template);
     if (!proto) p.items = protoAskSetup(p.template, prev, p.items);
@@ -13766,6 +13918,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (data.generalStatus != null) ['doneWork', 'nextWork', 'notDone'].forEach((k) => { delete rec[k]; });
       if (inEdit && !protoSent(rec)) {
         rec.draft = true;
+        if (redated) rec.redated = redated;
+        if (rec.redated && rec.redated.date !== rec.date) delete rec.redated;
         if (prev && PROTO_TPL[prev.template]) {
           rec.prevSnap = protoPrevSnap(prev);
           rec.draftRows = raw;
@@ -13981,7 +14135,26 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (id) gdocShow(id);
     };
     const autoStop = () => { clearTimeout(autoT); autoT = null; autoSaved = false; };
-    openRec = { gen: autoGen, kind: 'proto', id: () => rec && rec.id, flush: () => { if (autoT) autoRun(false); } };
+    openRec = { gen: autoGen, kind: 'proto', id: () => rec && rec.id, flush: () => { if (autoT) autoRun(false); }, remote: () => remoteIn() };
+    // The report was changed or finished on another device while it is open here, and not in the shared editing (this
+    // device slept, or was offline): the form is opened again with what it is now, so an old text or date is not saved over it.
+    const remoteIn = () => {
+      if (autoGone || autoGen !== modalGen || (co && co.peers.length)) return;
+      const now = rec && byId(db.protocols, rec.id);
+      if (!now) return;
+      const data = protoFormFinish(modalData()), t = (v) => String(v == null ? '' : v).trim();
+      const rows = (l) => JSON.stringify((l || []).map((i) => ['topic', 'details', 'instructions', 'owner', 'due', 'photos', 'split', 'head', 'hide'].map((k) => t(i[k]))));
+      const ended = inEdit && protoSent(now);
+      const same = ['template', 'projectId', 'subject', 'title', 'reportNo', 'status', 'location', 'participants', 'copies', 'generalStatus', 'genPhotos', 'genHide', 'notes'].every((k) => !(k in data) || t(data[k]) === t(now[k]))
+        && rows(data.items) === rows(now.items) && (data.date === now.date || (!!redated && !ended));
+      if (same && !ended) return;
+      const y = $('#modalBg').scrollTop, y2 = body.scrollTop;
+      clearTimeout(liveT); clearTimeout(coT); autoStop(); dirty = false; autoGone = true; if (co) co.close();
+      modalOnClose = null;
+      openProtocolNow(now);
+      $('#modalBg').scrollTop = y; $('#modalBody').scrollTop = y2;
+      toast(ended ? 'העריכה הסתיימה במכשיר אחר. לדוח חדש לוחצים על "חדש"' : 'המסמך עודכן ממכשיר אחר', 5000);
+    };
     const autoLater = () => { if (autoGone || autoGen !== modalGen) return; clearTimeout(autoT); autoT = setTimeout(() => autoRun(false), 1500); };
     const markDirty = () => { dirty = true; autoLater(); };
     body.addEventListener('input', markDirty);
@@ -16514,7 +16687,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function protoFinish(pr) {
     if (!pr) return;
     protoMarkSent(pr, true);
-    save();
+    save(); psNow(); // to the other devices at once
     toast('העריכה הסתיימה');
     protoFinishDrive(pr, true);
   }
@@ -20963,7 +21136,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       mergeContacts();
       render();
       placeFinish(place);
-      importDriveProjects(false).then(() => { psStart(); ssStart(); }).then(() => Promise.all([tsStart(), importLedgers(false)])).then(() => syncTaskSheet(false));
+      importDriveProjects(false).then(() => { psStart(); ssStart(); shareStart(); }).then(() => Promise.all([tsStart(), importLedgers(false)])).then(() => syncTaskSheet(false));
       setInterval(() => syncTaskSheet(false), 10 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
         const st = settings().sheetSync;

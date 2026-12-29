@@ -144,7 +144,53 @@
     return res;
   }
 
-  const api = { sig, shareable, stamp, agree, confirm, merge };
+  // ---------- Reports and summaries (protocols.json) ----------
+  // One report that was changed on two devices. base: the version the change here was made on (null: not known), mine: the
+  // one here, theirs: the shared file's. Each field (and each topic) that only one of them changed keeps that change; where
+  // both did, the later one (mineWins). A report that was finished ("סיום עריכה", or sent) on one device stays
+  // finished: a device that still had it open as a draft neither opens it again nor moves its date to today.
+  const DRAFT = ['draft', 'draftRows', 'askDone', 'prevSnap', 'editing', 'redated', 'live'];
+  const finished = (p) => !!(p.doneAt || p.sentAt);
+  function rowsOf(list) {
+    if (list !== undefined && !Array.isArray(list)) return null;
+    const L = { o: [], r: {} };
+    for (const [n, i] of (list || []).entries()) {
+      const id = String((i && i.rid) || 's' + n); if (!i || typeof i !== 'object' || L.r[id]) return null;
+      const r = Object.assign({}, i); delete r.rid; L.o.push(id); L.r[id] = r;
+    }
+    return { f: {}, l: { x: L } };
+  }
+  function mergeRows(b, m, t, mineWins) {
+    const LE = typeof module !== 'undefined' && module.exports ? require('./live-edit.js') : root.FemyLive;
+    const B = rowsOf(b), M = rowsOf(m), T = rowsOf(t);
+    if (!LE || !B || !M || !T) return copy(mineWins ? m : t);
+    const L = LE.merge(B, M, T, { kind: () => 'atom', mineWins }).l.x;
+    return L.o.map((id) => Object.assign({}, L.r[id], { rid: id }));
+  }
+  function mergeProto(base, mine, theirs, mineWins) {
+    let out = {};
+    if (!base) out = copy(mineWins ? mine : theirs);
+    else {
+      new Set(Object.keys(mine).concat(Object.keys(theirs))).forEach((k) => {
+        const m = !same(mine[k], base[k]), t = !same(theirs[k], base[k]);
+        let v = m && (!t || mineWins) ? mine[k] : theirs[k];
+        if (m && t && (k === 'items' || k === 'draftRows') && mine[k] && theirs[k]) v = mergeRows(base[k], mine[k], theirs[k], mineWins);
+        if (v !== undefined) out[k] = copy(v);
+      });
+    }
+    out.updatedAt = theirs.updatedAt; out.updatedBy = theirs.updatedBy;
+    if (finished(mine) !== finished(theirs)) {
+      const done = finished(mine) ? mine : theirs, open = done === mine ? theirs : mine;
+      ['doneAt', 'sentAt', 'pdfId', 'pdfLink', 'pdfFolder', 'pdfAt'].forEach((k) => { if (!empty(done[k])) out[k] = done[k]; });
+      if (!base || (open.redated && out.date === open.redated.date)) out.date = done.date;
+      if (open.redated && out.subject === open.redated.subject) out.subject = done.subject;
+    }
+    if (finished(out)) DRAFT.forEach((k) => { if (k !== 'live' || finished(mine) !== finished(theirs)) delete out[k]; });
+    Object.keys(out).forEach((k) => { if (out[k] === undefined) delete out[k]; });
+    return out;
+  }
+
+  const api = { sig, shareable, stamp, agree, confirm, merge, mergeProto };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FemyTaskShare = api;
 })(typeof window !== 'undefined' ? window : globalThis);
