@@ -948,8 +948,10 @@
     list.forEach((f) => { f.folder = f.mimeType === FOLDER_MIME; });
     return { id: parent, files: list };
   }
-  let folderId = null;
-  async function folder(tok) {
+  let folderId = null, folderAsk = null;
+  // Asked for once, also when several files are saved together (else the folder could be made twice).
+  function folder(tok) { return folderAsk || (folderAsk = findFolder(tok).finally(() => { folderAsk = null; })); }
+  async function findFolder(tok) {
     if (folderId) return folderId;
     const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false and 'root' in parents`);
     const found = await (await api(tok, `${DAPI}?q=${q}&fields=files(id)&spaces=drive`)).json();

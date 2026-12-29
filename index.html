@@ -9883,8 +9883,9 @@ html.fm-lock { overflow: hidden; }
     const canOver = (i) => { const n = o.files[i], e = extOf(n.name); return files.filter((f) => !isDir(f) && !gKind(f) && f.id !== n.drive && (!e || extOf(f.name) === e)); };
     const fillOver = () => $$('[data-over]', bg).forEach((x) => {
       const i = Number(x.dataset.over), n = newName(i), l = canOver(i).sort((a, b) => (low(b.name) === n) - (low(a.name) === n) || (b.modifiedTime || '').localeCompare(a.modifiedTime || ''));
-      x.hidden = !l.length;
+      const was = x.value; x.hidden = !l.length;
       x.innerHTML = '<option value="">שמירה כקובץ חדש</option>' + (l.length ? `<optgroup label="לדרוס קובץ ישן">${l.map((f) => `<option value="${esc(f.id)}">לדרוס את: ${esc(f.name)}${fileWhen(f) ? ' · ' + esc(fileWhen(f)) : ''}</option>`).join('')}</optgroup>` : '');
+      if (was && l.some((f) => f.id === was)) x.value = was; // the same folder, read again
     });
     const sameOf = () => $$('[data-over]', bg).map((x) => { const i = Number(x.dataset.over), n = newName(i); return { x, f: n && !x.value && canOver(i).find((f) => low(f.name) === n) }; }).filter((y) => y.f);
     const nameChanged = () => {
@@ -9918,12 +9919,17 @@ html.fm-lock { overflow: hidden; }
       q('to').textContent = top ? 'בחרו פרויקט או תיקייה' : 'יישמר ב: ' + path.slice(1).map((c) => c.name).join(' › ');
       if (list.contains(document.activeElement)) $('.fd-dlg', bg).focus({ preventScroll: true });
       list.innerHTML = '<div class="hint" style="padding:14px 0">טוען...</div>';
+      const show = (l, again) => { files = l; drawList(); fillOver(); nameChanged(); if (!again) list.scrollTop = 0; };
+      const had = known || folderLists.get(at().id);
+      if (had) show(had);
+      if (known) return;
       try {
-        const r = known ? { files: known } : await Promise.race([listDriveFolder(at().id), new Promise((_, no) => setTimeout(() => no(new Error('Drive לא ענה בזמן')), 20000))]);
+        const r = await folderList(at().id);
         if (mine !== gen || !bg.isConnected) return;
-        files = r.files; drawList(); fillOver(); nameChanged(); list.scrollTop = 0;
+        const sig = (l) => l.map((f) => [f.id, f.name, f.modifiedTime, f.size].join('|')).join('\n');
+        if (!had || sig(had) !== sig(r.files)) show(r.files, !!had);
       } catch (e) {
-        if (mine !== gen || !bg.isConnected) return;
+        if (mine !== gen || !bg.isConnected || had) return;
         list.innerHTML = `<div class="hint" style="padding:14px 0">לא ניתן להציג את תוכן התיקייה (${esc(gErr(e))}). ${top ? '' : 'אפשר לתייק לתוכה גם כך.'} <button type="button" class="g-copy" data-again>ניסיון נוסף</button></div>`;
       }
     }
@@ -9991,6 +9997,12 @@ html.fm-lock { overflow: hidden; }
       } catch (x) { toast('התיקייה לא נוצרה: ' + gErr(x)); }
       btn.disabled = false;
     });
+    // A folder that the mouse is on is read ahead, so it opens at once.
+    list.addEventListener('pointerover', (e) => {
+      const t = e.target.closest('[data-in]'), f = t && files[Number(t.dataset.in)]; if (!f || f.ahead || folderLists.has(f.id)) return;
+      f.ahead = true; setTimeout(() => { if (t.matches(':hover')) folderList(f.id).catch(() => {}); else f.ahead = false; }, 80);
+    });
+    if (G.silent()) inPool(o.files.filter((f) => !f.drive), 3, (f) => mailBlob(o.m, f).catch(() => {}));
     $('.fd-dlg', bg).focus();
     list.innerHTML = '<div class="hint" style="padding:14px 0">טוען...</div>';
     if (!root) { try { root = await G.drive.projectsRoot(); } catch (e) { list.innerHTML = `<div class="hint" style="padding:14px 0">לא ניתן לקרוא את Drive (${esc(gErr(e))})</div>`; return; } if (!bg.isConnected) return; }
@@ -10008,13 +10020,14 @@ html.fm-lock { overflow: hidden; }
     } catch (e) {}
     const g = guesses[0], sure = named || g && (guesses[1] ? g.n >= 4 && g.n - guesses[1].n >= 1 : g.n >= 3);
     let last = ''; try { last = localStorage.getItem(FILE_TO_KEY) || ''; } catch (e) {}
-    const lastName = last && last !== root ? (await pdFolderName(last)) : '';
-    if (!bg.isConnected) return;
-    const lastBtn = lastName ? `<button type="button" class="g-copy" data-last="${esc(last)}">↩ התיקייה האחרונה: ${esc(lastName)}</button>` : '';
-    if (sure) { if (openProject(g.p)) why('✓ הפרויקט זוהה ' + esc(g.why) + lastBtn); }
+    if (sure) { if (openProject(g.p)) why('✓ הפרויקט זוהה ' + esc(g.why)); }
     else {
       go([{ id: root, name: rootName }]);
-      why('הפרויקט לא זוהה בוודאות. ' + guesses.slice(0, 3).map((x) => `<button type="button" class="g-copy" data-pick="${esc(x.p.id)}" title="${esc(x.why)}">${esc(x.p.name)}</button>`).join('') + lastBtn);
+      why('הפרויקט לא זוהה בוודאות. ' + guesses.slice(0, 3).map((x) => `<button type="button" class="g-copy" data-pick="${esc(x.p.id)}" title="${esc(x.why)}">${esc(x.p.name)}</button>`).join(''));
+    }
+    if (last && last !== root) {
+      const note = q('why').innerHTML;
+      pdFolderName(last).then((n) => { if (n && bg.isConnected && q('why').innerHTML === note) q('why').insertAdjacentHTML('beforeend', `<button type="button" class="g-copy" data-last="${esc(last)}">↩ התיקייה האחרונה: ${esc(n)}</button>`); });
     }
   }
   // ---------- Files that came in a mail as Google Drive links ----------
@@ -10070,53 +10083,81 @@ html.fm-lock { overflow: hidden; }
   }
   const typedBlob = (name, blob) => (blob.type && blob.type !== 'application/octet-stream' ? blob : new Blob([blob], { type: mimeOfName(name) }));
   // over: for each file, the file of the folder it replaces ({ id, name }), or null for a new file.
+  // Runs fn on every item, up to n at the same time.
+  async function inPool(items, n, fn) {
+    let at = 0;
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (at < items.length) { const i = at++; await fn(items[i], i); } }));
+  }
+  // An attached file is read from Gmail once: it starts when the filing window opens, while the folder is being chosen.
+  const mailBlobs = new Map();
+  function mailBlob(m, f) {
+    if (!mailBlobs.has(f)) {
+      const p = G.gmail.attachment(m.id, f);
+      mailBlobs.set(f, p);
+      p.then(() => setTimeout(() => { if (mailBlobs.get(f) === p) mailBlobs.delete(f); }, 5 * 60 * 1000), () => { if (mailBlobs.get(f) === p) mailBlobs.delete(f); });
+    }
+    return mailBlobs.get(f);
+  }
+  // The folders seen in the filing window: shown at once the next time, while Drive is asked again.
+  const folderLists = new Map();
+  function folderList(id) {
+    const p = listDriveFolder(id).then((r) => { if (r.src !== 'cache') folderLists.set(id, r.files); return r; });
+    return Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Drive לא ענה בזמן')), 20000))]);
+  }
   async function fileMailAttachmentsTo(m, files, folder, extract, names, dirs, over, tell) {
     const say = tell || toast;
     try { if (!G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
     catch (x) { say('החיבור ל-Google נכשל: ' + gErr(x)); return null; }
     const fname = (await pdFolderName(folder)) || 'התיקייה שנבחרה';
-    let done = 0, outside = 0, replaced = 0; const failed = [], kept = [];
+    let total = files.length, done = 0, outside = 0, replaced = 0; const failed = [], kept = [];
+    const step = () => say(`מתייק בתיקייה "${fname}"... ${done} מתוך ${total}`);
     const put = async (name, blob, parent) => {
       const r = await G.drive.save(name, typedBlob(name, blob), null, parent);
       if (!r.inFolder) outside++;
-      done++; say(`מתייק ב-"${fname}"... (${done})`);
+      done++; step();
     };
-    for (const [fi, f] of files.entries()) {
+    const one = async (f, fi) => {
       try {
-        say(`מתייק את "${f.name}"...`);
         const old = (over && over[fi]) || null, nm = (names && names[fi]) || f.name;
         if (f.drive && !(extract && isZipFile(f))) {
           // Already in Drive: copied there, whatever its size. The old file goes to the trash only once the copy is there.
           try { await G.drive.copy(f.drive, nm, folder); }
-          catch (x) { if (x && (x.status === 403 || x.status === 404)) { failed.push(f.name + ' (אין הרשאה להעתיק את הקובץ או לשמור בתיקייה)'); continue; } throw x; }
-          done++; say(`מתייק ב-"${fname}"... (${done})`);
+          catch (x) { if (x && (x.status === 403 || x.status === 404)) { failed.push(f.name + ' (אין הרשאה להעתיק את הקובץ או לשמור בתיקייה)'); return; } throw x; }
+          done++; step();
           if (old) { try { await G.drive.trash(old.id); replaced++; } catch (x) { kept.push(old.name); } }
-          continue;
+          return;
         }
-        const blob = f.drive ? await G.drive.readBlob(f.drive) : await G.gmail.attachment(m.id, f);
+        const blob = f.drive ? await G.drive.readBlob(f.drive) : await mailBlob(m, f);
         if (old && !(extract && isZipFile(f))) {
           // Over the old file: the same file in Drive gets the new content (the old one stays in its version history).
           try { await G.drive.save(nm, typedBlob(nm, blob), old.id, null, { noFallback: true }); }
-          catch (x) { if (x && (x.status === 403 || x.status === 404)) { failed.push(f.name + ' (אין הרשאה לדרוס את "' + old.name + '")'); continue; } throw x; }
-          done++; replaced++; say(`מתייק ב-"${fname}"... (${done})`); continue;
+          catch (x) { if (x && (x.status === 403 || x.status === 404)) { failed.push(f.name + ' (אין הרשאה לדרוס את "' + old.name + '")'); return; } throw x; }
+          done++; replaced++; step(); return;
         }
-        if (!(extract && isZipFile(f))) { await put((names && names[fi]) || f.name, blob, folder); continue; }
+        if (!(extract && isZipFile(f))) { await put((names && names[fi]) || f.name, blob, folder); return; }
         const JSZip = await loadJSZip();
         let zip;
         try { zip = await JSZip.loadAsync(await blob.arrayBuffer(), { decodeFileName: zipEntryName }); }
-        catch (x) { failed.push(f.name + ' (לא ניתן לפתוח את ה-ZIP' + (/encrypt/i.test(String(x && x.message)) ? ', הוא מוגן בסיסמה' : '') + ')'); continue; }
+        catch (x) { failed.push(f.name + ' (לא ניתן לפתוח את ה-ZIP' + (/encrypt/i.test(String(x && x.message)) ? ', הוא מוגן בסיסמה' : '') + ')'); return; }
         const entries = Object.values(zip.files).filter((z) => !z.dir && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i.test(z.name));
-        if (!entries.length) { failed.push(f.name + ' (ריק)'); continue; }
+        if (!entries.length) { failed.push(f.name + ' (ריק)'); return; }
         const made = {};
         const top = dirs && dirs[fi] ? await G.drive.subfolder(folder, dirs[fi]) : folder;
+        // The folders first, one by one (each is made once), and then the files, a few at a time.
+        const jobs = [];
         for (const z of entries) {
           const parts = z.name.replace(/\\/g, '/').split('/').filter(Boolean);
           let parent = top, key = '';
           for (const d of parts.slice(0, -1)) { key += '/' + d; parent = made[key] || (made[key] = await G.drive.subfolder(parent, d)); }
-          try { await put(parts[parts.length - 1], await z.async('blob'), parent); } catch (x) { failed.push(parts.join('/')); }
+          jobs.push({ z, parts, parent });
         }
+        total += jobs.length - 1;
+        await inPool(jobs, 4, async (x) => { try { await put(x.parts[x.parts.length - 1], await x.z.async('blob'), x.parent); } catch (e) { failed.push(x.parts.join('/')); } });
       } catch (x) { failed.push(f.name + ' (' + gErr(x) + ')'); }
-    }
+    };
+    say(files.length === 1 ? `מתייק את "${files[0].name}"...` : `מתייק ${files.length} קבצים...`);
+    await inPool(files, 4, one);
+    folderLists.delete(folder); files.forEach((f) => mailBlobs.delete(f));
     if (!done) { const msg = 'התיוק נכשל: ' + failed.join(', '); say(msg); return { done, outside, failed, kept, msg }; }
     const msg = `${done === 1 ? 'קובץ אחד תויק' : done + ' קבצים תויקו'} בתיקייה "${fname}"`
       + (replaced ? (replaced === 1 ? ' · קובץ ישן אחד נדרס' : ` · ${replaced} קבצים ישנים נדרסו`) : '')
