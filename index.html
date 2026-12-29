@@ -9823,7 +9823,7 @@ html.fm-lock { overflow: hidden; }
   function fileMailAttachments(m, files, extract) {
     if (!GOOGLE) { toast('החיבור ל-Google לא הוגדר באתר'); return; }
     const what = files.length === 1 ? files[0].name : files.length + ' קבצים';
-    openFileTo({ m, files, title: (extract ? 'חילוץ ותיוק: ' : 'תיוק: ') + what, saveLabel: extract ? 'חילוץ ותיוק כאן' : 'תיוק כאן',
+    openFileTo({ m, files, extract, title: (extract ? 'חילוץ ותיוק: ' : 'תיוק: ') + what, saveLabel: extract ? 'חילוץ ותיוק כאן' : 'תיוק כאן',
       // The name each file is saved under can be changed here (the extension is kept when it is left out).
       extraHtml: `<div class="pd-names">${files.map((f, i) => extract && isZipFile(f)
         ? `<label><span>📦 ${esc(f.name)}: הקבצים שבתוכו יישמרו בשמות שלהם</span><input class="input" data-fzdir="${i}" placeholder="שם תיקייה חדשה לקבצים (לא חובה: בלי שם, ישירות בתיקייה שנבחרה)"></label>`
@@ -9915,7 +9915,7 @@ html.fm-lock { overflow: hidden; }
       q('crumbs').innerHTML = path.map((c, i) => (i === path.length - 1 ? `<b>📁 ${esc(c.name)}</b>` : `<a href="#" data-crumb="${i}">${esc(c.name)}</a>`)).join(' <span class="hint">›</span> ');
       q('up').disabled = top; q('newdir').disabled = top;
       // Filing does not wait for the list: a slow answer from Drive must not leave the button dead.
-      ready = !top; q('save').disabled = false;
+      ready = !top; q('save').disabled = false; if (!top) uploadAhead(at().id);
       q('to').textContent = top ? 'בחרו פרויקט או תיקייה' : 'יישמר ב: ' + path.slice(1).map((c) => c.name).join(' › ');
       if (list.contains(document.activeElement)) $('.fd-dlg', bg).focus({ preventScroll: true });
       list.innerHTML = '<div class="hint" style="padding:14px 0">טוען...</div>';
@@ -9933,25 +9933,41 @@ html.fm-lock { overflow: hidden; }
         list.innerHTML = `<div class="hint" style="padding:14px 0">לא ניתן להציג את תוכן התיקייה (${esc(gErr(e))}). ${top ? '' : 'אפשר לתייק לתוכה גם כך.'} <button type="button" class="g-copy" data-again>ניסיון נוסף</button></div>`;
       }
     }
-    // The window stays open and shows the filing: what is being filed, and then where it went or why not.
+    // The window closes at once and the filing goes on behind, with a line at the bottom that tells when it is done.
+    // It comes back only when something went wrong.
     let filing = false;
     async function run(c, over) {
       if (filing) return;
-      filing = true;
-      const st = q('state'); let said = '';
-      const show = (t, cls) => { st.className = 'fd-state ' + cls; $('[data-msg]', st).textContent = t; };
-      const say = (t) => { said = t; if (bg.isConnected) show(t, 'busy'); else toast(t, 4000); };
-      $('.fd-dlg', bg).classList.add('filing'); st.hidden = false; $('[data-done]', st).hidden = true; $('[data-back]', st).hidden = true; $('[data-open]', st).hidden = true;
-      say('מתחיל לתייק...');
-      let r = null; try { r = await o.onSave({ folder: c.id, name: c.name, el: bg, over, say }); } catch (e) { said = 'התיוק נכשל: ' + gErr(e); }
-      filing = false;
+      filing = true; filingNow++; bg.remove();
+      let said = '', r = null;
+      const say = (t) => { said = t; mbSnack(t, '', null, 10 * 60 * 1000); };
+      try { r = await o.onSave({ folder: c.id, name: c.name, el: bg, over, say }); } catch (e) { said = 'התיוק נכשל: ' + gErr(e); }
+      filing = false; filingNow--;
       const ok = !!(r && r.done), warn = !ok || r.outside || r.failed.length || r.kept.length;
-      if (!bg.isConnected) return;
-      show((r && r.msg) || said, ok ? (warn ? 'warn' : 'ok') : 'bad');
+      if (!warn) { mbSnack('✓ ' + r.msg, 'פתיחת התיקייה', () => window.open(driveFolderUrl(c.id), '_blank', 'noopener'), 10000); return; }
+      const s = $('#mbSnack'), st = q('state'); if (s) s.classList.remove('show');
+      $('.fd-dlg', bg).classList.add('filing'); st.hidden = false; st.className = 'fd-state ' + (ok ? 'warn' : 'bad');
+      $('[data-msg]', st).textContent = (r && r.msg) || said;
       const a = $('[data-open]', st); a.hidden = !ok; a.href = driveFolderUrl(c.id);
-      $('[data-done]', st).hidden = false; $('[data-back]', st).hidden = ok;
-      $('[data-done]', st).focus();
+      $('[data-back]', st).hidden = ok;
+      document.body.appendChild(bg); $('[data-done]', st).focus();
     }
+    // The upload of the attached files begins with the first folder that opens, while the right one is being chosen.
+    // Nothing appears in Drive until "תיוק כאן": the last piece is sent only then. Closing the window drops it.
+    let began = false;
+    const uploadAhead = (folder) => {
+      if (began || !netFree() || !G.silent() || G.status().driveWrite === false) return;
+      began = true;
+      o.files.filter((f) => !f.drive && f.size > 1024 * 1024 && !(o.extract && isZipFile(f))).forEach((f) => {
+        mailBlob(o.m, f).then((b) => { if (bg.isConnected && !filing) filedAhead.set(f, G.drive.ahead(f.name, typedBlob(f.name, b), folder)); }).catch(() => {});
+      });
+      const mo = new MutationObserver(() => {
+        if (bg.isConnected) return;
+        mo.disconnect(); if (filing) return;
+        o.files.forEach((f) => { const u = filedAhead.get(f); if (u) { filedAhead.delete(f); u.cancel(); } });
+      });
+      mo.observe(document.body, { childList: true });
+    };
     const openProject = (p) => {
       if (p.driveFolder) { go(chain(p.driveFolder, p.name)); return true; }
       const cf = clientFolderId(clientKey(p));
@@ -10059,6 +10075,11 @@ html.fm-lock { overflow: hidden; }
   }
   // The attached files and then the Drive ones.
   const mailAllFiles = (m) => m.files.concat(GOOGLE ? mailDriveFiles(m) : []);
+  // A big file goes straight to the browser's downloads, as from Drive itself, and not through the page's memory.
+  function mailDriveDownload(f) {
+    if (!(f.size > 10 * 1024 * 1024) || gKind(driveFileObj(f))) { downloadDriveFile(driveFileObj(f)); return; }
+    window.open('https://drive.usercontent.google.com/download?' + new URLSearchParams({ id: f.drive, export: 'download', confirm: 't' }), '_blank', 'noopener');
+  }
   const driveFileObj = (f) => ({ id: f.drive, name: f.name, mimeType: f.mime, size: f.size, webViewLink: f.url });
   // Their real names, types and sizes, once for each file. done(): something was learned.
   function mailDriveInfo(m, done) {
@@ -10088,16 +10109,30 @@ html.fm-lock { overflow: hidden; }
     let at = 0;
     await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (at < items.length) { const i = at++; await fn(items[i], i); } }));
   }
-  // An attached file is read from Gmail once: it starts when the filing window opens, while the folder is being chosen.
-  const mailBlobs = new Map();
+  // An attached file is read from Gmail once, for its preview, download and filing. The files of the open mail are read
+  // ahead (mailReadAhead), so all of these start at once. Kept for a while, up to BLOB_ROOM together.
+  const mailBlobs = new Map(), BLOB_ROOM = 80 * 1024 * 1024;
   function mailBlob(m, f) {
-    if (!mailBlobs.has(f)) {
-      const p = G.gmail.attachment(m.id, f);
-      mailBlobs.set(f, p);
-      p.then(() => setTimeout(() => { if (mailBlobs.get(f) === p) mailBlobs.delete(f); }, 5 * 60 * 1000), () => { if (mailBlobs.get(f) === p) mailBlobs.delete(f); });
-    }
-    return mailBlobs.get(f);
+    const had = mailBlobs.get(f);
+    if (had) { mailBlobs.delete(f); mailBlobs.set(f, had); return had; } // the last one used is the last to go
+    const p = G.gmail.attachment(m.id, f);
+    mailBlobs.set(f, p);
+    p.catch(() => { if (mailBlobs.get(f) === p) mailBlobs.delete(f); });
+    let room = BLOB_ROOM;
+    Array.from(mailBlobs.keys()).reverse().forEach((x) => { room -= x.size || 0; if (room < 0 && x !== f) mailBlobs.delete(x); });
+    return p;
   }
+  // Not on a phone's mobile data, or when the browser was asked to save data.
+  const netFree = () => { const c = navigator.connection; return !(c && (c.saveData || c.type === 'cellular' || /2g|3g/.test(c.effectiveType || ''))); };
+  function mailReadAhead(m, box) {
+    const l = m.files.filter((f) => f.id && !mailBlobs.has(f)); if (!l.length || !netFree() || !G.silent()) return;
+    if (l.reduce((n, f) => n + (f.size || 0), 0) > (IS_MOBILE ? 8 : 40) * 1024 * 1024) return;
+    // After the mail itself is shown, and not for a mail that was only passed by.
+    setTimeout(() => { if (box.isConnected && box.classList.contains('open')) inPool(l, 2, (f) => mailBlob(m, f).catch(() => {})); }, 400);
+  }
+  // Files whose upload to Drive began while the folder was being chosen (G.drive.ahead): file -> its upload.
+  const filedAhead = new Map();
+  let filingNow = 0; // filings that are still going, after their window closed
   // The folders seen in the filing window: shown at once the next time, while Drive is asked again.
   const folderLists = new Map();
   function folderList(id) {
@@ -10127,6 +10162,9 @@ html.fm-lock { overflow: hidden; }
           if (old) { try { await G.drive.trash(old.id); replaced++; } catch (x) { kept.push(old.name); } }
           return;
         }
+        const up = filedAhead.get(f); filedAhead.delete(f);
+        if (up && !old && !(extract && isZipFile(f))) { if (await up.finish(nm, folder)) { done++; step(); return; } }
+        else if (up) up.cancel();
         const blob = f.drive ? await G.drive.readBlob(f.drive) : await mailBlob(m, f);
         if (old && !(extract && isZipFile(f))) {
           // Over the old file: the same file in Drive gets the new content (the old one stays in its version history).
@@ -10157,7 +10195,7 @@ html.fm-lock { overflow: hidden; }
     };
     say(files.length === 1 ? `מתייק את "${files[0].name}"...` : `מתייק ${files.length} קבצים...`);
     await inPool(files, 4, one);
-    folderLists.delete(folder); files.forEach((f) => mailBlobs.delete(f));
+    folderLists.delete(folder);
     if (!done) { const msg = 'התיוק נכשל: ' + failed.join(', '); say(msg); return { done, outside, failed, kept, msg }; }
     const msg = `${done === 1 ? 'קובץ אחד תויק' : done + ' קבצים תויקו'} בתיקייה "${fname}"`
       + (replaced ? (replaced === 1 ? ' · קובץ ישן אחד נדרס' : ` · ${replaced} קבצים ישנים נדרסו`) : '')
@@ -10326,7 +10364,7 @@ html.fm-lock { overflow: hidden; }
   function openMailFilePreview(m, f, row, last) {
     if (!mailCanPreview(f)) {
       if (row) row.disabled = true;
-      G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { if (row) row.disabled = false; });
+      mailBlob(m, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { if (row) row.disabled = false; });
       return;
     }
     const el = filePreviewEl();
@@ -10380,7 +10418,7 @@ html.fm-lock { overflow: hidden; }
     $$('[data-fvgo]', el).forEach((b) => b.addEventListener('click', () => fpv.go(Number(b.dataset.fvgo))));
     $$('[data-fvz]', el).forEach((b) => b.addEventListener('click', () => { if (fpv.view) fpv.view.zoom(Number(b.dataset.fvz)); }));
     sync();
-    const read = G.gmail.attachment(m.id, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
+    const read = mailBlob(m, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
     let ready = null; read.then((b) => { ready = b; }, () => {});
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
     $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
@@ -12367,7 +12405,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   window.addEventListener('beforeunload', (e) => {
     // A mail window with changes that did not reach the Gmail drafts yet: the browser asks before leaving.
     const mailOpen = typeof mbWins !== 'undefined' && (mbWins.some((w) => w.unsaved && w.unsaved()) || (M.inline && M.inline.unsaved && M.inline.unsaved()));
-    const mailGoing = typeof mbPending !== 'undefined' && mbPending.size;
+    const mailGoing = (typeof mbPending !== 'undefined' && mbPending.size) || filingNow;
     if (docQueue.length || mailOpen || mailGoing) { e.preventDefault(); e.returnValue = ''; }
   });
   // Each photo on its own: one that fails does not stop the ones after it (before, the first failure dropped all the
@@ -20579,9 +20617,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.matches('[data-file]')) {
         const f = mailAllFiles(m)[Number(a.dataset.file)]; if (!f) return;
         if (e.target.closest('.mb-fto')) { e.stopPropagation(); mailFileMenu(e.target.closest('.mb-fto'), m, f); return; }
-        if (f.drive) { if (e.target.closest('.mb-fdl')) downloadDriveFile(driveFileObj(f)); else openFilePreview(driveFileObj(f), null, a); return; }
+        if (f.drive) { if (e.target.closest('.mb-fdl')) mailDriveDownload(f); else openFilePreview(driveFileObj(f), null, a); return; }
         // The round download icon on the file downloads it; the rest of the file shows it.
-        if (e.target.closest('.mb-fdl') || !mailCanPreview(f)) { a.disabled = true; G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { a.disabled = false; }); return; }
+        if (e.target.closest('.mb-fdl') || !mailCanPreview(f)) { a.disabled = true; mailBlob(m, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { a.disabled = false; }); return; }
         openMailFilePreview(m, f, a); return;
       }
       if (a.matches('[data-toggle]') && !e.target.closest('button')) { box.classList.toggle('open'); if (box.classList.contains('open')) { mbShowBody(box, m); smoothIn($$('.mb-mbody, .mb-files', box), true); } mbRefreshHead(box, m); }
@@ -20607,6 +20645,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!body || body.dataset.done) return;
     body.dataset.done = '1';
     mailInline(m).then((cids) => mailFrame(body, m, cids));
+    mailReadAhead(m, box);
     mailDriveInfo(m, (f) => {
       const c = $(`.mb-file[data-file="${mailAllFiles(m).indexOf(f)}"]`, box); if (!c) return;
       $('.mb-fn', c).textContent = f.name; $('.mb-fs', c).textContent = mbFileSub(f);
@@ -20815,7 +20854,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const out = [];
       for (const f of S.files) {
         if (f.blob) out.push({ name: f.name, blob: f.blob });
-        else if (f.src) { try { f.blob = await G.gmail.attachment(f.src.mid, f.src.f); out.push({ name: f.name, blob: f.blob }); } catch (e) { /* skipped */ } }
+        else if (f.src) { try { f.blob = await mailBlob({ id: f.src.mid }, f.src.f); out.push({ name: f.name, blob: f.blob }); } catch (e) { /* skipped */ } }
       }
       return out;
     }
@@ -21320,7 +21359,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function watchVersion() {
     if (location.protocol === 'file:') return;
     let base = null, fresh = false;
-    const busy = () => mscan.busy || picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!$('.mb-dlgbg') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const busy = () => mscan.busy || filingNow > 0 || picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!$('.mb-dlgbg') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const reload = () => { if (!busy()) location.reload(); };
     function bar() {
       if ($('#newVersionBar')) return;
