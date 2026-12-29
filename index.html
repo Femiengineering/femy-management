@@ -1737,8 +1737,21 @@ details[open]::details-content { height: auto; opacity: 1; }
 .fpv-body iframe { border: 0; width: 100%; height: 100%; background: #fff; }
 .fpv-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .fpv-body .hint { padding: 20px; text-align: center; }
-.fpv-pages { position: absolute; inset: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; -webkit-overflow-scrolling: touch; }
-.fpv-pages canvas { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); max-width: 100%; }
+.mfv-main { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.mfv-box { position: absolute; inset: 0; overflow: auto; direction: ltr; cursor: grab; outline: none; overscroll-behavior: contain; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.mfv-box.drag { cursor: grabbing; }
+.mfv-in { box-sizing: border-box; width: max-content; min-width: 100%; min-height: 100%; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; user-select: none; -webkit-user-select: none; }
+.mfv-in.img { justify-content: center; }
+.mfv-pg { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); flex-shrink: 0; }
+.mfv-pg canvas, .fpv-body .mfv-pg img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; -webkit-user-drag: none; }
+.mfv-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgba(32,33,36,.55); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; z-index: 2; padding: 0 0 6px; }
+.mfv-nav:hover { background: rgba(32,33,36,.85); }
+.mfv-nav[hidden], .mfv-bar[hidden], .mfv-bar [hidden] { display: none; }
+.mfv-prev { right: 18px; } .mfv-next { left: 18px; }
+.mfv-bar { width: max-content; max-width: calc(100% - 16px); flex-wrap: nowrap; position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-radius: 22px; background: rgba(32,33,36,.8); color: #fff; font-size: 13px; white-space: nowrap; z-index: 2; }
+.mfv-bar button { border: 0; background: none; color: inherit; font: inherit; min-width: 36px; height: 36px; border-radius: 18px; cursor: pointer; }
+.mfv-bar button:hover { background: rgba(255,255,255,.18); }
+.mfv-bar .mfv-num { padding: 0 8px; }
 .mb-file.fp-on, .mr-file.fp-on { outline: 2px solid var(--accent, #1a73e8); outline-offset: 1px; }
 .fpv-setup { padding: 8px 14px 12px; border-top: 1px solid var(--border); font-size: 13px; }
 .fpv-setup summary { cursor: pointer; color: var(--muted); }
@@ -9440,7 +9453,13 @@ html.fm-lock { overflow: hidden; }
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
     setTimeout(() => toast('הפתיחה הישירה הופעלה: "פתיחה" יפתח קבצים ישר בתוכנה במחשב'), 1200);
   }
-  const fpv = { f: null, parts: null, hasParts: false, url: '', blob: null, row: null, el: null, win: null, local: null };
+  const fpv = { f: null, parts: null, hasParts: false, url: '', blob: null, row: null, el: null, win: null, local: null, view: null, go: null };
+  // Lets go of the file that the panel showed.
+  function fpvFree() {
+    if (fpv.view) { fpv.view.destroy(); fpv.view = null; }
+    if (fpv.url) URL.revokeObjectURL(fpv.url);
+    fpv.go = null;
+  }
   // The preview in its own small browser window (one window, reused for every file). Not used now: the
   // preview is a panel on the left of the page.
   function previewWindow() {
@@ -9494,7 +9513,7 @@ html.fm-lock { overflow: hidden; }
     const el = $('#filePreview'); if (!el) return;
     el.classList.remove('show');
     if (fpv.row) fpv.row.classList.remove('fp-on');
-    if (fpv.url) URL.revokeObjectURL(fpv.url);
+    fpvFree();
     Object.assign(fpv, { f: null, parts: null, url: '', blob: null, row: null });
     setTimeout(() => { if (!el.classList.contains('show')) el.innerHTML = ''; }, 250);
   }
@@ -9517,7 +9536,7 @@ html.fm-lock { overflow: hidden; }
     const el = filePreviewEl();
     el.classList.remove('fpv-half');
     if (fpv.row) fpv.row.classList.remove('fp-on');
-    if (fpv.url) URL.revokeObjectURL(fpv.url);
+    fpvFree();
     Object.assign(fpv, { f, parts: Promise.resolve(parts || null), hasParts: !!parts, url: '', blob: null, row: row || null, el, local: null });
     // A file opened without its place in the projects folder (a report's or protocol's PDF): its path on the
     // computer is looked up in Drive right away, so that WhatsApp gets the file itself on the tap.
@@ -9659,7 +9678,159 @@ html.fm-lock { overflow: hidden; }
   // A file attached to a mail: one click shows it in the preview panel (PDFs and images), without downloading.
   // Other kinds of files are downloaded as before. row: the attachment's button, to highlight.
   const mailCanPreview = (f) => /pdf/i.test(f.mime || '') || /\.pdf$/i.test(f.name || '') || /^image\//i.test(f.mime || '');
-  function openMailFilePreview(m, f, row) {
+  // The file itself inside the panel: a PDF (its pages, drawn with pdf.js) or an image. It is moved in every direction
+  // by dragging (a finger on a phone), and enlarged with the buttons, Ctrl + wheel, a pinch or a double click.
+  // opts: { pdf, name, last (start at the last page), onPage(), onSwipe(dir) }. -> { step(dir), can(dir), pan(dir), zoom, info(), destroy() }
+  async function fileViewer(main, blob, opts) {
+    const PAD = 8, MAX_Z = 8, MAX_PX = IS_MOBILE ? 12e6 : 36e6;
+    let doc = null, img = null, dead = false, imgW = 0;
+    const pages = [];
+    if (opts.pdf) {
+      const lib = await loadPdfjs();
+      doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
+      const v = (await doc.getPage(1)).getViewport({ scale: 1 });
+      for (let i = 1; i <= doc.numPages; i++) pages.push({ n: i, r: v.height / v.width }); // the others: corrected when they are drawn
+    } else {
+      img = new Image(); img.alt = opts.name || ''; img.draggable = false; img.src = opts.url;
+      await img.decode();
+      imgW = img.naturalWidth || 800;
+      pages.push({ n: 1, r: (img.naturalHeight || 600) / imgW });
+    }
+    const box = document.createElement('div'); box.className = 'mfv-box'; box.tabIndex = 0;
+    const inn = document.createElement('div'); inn.className = 'mfv-in' + (img ? ' img' : ''); box.appendChild(inn);
+    pages.forEach((p) => { p.el = document.createElement('div'); p.el.className = 'mfv-pg'; inn.appendChild(p.el); });
+    if (img) pages[0].el.appendChild(img);
+    let z = 1, cur = 0, base = 0, setTop = -1, task = null, drawing = false, drawT = 0;
+    const measure = () => {
+      const W = Math.max(120, box.clientWidth - PAD * 2), H = Math.max(120, box.clientHeight - PAD * 2);
+      base = img ? Math.min(W, H / pages[0].r, imgW) : W;
+    };
+    const size = (p) => { p.el.style.width = base * z + 'px'; p.el.style.height = base * z * p.r + 'px'; };
+    const wide = () => box.scrollWidth > box.clientWidth + 2;
+    // Changes the sizes and keeps the point (x, y) of the panel over the same place of the file.
+    const relayout = (nz, x, y) => {
+      const at = pages.find((p) => p.el.offsetTop + p.el.offsetHeight + PAD > box.scrollTop + y) || pages[pages.length - 1];
+      const fx = (box.scrollLeft + x - at.el.offsetLeft) / (at.el.offsetWidth || 1), fy = (box.scrollTop + y - at.el.offsetTop) / (at.el.offsetHeight || 1);
+      z = Math.min(MAX_Z, Math.max(1, nz));
+      pages.forEach(size);
+      box.scrollLeft = at.el.offsetLeft + fx * at.el.offsetWidth - x;
+      box.scrollTop = at.el.offsetTop + fy * at.el.offsetHeight - y;
+      drawLater(); opts.onPage();
+    };
+    const zoom = (nz, x, y) => { if (Math.abs(nz - z) > 0.001) relayout(nz, x == null ? box.clientWidth / 2 : x, y == null ? box.clientHeight / 2 : y); };
+    const drawLater = () => { clearTimeout(drawT); drawT = setTimeout(draw, 90); };
+    const pxW = (p) => { const w = base * z * Math.min(IS_MOBILE ? 2 : 3, Math.max(1, window.devicePixelRatio || 1)); return Math.round(Math.min(w, Math.sqrt(MAX_PX / p.r))); };
+    const gap = (p) => Math.max(0, p.el.offsetTop - box.scrollTop - box.clientHeight, box.scrollTop - p.el.offsetTop - p.el.offsetHeight);
+    // Draws the pages that are seen and the ones next to them, sharp at the present size; far ones are let go.
+    async function draw() {
+      if (!doc || dead) return;
+      if (drawing) { if (task && task.w !== pxW(task.p)) task.t.cancel(); return; } // the loop below goes on with the new size
+      drawing = true;
+      try {
+        for (;;) {
+          if (dead) return;
+          const H = box.clientHeight;
+          pages.forEach((p) => { if (p.w && gap(p) > H * 3) { p.el.textContent = ''; p.w = 0; } });
+          const p = pages.filter((q) => q.w !== pxW(q) && gap(q) < H * 0.75).sort((a, b) => gap(a) - gap(b))[0];
+          if (!p) return;
+          const page = await doc.getPage(p.n);
+          if (dead) return;
+          const v1 = page.getViewport({ scale: 1 }), r = v1.height / v1.width;
+          if (Math.abs(r - p.r) > 0.001) {
+            const above = p.el.offsetTop + p.el.offsetHeight <= box.scrollTop, h = p.el.offsetHeight;
+            p.r = r; size(p);
+            if (above) box.scrollTop += p.el.offsetHeight - h;
+          }
+          const w = pxW(p), vp = page.getViewport({ scale: w / v1.width });
+          const c = document.createElement('canvas'); c.width = w; c.height = Math.round(vp.height);
+          task = { p, w, t: page.render({ canvasContext: c.getContext('2d'), viewport: vp }) };
+          try { await task.t.promise; p.el.replaceChildren(c); p.w = w; }
+          catch (e) { if (!e || e.name !== 'RenderingCancelledException') { p.w = w; console.warn('pdf page', p.n, e); } } // a page that can't be drawn stays white
+          task = null;
+        }
+      } catch (e) { if (!dead) console.warn('pdf', e); }
+      finally { drawing = false; }
+    }
+    const step = (d) => {
+      const p = pages[cur + d]; if (!p) return false;
+      cur += d; box.scrollTop = p.el.offsetTop - PAD; setTop = box.scrollTop;
+      drawLater(); opts.onPage(); return true;
+    };
+    box.addEventListener('scroll', () => {
+      drawLater();
+      if (Math.abs(box.scrollTop - setTop) < 2) return; // still where the arrows brought it (a short last page is never at the top)
+      setTop = -1;
+      const y = box.scrollTop + box.clientHeight / 3;
+      let i = pages.findIndex((p) => p.el.offsetTop + p.el.offsetHeight + PAD > y); if (i < 0) i = pages.length - 1;
+      if (i !== cur) { cur = i; opts.onPage(); }
+    });
+    // A mouse drags the file like a hand; fingers scroll it by themselves.
+    let drag = null;
+    box.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button > 1) return;
+      const b = box.getBoundingClientRect();
+      if (e.clientX - b.left > box.clientWidth || e.clientY - b.top > box.clientHeight) return; // the scroll bars
+      if (e.button === 1) e.preventDefault();
+      drag = { x: e.clientX, y: e.clientY, l: box.scrollLeft, t: box.scrollTop };
+      box.setPointerCapture(e.pointerId); box.classList.add('drag');
+    });
+    box.addEventListener('pointermove', (e) => { if (drag) { box.scrollLeft = drag.l - (e.clientX - drag.x); box.scrollTop = drag.t - (e.clientY - drag.y); } });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => box.addEventListener(n, () => { drag = null; box.classList.remove('drag'); }));
+    const local = (x, y) => { const b = box.getBoundingClientRect(); return [x - b.left, y - b.top]; };
+    box.addEventListener('dblclick', (e) => zoom(z > 1.05 ? 1 : 2.5, ...local(e.clientX, e.clientY)));
+    box.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault(); zoom(z * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.004), ...local(e.clientX, e.clientY));
+    }, { passive: false });
+    let pinch = null, swipe = null;
+    const two = (e) => { const [a, b] = e.touches; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, at: local((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2) }; };
+    box.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) { pinch = { d: two(e).d, z }; swipe = null; e.preventDefault(); }
+      else swipe = e.touches.length === 1 && !wide() ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    }, { passive: false });
+    box.addEventListener('touchmove', (e) => { if (!pinch || e.touches.length !== 2) return; e.preventDefault(); const t = two(e); zoom(pinch.z * t.d / pinch.d, ...t.at); }, { passive: false });
+    box.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) pinch = null;
+      if (!swipe) return;
+      const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y; swipe = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) opts.onSwipe(dx > 0 ? 1 : -1); // as in the photos: to the right is the next one
+    });
+    box.addEventListener('touchcancel', () => { pinch = null; swipe = null; });
+    if (dead || !opts.alive()) { if (doc) doc.destroy(); return null; }
+    main.replaceChildren(box);
+    measure(); pages.forEach(size);
+    const ro = new ResizeObserver(() => { const b = base; measure(); if (Math.abs(b - base) > 0.5) relayout(z, box.clientWidth / 2, 0); else drawLater(); });
+    ro.observe(box);
+    if (opts.last && pages.length > 1) step(pages.length - 1);
+    draw();
+    return {
+      step, zoom: (k) => zoom(k ? z * k : 1),
+      can: (d) => !!pages[cur + d],
+      pan: (d) => { if (!wide()) return false; box.scrollLeft += d * Math.max(60, box.clientWidth * 0.15); return true; },
+      info: () => ({ page: cur + 1, pages: pages.length, z }),
+      destroy: () => { dead = true; clearTimeout(drawT); ro.disconnect(); if (task) task.t.cancel(); if (doc) doc.destroy(); },
+    };
+  }
+  // Prints a PDF from a hidden frame (the browser's own PDF viewer prints it).
+  function printPdfBlob(blob) {
+    const old = $('#fpvPrint'); if (old) { URL.revokeObjectURL(old.src); old.remove(); }
+    const fr = document.createElement('iframe'); fr.id = 'fpvPrint';
+    fr.style.cssText = 'position:fixed;width:1px;height:1px;left:-10px;top:0;border:0;visibility:hidden';
+    const url = URL.createObjectURL(blob);
+    fr.onload = () => setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { window.open(url, '_blank', 'noopener'); } }, 300);
+    fr.src = url; document.body.appendChild(fr);
+  }
+  // The arrow keys in a mail's file: they move it when it is wider than the panel, otherwise to the next page / file.
+  document.addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!d || !fpv.go || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return;
+    const top = openLayers().pop(); if (!top || top.el !== fpv.el) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!(fpv.view && fpv.view.pan(d))) fpv.go(-d);
+  }, true);
+  // last: opened by going back from the next file, so it starts at its last page.
+  function openMailFilePreview(m, f, row, last) {
     if (!mailCanPreview(f)) {
       if (row) row.disabled = true;
       G.gmail.attachment(m.id, f).then((blob) => downloadBlob(f.name, blob)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))).finally(() => { if (row) row.disabled = false; });
@@ -9668,9 +9839,11 @@ html.fm-lock { overflow: hidden; }
     const el = filePreviewEl();
     el.classList.add('fpv-half');
     if (fpv.row) fpv.row.classList.remove('fp-on');
-    if (fpv.url) URL.revokeObjectURL(fpv.url);
+    fpvFree();
     Object.assign(fpv, { f, parts: Promise.resolve(null), hasParts: false, url: '', blob: null, row: row || null, el, local: null });
     if (row) row.classList.add('fp-on');
+    // The other files of the same mail that can be shown, for the arrows.
+    const files = m.files.filter(mailCanPreview), at = files.indexOf(f);
     const pdf = !/^image\//i.test(f.mime || '');
     el.innerHTML = `<div class="fpv-head"><span>${pdf ? '📕' : '🖼'}</span><div class="fpv-title">${esc(f.name)}</div><button type="button" class="fpv-x" data-fpclose title="סגירה (Esc)" aria-label="סגירה">×</button></div>
       <div class="fpv-acts">
@@ -9681,12 +9854,39 @@ html.fm-lock { overflow: hidden; }
         <button type="button" class="btn" data-fpwa title="שליחת הקובץ בוואטסאפ">🟢 שלח ב-WhatsApp</button>
         ${GOOGLE ? '<button type="button" class="btn" data-fpfile title="שמירת הקובץ בתיקייה ב-Drive">📥 תייק ב-Drive</button>' : ''}
       </div>
-      ${f.size ? `<div class="fpv-meta">${esc(fmtSize(Number(f.size)))}</div>` : ''}
-      <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>`;
+      ${f.size || files.length > 1 ? `<div class="fpv-meta">${[files.length > 1 ? `קובץ ${at + 1} מתוך ${files.length}` : '', f.size ? esc(fmtSize(Number(f.size))) : ''].filter(Boolean).join(' · ')}</div>` : ''}
+      <div class="fpv-body"><div class="mfv-main"><div class="hint">טוען תצוגה מקדימה...</div></div>
+        <button type="button" class="mfv-nav mfv-prev" data-fvgo="-1" hidden>›</button><button type="button" class="mfv-nav mfv-next" data-fvgo="1" hidden>‹</button>
+        <div class="mfv-bar" hidden><button type="button" data-fvz="0.8" title="הקטנה" aria-label="הקטנה">−</button><button type="button" data-fvz="0" title="התאמה לרוחב החלון"></button><button type="button" data-fvz="1.25" title="הגדלה (גם Ctrl + גלגלת, או לחיצה כפולה)" aria-label="הגדלה">+</button><span class="mfv-num"></span></div></div>`;
     requestAnimationFrame(() => el.classList.add('show'));
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
-    const body = $('.fpv-body', el);
+    const body = $('.mfv-main', el);
     const alive = () => fpv.f === f;
+    // The arrows: page by page inside the file, and after its last page (or before the first) the next file of the mail.
+    const sync = () => {
+      if (!alive()) return;
+      const v = fpv.view;
+      $$('[data-fvgo]', el).forEach((b) => {
+        const d = Number(b.dataset.fvgo), pg = !!(v && v.can(d)), other = files[at + d];
+        b.hidden = !pg && !other;
+        b.title = pg ? (d > 0 ? 'העמוד הבא' : 'העמוד הקודם') : other ? (d > 0 ? 'הקובץ הבא: ' : 'הקובץ הקודם: ') + other.name : '';
+        b.setAttribute('aria-label', b.title);
+      });
+      $('.mfv-bar', el).hidden = !v;
+      if (!v) return;
+      const i = v.info(), num = $('.mfv-num', el);
+      $('[data-fvz="0"]', el).textContent = Math.round(i.z * 100) + '%';
+      num.hidden = i.pages < 2; num.textContent = `עמוד ${i.page} מתוך ${i.pages}`;
+    };
+    fpv.go = (d) => {
+      if (fpv.view && fpv.view.step(d)) return;
+      const to = files[at + d]; if (!to) return;
+      const box = row && row.isConnected && row.parentElement;
+      openMailFilePreview(m, to, box ? $(`[data-file="${m.files.indexOf(to)}"]`, box) : null, d < 0);
+    };
+    $$('[data-fvgo]', el).forEach((b) => b.addEventListener('click', () => fpv.go(Number(b.dataset.fvgo))));
+    $$('[data-fvz]', el).forEach((b) => b.addEventListener('click', () => { if (fpv.view) fpv.view.zoom(Number(b.dataset.fvz)); }));
+    sync();
     const read = G.gmail.attachment(m.id, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
     let ready = null; read.then((b) => { ready = b; }, () => {});
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
@@ -9703,35 +9903,22 @@ html.fm-lock { overflow: hidden; }
       else if (r !== 'ok') waSaveOnPhone(f.name, ready, r === 'no' ? 'הדפדפן הזה לא משתף קבצים.' : '');
     });
     const pb = $('[data-fpprint]', el);
-    if (pb) pb.addEventListener('click', () => {
-      const fr = $('iframe', body);
-      try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); }
-    });
+    if (pb) pb.addEventListener('click', () => { if (ready) printPdfBlob(ready); });
     read.then(async (b) => {
       if (!alive()) return;
       fpv.blob = b; fpv.url = URL.createObjectURL(b);
       $('[data-fptab]', el).disabled = false;
-      if (!pdf) { body.innerHTML = `<img src="${esc(fpv.url)}" alt="${esc(f.name)}">`; return; }
-      if (!IS_MOBILE) {
+      if (pb) pb.disabled = false;
+      try {
+        const v = await fileViewer(body, b, { pdf, name: f.name, url: fpv.url, last, alive, onPage: () => sync(), onSwipe: (d) => fpv.go(d) });
+        if (!v) return;
+        if (!alive()) { v.destroy(); return; }
+        fpv.view = v; sync();
+      } catch (x) {
+        // A PDF that pdf.js can't open (with a password, for example): the browser's own viewer, where there is one.
+        if (!alive()) return;
+        if (!pdf || IS_MOBILE) throw x;
         body.innerHTML = `<iframe src="${esc(fpv.url + '#navpanes=0&view=FitH')}" title="${esc(f.name)}"></iframe>`;
-        if (pb) pb.disabled = false;
-        return;
-      }
-      // Phones have no PDF viewer inside a page: the pages are drawn with pdf.js.
-      const lib = await loadPdfjs();
-      const doc = await lib.getDocument({ data: new Uint8Array(await b.arrayBuffer()) }).promise;
-      if (!alive()) return;
-      body.innerHTML = '<div class="fpv-pages"></div>';
-      const box = $('.fpv-pages', body);
-      const w = Math.max(200, box.clientWidth - 16), dpr = Math.min(2, window.devicePixelRatio || 1);
-      for (let i = 1; i <= doc.numPages && alive(); i++) {
-        const page = await doc.getPage(i);
-        const vp0 = page.getViewport({ scale: 1 });
-        const vp = page.getViewport({ scale: (w / vp0.width) * dpr });
-        const c = document.createElement('canvas');
-        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height); c.style.width = w + 'px';
-        box.appendChild(c);
-        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
       }
     }).catch((x) => { if (alive()) body.innerHTML = `<div class="hint">לא ניתן להציג את הקובץ (${esc(gErr(x))}). אפשר להוריד אותו בכפתור "הורדה".</div>`; });
   }
