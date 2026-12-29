@@ -395,10 +395,36 @@
   }
   // How many unread mails are in the inbox.
   async function unreadCount() { return Number((await json(GM + '/labels/INBOX')).messagesUnread) || 0; }
+  // An emoji reaction, as Gmail sends it: a mail with a small JSON part, answering the mail it reacts to.
+  // https://developers.google.com/workspace/gmail/reactions/format
+  const REACT_MIME = 'text/vnd.google.email-reaction+json';
+  function reactionPart(p) {
+    if (!p) return null;
+    const disp = ((p.headers || []).find((h) => h.name.toLowerCase() === 'content-disposition') || {}).value || '';
+    if ((p.mimeType || '').toLowerCase() === REACT_MIME && !/^\s*attachment/i.test(disp)) return p;
+    for (const c of p.parts || []) { const r = reactionPart(c); if (r) return r; }
+    return null;
+  }
+  // Exactly one emoji. An older browser doesn't know this test (as a literal it would stop the whole file): any emoji there.
+  let emojiRe = null;
+  function oneEmoji(s) {
+    if (!emojiRe) try { emojiRe = new RegExp('^\\p{RGI_Emoji}$', 'v'); } catch (e) { emojiRe = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3])[^\s<>&"'a-z]+$/iu; }
+    return emojiRe.test(s);
+  }
+  // The emoji of a reaction mail, or '' when it is not a valid one (it then shows as an ordinary mail).
+  async function reactionOf(m) {
+    const p = reactionPart(m.payload); if (!p || !p.body) return '';
+    try {
+      const data = p.body.data || (await json(GM + '/messages/' + encodeURIComponent(m.id) + '/attachments/' + encodeURIComponent(p.body.attachmentId))).data;
+      const r = JSON.parse(partDecode({ headers: p.headers, body: { data } }));
+      return r.version === 1 && typeof r.emoji === 'string' && r.emoji.length <= 32 && oneEmoji(r.emoji) ? r.emoji : '';
+    } catch (e) { return ''; }
+  }
   // A mail's parts: its text (html and plain), its files and the pictures inside it (cid:).
   function walk(p, out) {
     if (!p) return out;
     const type = (p.mimeType || '').toLowerCase();
+    if (type === REACT_MIME) return out; // an emoji reaction, not text and not a file: see reactionPart
     const cid = (((p.headers || []).find((h) => h.name.toLowerCase() === 'content-id') || {}).value || '').replace(/[<>]/g, '');
     const disp = (((p.headers || []).find((h) => h.name.toLowerCase() === 'content-disposition') || {}).value || '').toLowerCase();
     if (p.filename || (p.body && p.body.attachmentId && !type.startsWith('text/'))) {
@@ -446,16 +472,30 @@
     try { return new TextDecoder(cs).decode(bytes); } catch (e) { return new TextDecoder('utf-8').decode(bytes); }
   }
   // A whole conversation, for reading on the site: every mail in it, oldest first.
+  // Emoji reactions are not mails in it: each is listed in `reactions` of the mail it answers.
   async function conversation(threadId) {
     const t = await json(GM + '/threads/' + encodeURIComponent(threadId) + '?format=full');
-    return (t.messages || []).map((m) => {
+    const emojis = await Promise.all((t.messages || []).map(reactionOf));
+    const all = (t.messages || []).map((m, i) => {
       const b = walk(m.payload, { html: '', text: '', files: [], inline: [] });
       return {
         id: m.id, threadId: m.threadId, labels: m.labelIds || [], unread: (m.labelIds || []).includes('UNREAD'),
         from: hdr(m, 'From'), to: hdr(m, 'To'), cc: hdr(m, 'Cc'), replyTo: hdr(m, 'Reply-To'), subject: hdr(m, 'Subject') || '(ללא נושא)',
         messageId: hdr(m, 'Message-ID') || hdr(m, 'Message-Id'), references: hdr(m, 'References'),
         date: Number(m.internalDate) || 0, snippet: decode(m.snippet || ''), html: b.html, text: b.text, files: b.files, inline: b.inline,
+        reactions: [], emoji: emojis[i], inReplyTo: hdr(m, 'In-Reply-To').trim(),
+        bulk: !!(hdr(m, 'List-Id') || hdr(m, 'List-Unsubscribe') || hdr(m, 'List-Post')),
       };
+    });
+    const target = (m) => (m.emoji && m.inReplyTo && !m.labels.includes('DRAFT') ? all.find((x) => !x.emoji && x.messageId === m.inReplyTo) : null);
+    return all.filter((m) => {
+      const to = target(m); if (!to) return true;
+      if (m.labels.includes('TRASH') && !to.labels.includes('TRASH')) return false;
+      to.reactions.push({ emoji: m.emoji, from: m.from, mine: m.labels.includes('SENT') });
+      // What the conversation's buttons go by: a new reaction makes it unread, and brings it back to the inbox.
+      if (m.unread) to.unread = true;
+      ['UNREAD', 'INBOX'].forEach((l) => { if (m.labels.includes(l) && !to.labels.includes(l)) to.labels.push(l); });
+      return false;
     });
   }
   // A file attached to a mail, as a Blob.
@@ -488,8 +528,8 @@
   // (else the last mail the user sent, else the last mail). to / cc / from: its recipients, for "reply to all".
   async function thread(id) {
     const t = await json(GM + '/threads/' + encodeURIComponent(id) + '?format=full');
-    // A draft left in the thread is not a mail to reply to.
-    const real = (t.messages || []).filter((m) => !(m.labelIds || []).includes('DRAFT')), msgs = real.length ? real : t.messages || [];
+    // A draft left in the thread, or an emoji reaction, is not a mail to reply to.
+    const real = (t.messages || []).filter((m) => !(m.labelIds || []).includes('DRAFT') && !reactionPart(m.payload)), msgs = real.length ? real : t.messages || [];
     const last = msgs[msgs.length - 1];
     const sent = msgs.filter((m) => (m.labelIds || []).includes('SENT'));
     const target = sent.filter((m) => hasFile(m.payload)).pop() || sent.pop() || last;
@@ -525,6 +565,20 @@
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin);
+  }
+  // Sends an emoji reaction to a mail: shown on the mail itself in Gmail, and as a short mail elsewhere.
+  // The reaction part goes between the text and the html, as Gmail asks.
+  async function react({ to, cc, subject, threadId, inReplyTo, references, emoji }) {
+    const bd = 'femy' + Math.random().toString(36).slice(2), by = (rec && rec.email) || '';
+    const part = (type, s) => `--${bd}\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(b64utf8(s))}`;
+    const m = `To: ${addrHdr(to)}\r\n` + (cc ? `Cc: ${addrHdr(cc)}\r\n` : '') + `Subject: ${encWord(subject || '')}\r\nMIME-Version: 1.0\r\n`
+      + `In-Reply-To: ${inReplyTo}\r\nReferences: ${references || inReplyTo}\r\nContent-Type: multipart/alternative; boundary="${bd}"\r\n\r\n`
+      + part('text/plain', `${emoji}\n\nתגובה למייל, מאת ${by}`)
+      + part(REACT_MIME, JSON.stringify({ version: 1, emoji }))
+      + part('text/html', `<div dir="rtl"><p style="font-size:40px;margin:0">${emoji}</p><p>תגובה למייל, מאת <span dir="ltr">${by.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></p></div>`)
+      + `--${bd}--\r\n`;
+    const raw = btoa(m).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return json(GM + '/messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ raw, threadId }) });
   }
   // threadId / inReplyTo / references: sent as a reply in that thread.
   // html: sent with the text as an alternative. attachments: [{ name, blob }] (attachment: one, as before).
@@ -1102,7 +1156,7 @@
     calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
-    gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
+    gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, react, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
       labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },

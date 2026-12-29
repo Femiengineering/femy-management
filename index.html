@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=account_circle,add,add_task,archive,arrow_back,arrow_drop_down,arrow_left,attach_file,calendar_month,chat,check,check_box,check_box_outline_blank,chevron_left,chevron_right,close,close_fullscreen,code,contacts,delete,description,download,draft,drafts,drive_file_move,edit,expand_less,expand_more,folder_zip,format_align_center,format_align_left,format_align_right,format_bold,format_clear,format_color_text,format_italic,format_list_bulleted,format_list_numbered,format_underlined,forum,forward,group,help,image,inbox,indeterminate_check_box,info,label,label_important,link,mail,mark_email_unread,menu,minimize,mood,more_horiz,more_vert,move_to_inbox,open_in_full,open_in_new,palette,picture_as_pdf,print,redo,refresh,reply,reply_all,report,schedule,schedule_send,search,sell,send,settings,shopping_bag,stacks,star,sync,table_chart,task_alt,text_format,tune,undo&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=account_circle,add,add_task,archive,arrow_back,arrow_drop_down,arrow_left,attach_file,calendar_month,chat,check,check_box,check_box_outline_blank,chevron_left,chevron_right,close,close_fullscreen,code,contacts,delete,description,download,draft,drafts,drive_file_move,edit,expand_less,expand_more,folder_zip,format_align_center,format_align_left,format_align_right,format_bold,format_clear,format_color_text,format_italic,format_list_bulleted,format_list_numbered,format_underlined,forum,forward,group,help,image,inbox,indeterminate_check_box,info,label,label_important,link,mail,mark_email_unread,menu,minimize,mood,more_horiz,more_vert,move_to_inbox,open_in_full,open_in_new,palette,picture_as_pdf,print,redo,refresh,reply,reply_all,report,schedule,schedule_send,search,sell,send,settings,shopping_bag,stacks,star,sync,table_chart,task_alt,text_format,thumb_up,tune,undo&display=block" rel="stylesheet">
   <style>
 :root {
   --bg: #f4f6f9;
@@ -1969,6 +1969,12 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-fold + .mb-msg { border-top: 0; }
 .mb-foldn { position: absolute; top: 50%; inset-inline-start: 16px; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #dadce0; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #444746; font-weight: 500; }
 .mb-fold:hover .mb-foldn { background: #f1f3f4; }
+.mb-reacts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
+.mb-react { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid #dadce0; border-radius: 13px; background: #f8fafd; color: #444746; font-size: 12px; }
+.mb-react.mine { background: #e8f0fe; border-color: #a8c7fa; color: #0b57d0; }
+.mb-react i { font-style: normal; font-size: 15px; }
+.mb-ic.mb-like.on, .mb-pill.mb-like.on { color: #0b57d0; }
+.mb-pill.mb-like.on { background: #e8f0fe; border-color: #a8c7fa; }
 .mb-files { border-top: 1px solid #f1f3f4; margin-top: 16px; padding-top: 12px; }
 .mb-fh { font-size: 14px; color: #1f1f1f; font-weight: 500; margin-bottom: 12px; }
 .mb-fl { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -19367,7 +19373,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
               <div class="mb-mwho"><b dir="auto">${esc(mine ? mailName(m.from) || 'אני' : mailName(m.from))}</b> <span class="mb-addr" dir="ltr">&lt;${esc(mailAddr(m.from))}&gt;</span>
                 <div class="mb-mto">${open ? `אל ${esc(toNames.join(', ') || 'נמענים לא גלויים')} <button class="mb-ic xs" data-details title="הצגת הפרטים">${ms('arrow_drop_down')}</button>` : `<span class="mb-msnip">${esc(m.snippet)}</span>`}</div></div>
               <div class="mb-mright">${m.files.length ? ms('attach_file', 'mb-att') : ''}<span class="mb-mdate" title="${esc(mailFullWhen(m.date))}">${esc(mailFullWhen(m.date) + ' (' + mbAgo(m.date) + ')')}</span><span class="mb-mdate s">${esc(mbDate(m.date))}</span>
-                <button class="mb-ic sm mb-star ${m.labels.includes('STARRED') ? 'on' : ''}" data-mstar title="כוכב">${ms('star', m.labels.includes('STARRED') ? 'fill' : '')}</button><button class="mb-ic sm mb-oo" data-mreply title="השבה">${ms('reply', 'flip')}</button><button class="mb-ic sm mb-oo" data-mmore title="עוד">${ms('more_vert')}</button></div>
+                <button class="mb-ic sm mb-star ${m.labels.includes('STARRED') ? 'on' : ''}" data-mstar title="כוכב">${ms('star', m.labels.includes('STARRED') ? 'fill' : '')}</button><button class="mb-ic sm mb-oo" data-mreply title="השבה">${ms('reply', 'flip')}</button>${mbLikeBtn(m, 'mb-ic sm mb-oo')}<button class="mb-ic sm mb-oo" data-mmore title="עוד">${ms('more_vert')}</button></div>
             </div>
             <div class="mb-detail" hidden><table>
               <tr><td>מאת:</td><td dir="ltr"><b>${esc(mailName(m.from))}</b> &lt;${esc(mailAddr(m.from))}&gt;</td></tr>
@@ -19376,12 +19382,68 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
               <tr><td>תאריך:</td><td>${esc(mailFullWhen(m.date))}</td></tr><tr><td>נושא:</td><td dir="auto">${esc(m.subject)}</td></tr></table></div>
             <div class="mb-mbody"></div>
             ${m.files.length ? `<div class="mb-files"><div class="mb-fh"><span>${m.files.length === 1 ? 'קובץ מצורף אחד' : m.files.length + ' קבצים מצורפים'}</span>${GOOGLE && m.files.length > 1 ? `<button type="button" class="mb-fileall" data-fileall title="תיוק כל הקבצים המצורפים בתיקייה ב-Drive">${ms('drive_folder_upload')}תייק הכל ב-Drive</button>` : ''}</div><div class="mb-fl">${m.files.map((f, j) => `<button class="mb-file" data-file="${j}" title="${mailCanPreview(f) ? 'תצוגה מקדימה של ' : 'הורדת '}${esc(f.name)}"><span class="mb-fic ${mbFileKind(f)}">${ms(mbFileIcon(f))}</span><span class="mb-fn">${esc(f.name)}</span><span class="mb-fs">${esc(fileSize(f.size))}</span><span class="mb-fdl" title="הורדה">${ms('download')}</span>${GOOGLE ? `<span class="mb-fdl mb-fdr" title="${isZipFile(f) ? 'תיוק ב-Drive / חילוץ ותיוק' : 'תיוק ב-Drive'}">${ms('drive_folder_upload')}</span>` : ''}</button>`).join('')}</div></div>` : ''}
+            ${mbReactsHtml(m)}
           </div></div>`;
       }).join('')}</div>
       <div class="mb-replyhost" id="mbReplyHost"><div class="mb-rbtns">
         <button class="mb-pill" data-rall="reply">${ms('reply', 'flip')}השבה</button>
         ${msgs.length && mailAddrs([msgs[n - 1].to, msgs[n - 1].cc].join(',')).length > 1 ? `<button class="mb-pill" data-rall="replyall">${ms('reply_all', 'flip')}השבה לכולם</button>` : ''}
-        <button class="mb-pill" data-rall="fwd">${ms('forward', 'flip')}העברה</button></div></div>`;
+        <button class="mb-pill" data-rall="fwd">${ms('forward', 'flip')}העברה</button>
+        ${mbLikeBtn(msgs[n - 1], 'mb-pill', 'לייק')}</div></div>`;
+  }
+  // ---------- "לייק": an emoji reaction to a mail, as in Gmail ----------
+  // It is sent to the sender and to everyone the mail went to, and shows on the mail in their Gmail.
+  const MB_LIKE = '👍';
+  // Who a like goes to: { to, cc }, or null when the mail can't get one. As in Gmail: not a mail of the user,
+  // a mailing list, or more than 20 recipients. A mail that came in a hidden copy (or through a group) is
+  // answered to its sender only, so the others don't learn who got it.
+  function mbLikeTo(m) {
+    const me = mbMe();
+    if (!m || !m.messageId || m.bulk || m.labels.some((l) => ['SENT', 'DRAFT', 'TRASH', 'SPAM'].includes(l)) || mailAddr(m.from).toLowerCase() === me) return null;
+    if (/^(no-?reply|do-?not-?reply|mailer-daemon)\b/i.test(mailAddr(m.from))) return null;
+    const got = new Set(mailAddrs([m.to, m.cc].filter(Boolean).join(',')).map((x) => x.toLowerCase()));
+    if (got.size > 20) return null;
+    const d = replyDraft(m, got.has(me));
+    return d.to ? d : null;
+  }
+  const mbLiked = (m) => m.reactions.some((r) => r.mine && r.emoji === MB_LIKE);
+  function mbLikeBtn(m, cls, label) {
+    const on = mbLiked(m), d = on ? null : mbLikeTo(m);
+    if (!on && !d) return '';
+    const title = on ? 'הגבת בלייק' : d.cc || mailAddrs(d.to).length > 1 ? 'לייק: נשלח לשולח ולכל הנמענים' : 'לייק: נשלח לשולח';
+    return `<button class="${cls} mb-like ${on ? 'on' : ''}" ${label ? 'data-likelast' : 'data-mlike'} title="${title}" aria-pressed="${on}">${ms('thumb_up', on ? 'fill' : '')}${label || ''}</button>`;
+  }
+  // The reactions to a mail, one bubble for each emoji with who sent it.
+  function mbReactsHtml(m) {
+    if (!m.reactions.length) return '';
+    const by = new Map();
+    m.reactions.forEach((r) => { if (!by.has(r.emoji)) by.set(r.emoji, new Map()); by.get(r.emoji).set(r.mine ? 'me' : mailAddr(r.from).toLowerCase(), r.mine ? 'אני' : mailName(r.from)); });
+    return `<div class="mb-reacts">${Array.from(by, ([e, who]) => { const names = Array.from(who.values()); return `<span class="mb-react ${who.has('me') ? 'mine' : ''}" title="${esc(names.join(', '))}"><i>${esc(e)}</i><bdi>${esc(names.length > 3 ? names.slice(0, 2).join(', ') + ' ועוד ' + (names.length - 2) : names.join(', '))}</bdi></span>`; }).join('')}</div>`;
+  }
+  // Shown at once and sent after a few seconds, so it can be taken back. Once sent it can't be, as in Gmail.
+  const mbLiking = new Map(); // mail id → takes its waiting like back
+  function mbLike(m) {
+    if (mbLiking.has(m.id)) { mbLiking.get(m.id)(); return; }
+    if (mbLiked(m)) { mbSnack('הלייק כבר נשלח, ואי אפשר לבטל אותו.'); return; }
+    const d = mbLikeTo(m); if (!d) return;
+    const mark = { emoji: MB_LIKE, from: mbMe(), mine: true };
+    const show = () => { const p = $('#mbPanel'); if (p && currentView() === 'mail' && M.open === m.threadId) mbDrawReader(p); };
+    const off = () => { m.reactions = m.reactions.filter((r) => r !== mark); show(); };
+    let fired = false;
+    const go = async () => {
+      if (fired) return;
+      fired = true; clearTimeout(t); mbLiking.set(m.id, () => {});
+      try {
+        await G.gmail.react({ to: d.to, cc: d.cc, subject: d.subject, threadId: d.threadId, inReplyTo: d.inReplyTo, references: d.references, emoji: MB_LIKE });
+        mbSnack('הלייק נשלח.');
+      } catch (e) { off(); mbSnack('הלייק לא נשלח: ' + gErr(e)); }
+      mbLiking.delete(m.id); mbPending.delete(go);
+    };
+    const undo = () => { if (fired) return; fired = true; clearTimeout(t); mbLiking.delete(m.id); mbPending.delete(go); off(); mbSnack('הלייק בוטל.'); };
+    const t = setTimeout(go, 5000);
+    mbLiking.set(m.id, undo); mbPending.add(go);
+    m.reactions.push(mark); show();
+    mbSnack('שולח לייק...', 'ביטול', undo, 5000);
   }
   const mbFileKind = (f) => (/pdf/i.test(f.mime) ? 'pdf' : /image/i.test(f.mime) ? 'img' : /sheet|excel|csv/i.test(f.mime + f.name) ? 'xls' : /word|document/i.test(f.mime) ? 'doc' : /zip|rar|compressed/i.test(f.mime) ? 'zip' : 'gen');
   const mbFileIcon = (f) => ({ pdf: 'picture_as_pdf', img: 'image', xls: 'table_chart', doc: 'description', zip: 'folder_zip', gen: 'draft' })[mbFileKind(f)];
@@ -19418,10 +19480,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (a.matches('[data-print]')) { mbPrint(msgs); return; }
       if (a.matches('[data-unfold]')) { const seen = $$('.mb-msg', panel).map((x) => x.dataset.i); M.unfold = id; mbDrawReader(panel); smoothIn($$('.mb-msg', panel).filter((x) => !seen.includes(x.dataset.i))); return; }
       if (a.dataset.rall) { mbReply(last, a.dataset.rall); return; }
+      if (a.matches('[data-likelast]')) { mbLike(last); return; }
       const box = a.closest('.mb-msg'); if (!box || !msgs) return;
       const m = msgs[Number(box.dataset.i)];
       if (a.matches('[data-details]')) { e.stopPropagation(); const d = $('.mb-detail', box); d.hidden = !d.hidden; if (!d.hidden) smoothOpen(d); return; }
       if (a.matches('[data-mstar]')) { e.stopPropagation(); const on = m.labels.includes('STARRED'); m.labels = on ? m.labels.filter((l) => l !== 'STARRED') : m.labels.concat(['STARRED']); G.gmail.modifyMessage(m.id, on ? [] : ['STARRED'], on ? ['STARRED'] : []).then(() => { Object.values(M.cache).forEach((LL) => LL.threads.forEach((t) => { if (t.id === id) { t.starred = msgs.some((x) => x.labels.includes('STARRED')); t.labels = t.starred ? Array.from(new Set(t.labels.concat(['STARRED']))) : t.labels.filter((l) => l !== 'STARRED'); } })); }).catch((x) => toast(gErr(x))); mbDrawReader(panel); return; }
+      if (a.matches('[data-mlike]')) { e.stopPropagation(); mbLike(m); return; }
       if (a.matches('[data-mreply]')) { e.stopPropagation(); mbReply(m, 'reply'); return; }
       if (a.matches('[data-mmore]')) {
         e.stopPropagation();
