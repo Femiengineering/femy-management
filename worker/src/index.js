@@ -179,9 +179,9 @@ async function exchange(env, { code }) {
   const ukey = 'u:' + await hash(email);
   if (t.refresh_token) {
     await env.TOKENS.put(ukey, await seal(env, JSON.stringify({ rt: t.refresh_token, at: Date.now() })));
-  } else if (!(await env.TOKENS.get(ukey))) {
+  } else if (!(await keptWorks(env, ukey))) {
     // Google gives a refresh token only on a fresh consent, and we have none for this
-    // account. Dropping the old grant makes the next sign-in ask again, with one.
+    // account (or one that Google no longer accepts: the device would lose the connection within the hour). Dropping the old grant makes the next sign-in ask again, with one.
     await fetch(GOOGLE_REVOKE + '?token=' + encodeURIComponent(t.access_token), { method: 'POST' }).catch(() => {});
     return [409, { error: 'no_refresh_token' }];
   }
@@ -192,17 +192,41 @@ async function exchange(env, { code }) {
   return [200, { device, access_token: t.access_token, expires_in: t.expires_in, scope: t.scope, email }];
 }
 
+async function renew(env, rt) {
+  const r = await fetch(GOOGLE_TOKEN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ refresh_token: rt, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' }),
+  });
+  const t = await r.json().catch(() => ({}));
+  return { ok: r.ok && !!t.access_token, t };
+}
+// The refresh token kept for an account, or '' when there is none that can be read.
+async function keptToken(env, ukey) {
+  const u = await env.TOKENS.get(ukey);
+  await aesKey(env);
+  try { return u ? JSON.parse(await open(env, u)).rt : ''; } catch (e) { return ''; }
+}
+// False only when there is no kept token or Google refuses it for good. A passing failure is not a refusal.
+async function keptWorks(env, ukey) {
+  const rt = await keptToken(env, ukey);
+  if (!rt) return false;
+  const { ok, t } = await renew(env, rt);
+  return ok || t.error !== 'invalid_grant';
+}
+
 // Any later moment: a fresh access token for this device, no popup.
 async function token(env, { device }) {
   const rec = await load(env, device);
   if (!rec) return [401, { error: 'not_connected' }];
-  const r = await fetch(GOOGLE_TOKEN, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ refresh_token: rec.rt, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' }),
-  });
-  const t = await r.json();
-  if (!r.ok || !t.access_token) {
+  let { ok, t } = await renew(env, rec.rt);
+  if (!ok && t.error === 'invalid_grant') {
+    // The account may have connected again meanwhile, on this device or another: its new token is the one to use.
+    const now = await keptToken(env, rec.ukey);
+    if (now && now !== rec.rt) ({ ok, t } = await renew(env, now));
+  }
+  if (!ok) {
+    console.warn('femy-google: token renewal refused: ' + [t.error, t.error_subtype, t.error_description].filter(Boolean).join(' / '));
     // invalid_grant: the user removed access in Google, changed password, or the grant expired.
     if (t.error === 'invalid_grant') { await env.TOKENS.delete(rec.ukey); await env.TOKENS.delete(rec.dkey); return [401, { error: 'not_connected' }]; }
     return [502, { error: t.error || 'refresh_failed' }];
@@ -232,15 +256,17 @@ const validDevice = (d) => typeof d === 'string' && d.length >= 40 && d.length <
 async function load(env, device) {
   if (!validDevice(device)) return null;
   const dkey = 'd:' + await hash(device);
+  // null means "not connected", and the site then drops the connection. So a storage read that failed for a moment
+  // throws (a 500, and the site asks again) and is never answered with null.
   const d = await env.TOKENS.get(dkey);
   if (!d) return null;
-  try {
-    const { email } = JSON.parse(await open(env, d));
-    const ukey = 'u:' + await hash(email);
-    const u = await env.TOKENS.get(ukey);
-    if (!u) { await env.TOKENS.delete(dkey); return null; }
-    return { email, rt: JSON.parse(await open(env, u)).rt, dkey, ukey };
-  } catch (e) { return null; }
+  await aesKey(env);
+  let email;
+  try { ({ email } = JSON.parse(await open(env, d))); } catch (e) { return null; }
+  const ukey = 'u:' + await hash(email);
+  const u = await env.TOKENS.get(ukey);
+  if (!u) { await env.TOKENS.delete(dkey); return null; }
+  try { return { email, rt: JSON.parse(await open(env, u)).rt, dkey, ukey }; } catch (e) { return null; }
 }
 
 // ---------- Zoom: the company account (Server-to-Server OAuth) ----------
