@@ -1503,6 +1503,8 @@ details[open]::details-content { height: auto; opacity: 1; }
 .ai-msg.user { background: var(--primary); color: #fff; align-self: flex-start; }
 .ai-msg.bot { background: var(--surface); border: 1px solid var(--border); align-self: flex-end; }
 .ai-msg.note { background: var(--green-soft); color: var(--green); align-self: center; font-size: 12.5px; }
+.ai-msg.unsent { background: var(--amber-soft); color: var(--text); align-self: center; font-size: 13px; font-weight: 600; }
+.ai-state.unsent { color: var(--amber); font-weight: 600; }
 .ai-msg.err { background: var(--red-soft); color: var(--red); align-self: center; font-size: 13px; }
 .ai-card { background: var(--surface); border: 1px solid var(--border); border-inline-start: 4px solid var(--primary); border-radius: 12px; padding: 10px 12px; font-size: 14px; display: grid; gap: 8px; overflow-wrap: anywhere; flex: none; }
 .ai-card.off { opacity: .55; border-inline-start-color: var(--border); }
@@ -16955,7 +16957,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 סטטוסי משימות: todo=לביצוע, doing=בתהליך, waiting=ממתין, done=הושלם. עדיפויות: urgent=דחוף, high=גבוהה, medium=בינונית, low=נמוכה.
 סטטוסי חשבונות: draft=טיוטה, sent=ממתין לתשלום, paid=שולם, overdue=באיחור. סכומים בש״ח, מע״מ 18%.
 
-פעולות: חוץ מפתיחת מסך (open_screen), אתה לא מבצע שום דבר בעצמך. כל פעולה היא הצעה (כלי שמתחיל ב-propose), שמוצגת למשתמש ככרטיס ומתבצעת רק כשהוא מאשר אותה. לכן אל תכתוב שמשהו נוצר, נשלח או נקבע, אלא שהוא מוכן לאישור.
+פעולות: חוץ מפתיחת מסך (open_screen), אתה לא מבצע שום דבר בעצמך. כל פעולה היא הצעה (כלי שמתחיל ב-propose), שמוצגת למשתמש ככרטיס ומתבצעת רק כשהוא מאשר אותה. לכן אל תכתוב שמשהו נוצר, נשלח או נקבע, אלא שהוא מוכן לאישור. מייל נחשב שנשלח רק אם הודעת המערכת אומרת במפורש "המייל נשלח".
 הצע את כל הפעולות שהמשתמש ביקש, כל אחת בנפרד, ורק אותן. אם הוא שואל מה צריך לעשות, ענה במילים, והצע כרטיסים רק אם ביקש. אם יש כבר משימה באותו עניין, הצע לעדכן אותה.
 כשהמשתמש מבקש מעקב, הצע משימת מעקב עם התאריך שבו צריך לבדוק. אם לא אמר מתי, בחר תאריך סביר וציין אותו.
 כשהמשתמש מתקן הצעה שעדיין ממתינה, הצע אותה מחדש עם replaces.
@@ -16976,7 +16978,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
 1. נתח לעומק, לפני שאתה מציע משהו: קרא את שרשור המייל של המשימה ואת הקבצים שצורפו אליו. אם אין שרשור מקושר, חפש אותו. בדוק את הפרויקט, את הצוות שלו, את אנשי הקשר, ומיילים או מסמכים קודמים באותו עניין. הבן מי ביקש, מה בדיוק צריך לצאת, ממי ועד מתי, ואם חלק מזה כבר נעשה.
 2. פרק את המשימה לפעולות. כשהיא כוללת כמה עניינים, אנשים או תחומים, טפל בכל אחד בנפרד. לדוגמה: קבלן שלח שלושה קבלני משנה לאישור. לכל קבלן משנה זהה את התחום, מצא בצוות הפרויקט את היועץ של אותו תחום (ואם אינו שם, באנשי הקשר), והצע לכל יועץ מייל נפרד, רק עם קבלן המשנה שלו ועם הקבצים ששייכים אליו.
 3. הצע את כל הפעולות ככרטיסים. מייל: propose_send_mail, והוא נשלח כשהמשתמש מאשר. מייל ליועץ צריך להיות מובן גם למי שלא ראה את השרשור: הפרויקט, מה מצורף, מה מבקשים ממנו ועד מתי. אל תעביר ליועץ מחירים או עניינים שאינם נוגעים לו.
-4. אם אחרי הביצוע מחכים לתשובות, הצע גם propose_task_update של המשימה הזו: סטטוס waiting, תאריך יעד לבדיקה, והערה למי פנינו. אם אין למה לחכות, הצע לסמן אותה done. אל תציע משימה חדשה על אותו עניין.
+4. אם אחרי הביצוע מחכים לתשובות, הצע גם propose_task_update של המשימה הזו: סטטוס waiting, תאריך יעד לבדיקה, והערה על מה מחכים. אל תכתוב בהערה שמייל נשלח או שפנינו למישהו: האתר מוסיף לבד לאילו נמענים המייל באמת נשלח. אם אין למה לחכות, הצע לסמן אותה done. אל תציע משימה חדשה על אותו עניין.
 5. סיים בתכנית קצרה, בשורות ממוספרות: מה הבנת שנדרש, מה תעשה ומול מי, ומה חסר או לא ודאי.
 אל תנחש יועץ, תחום או כתובת. כשאין התאמה ברורה, הצע את מה שכן ברור, ושאל על השאר. אם המשימה דורשת פעולה שאין לך כלי עבורה (שיחת טלפון, ביקור באתר), אמור זאת והכן את מה שאפשר.`;
 
@@ -17372,6 +17374,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         title: str(q.title), assignee: str(q.assignee), due: isDate(q.due) ? q.due : '',
         priority: byId(PRIORITY, q.priority) ? q.priority : '', status: byId(TASK_STATUS, q.status) ? q.status : '',
       };
+      if (aiUnsent(conv).length && AI_SAYS_SENT.test(str(q.note) + ' ' + v.title)) return { error: 'המייל עוד לא נשלח. נסח את ההערה בלי לומר שמשהו נשלח או שפנינו למישהו' };
       p.kind = t ? 'update' : 'new'; p.note = str(q.note); p.set = {};
       p.mail = mail ? { threadId: mail.threadId, subject: last.subject, from: last.from, date: last.date } : null;
       if (t) {
@@ -17489,6 +17492,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     conv.el.insertBefore(p.el, conv.el.querySelector('.ai-msg.pending')); if (conv === aiConv) aiDown();
     return { ok: true, proposal: p.id, state: 'ממתין לאישור המשתמש, עוד לא בוצע' };
   }
+  // The mails of this conversation that did not go: waiting for approval, kept as a draft, or opened in the compose window.
+  const aiUnsent = (conv) => Object.values(conv.props).filter((p) => p.kind === 'draft' && p.state !== 'gone' && !p.sent);
+  const AI_SAYS_SENT = /(^|[^\p{L}])[והש]{0,2}(נשלח[הו]?|נשלחים|שלחנו|שלחתי|פנינו|פניתי)(?!\p{L})/u;
+  // Said by the site and not by Claude, after every answer: a mail that was only suggested did not go.
+  function aiSentNote(conv) {
+    const n = aiUnsent(conv).length;
+    if (n) aiAdd('unsent', n === 1 ? '⚠️ המייל עוד לא נשלח. הוא יישלח רק אחרי אישור שלך' : `⚠️ ${n} מיילים עוד לא נשלחו. כל אחד יישלח רק אחרי אישור שלך`, conv);
+  }
   const aiHourOn = (t) => { const h = Number(t.slice(0, 2)) + 1; return h > 23 ? '23:59' : String(h).padStart(2, '0') + t.slice(2); };
   const AI_CT = [['name', 'שם'], ['role', 'ארגון / תפקיד'], ['category', 'תחום'], ['company', 'חברה'], ['phone', 'טלפון'], ['phone2', 'טלפון נוסף'], ['email', 'מייל'], ['projects', 'פרויקטים'], ['address', 'כתובת'], ['notes', 'הערות']];
   const AI_PJ = [['name', 'שם'], ['client', 'לקוח'], ['location', 'מיקום'], ['manager', 'מנהל'], ['status', 'סטטוס'], ['progress', 'התקדמות'], ['start', 'התחלה'], ['planEnd', 'סיום תכנון'], ['end', 'סיום מתוכנן'], ['budget', 'תקציב']];
@@ -17550,7 +17561,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       main = `<b>${esc(s.title)}</b><div>${esc(fmtDate(s.date))}${s.start ? ` <bdi dir="ltr">${esc(s.start)}-${esc(s.end)}</bdi>` : ' · כל היום'}${p.noTime ? ' <span class="hint">(לא נאמרה שעה)</span>' : ''}</div>${s.location ? `<div>${esc(s.location)}</div>` : ''}${s.attendees.length ? `<div>משתתפים: <bdi>${esc(s.attendees.join(', '))}</bdi></div>` : ''}${s.description ? `<div class="ai-pre">${esc(s.description)}</div>` : ''}`;
       ok = 'פתיחה בטופס הפגישה';
     }
-    const acts = p.state !== 'wait' ? `<div class="ai-state">${esc(p.text || '')}</div>${p.draftId ? '<button type="button" class="btn sm" data-ap="open">פתיחת הטיוטה</button>' : ''}`
+    const acts = p.state !== 'wait' ? `<div class="ai-state${p.kind === 'draft' && p.state === 'done' && !p.sent ? ' unsent' : ''}">${esc(p.text || '')}</div>${p.draftId ? '<button type="button" class="btn sm" data-ap="open">פתיחת הטיוטה</button>' : ''}`
       : `${p.send ? `<button type="button" class="btn sm primary" data-ap="ok"${p.busy ? ' disabled' : ''}>${p.busy ? 'רגע...' : '✓ ' + ok}</button>` : ''}${p.kind === 'draft' ? `<button type="button" class="btn sm${p.send ? '' : ' primary'}" data-ap="write"${p.busy ? ' disabled' : ''}>${p.reply ? 'פתיחה בחלון התשובה' : 'פתיחה בחלון הכתיבה'}</button>` : ''}${p.send ? '' : `<button type="button" class="btn sm${p.kind === 'draft' ? '' : ' primary'}" data-ap="ok"${p.busy ? ' disabled' : ''}>${p.busy ? 'רגע...' : '✓ ' + ok}</button>`}${form ? `<button type="button" class="btn sm" data-ap="edit">${p.edit ? 'סיום עריכה' : 'עריכה'}</button>` : ''}<button type="button" class="btn sm" data-ap="no"${p.busy ? ' disabled' : ''}>✕ ביטול</button>`;
     return `<div class="ai-chead">${head}</div>${p.edit && p.state === 'wait' ? `<div class="ms-grid">${form}</div>` : `<div class="ai-cmain">${main}</div>`}<div class="ai-cacts">${acts}</div>`;
   }
@@ -17653,15 +17664,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (act === 'write') {
       p.busy = true; p.edit = false; aiDraw(p);
       let ok = false;
-      try { ok = await aiWrite(p); } catch (e) { toast('פתיחת החלון נכשלה: ' + gErr(e), 5000); }
+      try { ok = await aiWrite(p, conv); } catch (e) { toast('פתיחת החלון נכשלה: ' + gErr(e), 5000); }
       if (!ok) { p.busy = false; aiDraw(p); return; }
-      aiDone(p, 'done', '✓ נפתחה בחלון הכתיבה, עוד לא נשלחה');
+      aiDone(p, 'done', '⚠️ עוד לא נשלח. המייל פתוח בחלון הכתיבה');
       conv.events.push(`${p.id}: המשתמש אישר, הנוסח נפתח בחלון הכתיבה ועוד לא נשלח`);
       if (window.innerWidth <= 800) aiShow(false, true);
       return;
     }
     if (p.kind === 'new' || p.kind === 'update') {
-      if (!msApply(p)) return;
+      const mails = aiUnsent(conv).filter((x) => x.state === 'wait');
+      if (conv.yu && mails.length) { toast('יש מיילים שעוד לא נשלחו. קודם מאשרים או מבטלים אותם, ואז מעדכנים את המשימה', 5000); return; }
+      if (aiUnsent(conv).length && AI_SAYS_SENT.test(p.note) && !confirm('בהערה כתוב שמייל נשלח, אבל המייל עוד לא נשלח. לעדכן בכל זאת?')) return;
+      const note0 = p.note, went = conv.yu && p.kind === 'update' && p.taskId === conv.yu ? Object.values(conv.props).filter((x) => x.sent) : [];
+      if (went.length) p.note = [p.note.trim(), 'נשלח מייל אל: ' + went.map((x) => x.set.to).join(', ')].filter(Boolean).join('\n');
+      if (!msApply(p)) { p.note = note0; return; }
       aiDone(p, 'done', p.kind === 'new' ? '✓ המשימה נוצרה' : '✓ המשימה עודכנה');
       conv.events.push(`${p.id}: המשתמש אישר, בוצע`);
     } else if (p.kind === 'event') {
@@ -17693,25 +17709,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (!s.to.trim()) { toast('חסר נמען. אפשר להוסיף אותו בעריכה'); return; }
       p.busy = true; p.edit = false; aiDraw(p);
       try {
-        if (p.send && await yuSent(conv, p)) { aiDone(p, 'done', '✓ כבר נשלח ממכשיר אחר'); return; }
+        if (p.send && await yuSent(conv, p)) { p.sent = Date.now(); aiDone(p, 'done', '✓ כבר נשלח ממכשיר אחר'); return; }
         const html = `<div dir="auto">${esc(s.body).replace(/\n/g, '<br>')}</div>${r ? mbQuote(r.last) : ''}`;
         const text = s.body + (r ? `\n\nבתאריך ${mailFullWhen(r.last.date)} מאת ${r.last.from}:\n` + msMailText(r.last).replace(/^/gm, '> ') : '');
         const attachments = [];
         for (const x of await aiAttach(p)) attachments.push({ name: x.name, blob: x.blob || await G.gmail.attachment(x.src.mid, x.src.f) });
         const mail = { to: s.to, cc: s.cc, subject: s.subject, text, html, threadId: r ? r.threadId : undefined, inReplyTo: r ? r.inReplyTo : '', references: r ? r.references : '', attachments };
         if (p.send) {
-          const x = await G.gmail.send(mail), tid = (x && x.threadId) || (r && r.threadId) || '';
-          yuSet(conv.yu, conv.id, { sent: yuSentIds(conv).concat(p.id) });
-          if (tid) { conv.threads[tid] = { subject: s.subject, from: '', date: Date.now() }; mbForget(tid); }
+          const x = await G.gmail.send(mail);
+          if (!x || !x.id) throw new Error('לא התקבל אישור שליחה מ-Gmail. בדקו בדואר היוצא לפני שמנסים שוב');
           Object.keys(M.cache).forEach((k) => delete M.cache[k]);
-          aiDone(p, 'done', '✓ נשלח');
-          conv.events.push(`${p.id}: המשתמש אישר, המייל נשלח${tid ? ' (thread ' + tid + ')' : ''}`);
+          aiWent(conv, p, x);
           return;
         }
         const d = await G.gmail.saveDraft(mail);
         p.draftId = d.id;
         Object.keys(M.cache).forEach((k) => { if (k.startsWith('["drafts"')) delete M.cache[k]; });
-        aiDone(p, 'done', '✓ נשמרה כטיוטה, עוד לא נשלחה');
+        aiDone(p, 'done', '⚠️ עוד לא נשלח. נשמר כטיוטה');
         conv.events.push(`${p.id}: המשתמש אישר, הטיוטה נשמרה ולא נשלחה`);
       } catch (e) { p.busy = false; aiDraw(p); toast((p.send ? 'המייל לא נשלח: ' : 'שמירת הטיוטה נכשלה: ') + gErr(e), 5000); }
     }
@@ -17728,12 +17742,23 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (size > 24 * 1024 * 1024) throw new Error('הקבצים גדולים מדי לצירוף (מעל 24MB)');
     return out;
   }
-  async function aiWrite(p) {
+  async function aiWrite(p, conv) {
     const s = p.set, r = p.reply, fwdFiles = await aiAttach(p);
     const here = () => (r && currentView() === 'mail' && M.open === r.threadId ? $('#mbReplyHost') : null);
     if (here() && M.inline) { await M.inline.close(true); if (M.inline) return false; } // a reply being written is kept as a draft first
     return !!mbCompose({ to: s.to, cc: s.cc, subject: s.subject, text: s.body + '\n', kind: r ? (s.cc ? 'replyall' : 'reply') : '', threadId: r ? r.threadId : undefined, inReplyTo: r ? r.inReplyTo : '', references: r ? r.references : '',
-      quote: r ? mbQuote(r.last) : '', fwdFiles, draftNow: true, ccDone: true }, here());
+      quote: r ? mbQuote(r.last) : '', fwdFiles, draftNow: true, ccDone: true, onSent: (x) => aiWent(conv, p, x) }, here());
+  }
+  // A mail counts as sent only here, once Gmail answered with the id of the mail that went.
+  function aiWent(conv, p, x) {
+    const tid = (x && (x.threadId || (x.message && x.message.threadId))) || '';
+    p.sent = Date.now();
+    if (conv.yu) yuSet(conv.yu, conv.id, { sent: yuSentIds(conv).filter((k) => k !== p.id).concat(p.id) });
+    if (tid) { conv.threads[tid] = { subject: p.set.subject, from: '', date: Date.now() }; mbForget(tid); }
+    aiDone(p, 'done', '✓ נשלח ב-' + new Date(p.sent).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }));
+    conv.events.push(`${p.id}: המייל נשלח${tid ? ' (thread ' + tid + ')' : ''}`);
+    if (conv.yu) yuAfter(conv);
+    aiSettle(conv);
   }
   async function aiOpenDraft(id) {
     try { await mbOpenDraftId(id, true); if (window.innerWidth <= 800) aiShow(false, true); }
@@ -17884,6 +17909,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const answer = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
         wait.textContent = answer || (conv.n > propStart ? 'ההצעות מוכנות לאישור שלך.' : 'לא התקבלה תשובה. נסו לנסח אחרת.');
         done = true; conv.box = box;
+        aiSentNote(conv);
         aiAllBar(conv, propStart);
       }
       if (!done) throw new Error('הבקשה ארוכה מדי. נסו לחלק אותה');
@@ -17910,7 +17936,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // Nothing is sent or changed until that user approves a card (aiCardDo).
   // The task itself is shared, so t.yu says only where it stands: { by, name: who gave it and approves, state, at, conv: the
   // conversation, dev: the browser that works on it, n: cards that wait, sent: the cards whose mail was sent, err, tries }.
-  // state: new (waits to start) / run / plan (cards wait for approval) / ask (an answer or a question, no cards) /
+  // state: new (waits to start) / run / plan (cards wait for approval) / edit (a mail was opened for writing or kept as a draft, and did not go) / ask (an answer or a question, no cards) /
   // done (what was approved is done) / off (all the cards were cancelled) / err.
   // The conversation quotes the user's mail: it is in this browser, and in a private file in the user's own Drive
   // (YU_FILE), so the plan can be approved from the phone too.
@@ -17937,7 +17963,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function yuStart(t) {
     if (t.yu && t.yu.by !== msUser() && t.yu.state !== 'err') return;
     if (!G || !G.silent()) { toast('כדי שיוכי יוכל לעבוד, חברו את חשבון ה-Google בעמוד ההגדרות', 5000); return; }
-    if (t.yu && ['plan', 'done'].includes(t.yu.state) && !confirm('יוכי ינתח את המשימה מההתחלה ויכין תכנית חדשה. להמשיך?')) return;
+    if (t.yu && ['plan', 'edit', 'done'].includes(t.yu.state) && !confirm('יוכי ינתח את המשימה מההתחלה ויכין תכנית חדשה. להמשיך?')) return;
     t.yu = { by: msUser(), name: msName(), at: Date.now(), state: 'new', dev: TS_DEV };
     save(); tsRedraw(); refreshTaskBubble(); yuTick();
   }
@@ -17975,7 +18001,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (conv.gone || conv.busy) return;
     const all = Object.values(conv.props).filter((p) => p.text !== 'הוחלפה בהצעה חדשה'), wait = all.filter((p) => p.state === 'wait' && !p.opened).length;
     const did = all.some((p) => p.state === 'done' || p.opened);
-    const state = wait ? 'plan' : !conv.hist.length ? 'err' : did ? 'done' : all.length ? 'off' : 'ask';
+    const state = wait ? 'plan' : aiUnsent(conv).length ? 'edit' : !conv.hist.length ? 'err' : did ? 'done' : all.length ? 'off' : 'ask';
     yuSet(conv.yu, conv.id, { state, n: wait, err: state === 'err' ? conv.err || 'הניתוח נכשל' : '', at: Date.now() });
   }
   // Whether the mail of this card already went, from another device of the user.
@@ -18051,13 +18077,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
 
   // ----- what the task shows -----
-  const YU_STATE = { new: 'ממתין להתחיל', run: 'מנתח את המשימה...', plan: 'תכנית ממתינה לאישור', ask: 'ממתין לתשובה', done: 'מה שאושר בוצע', off: 'התכנית בוטלה', err: 'הניתוח נכשל' };
-  const yuShort = (t) => (t.yu ? ' · ' + YU_STATE[t.yu.state] : '');
+  const YU_STATE = { new: 'ממתין להתחיל', run: 'מנתח את המשימה...', plan: 'תכנית ממתינה לאישור', ask: 'ממתין לתשובה', done: 'הפעולות שאושרו בוצעו', edit: 'מייל מוכן, עוד לא נשלח', off: 'התכנית בוטלה', err: 'הניתוח נכשל' };
+  // What was really sent is always said, to every user: "done" alone was read as if a mail went.
+  const yuMails = (y) => { const n = (y.sent || []).length; return n === 1 ? 'נשלח מייל אחד' : n ? `נשלחו ${n} מיילים` : 'לא נשלח מייל'; };
+  const yuShort = (t) => (t.yu ? ' · ' + YU_STATE[t.yu.state] + (['plan', 'done'].includes(t.yu.state) ? ' · ' + yuMails(t.yu) : '') : '');
   function yuHtml(t) {
     const y = t.yu, b = (k, label, main) => `<button type="button" class="btn sm${main ? ' primary' : ''}" data-yu="${k}">${label}</button>`;
     if (!y) return `<div class="yu-box"><div>🤖 <b>יוכי</b> עוד לא התחיל במשימה הזו. הוא ינתח אותה ויציג לך תכנית לאישור.</div><div class="row">${b('run', 'התחלת ניתוח', true)}</div></div>`;
     const mine = y.by === msUser(), who = esc(y.name || y.by);
-    const text = y.state === 'plan' ? (mine ? `הכין תכנית: ${y.n === 1 ? 'פעולה אחת ממתינה' : y.n + ' פעולות ממתינות'} לאישור שלך` : `הכין תכנית, והיא ממתינה לאישור של ${who}`)
+    const text = y.state === 'plan' ? (mine ? `הכין תכנית: ${y.n === 1 ? 'פעולה אחת ממתינה' : y.n + ' פעולות ממתינות'} לאישור שלך` : `הכין תכנית, והיא ממתינה לאישור של ${who}`) + `. עד עכשיו ${yuMails(y)}`
+      : y.state === 'edit' ? `הכין מייל שעוד לא נשלח: הוא פתוח בחלון הכתיבה או שמור בטיוטות${mine ? '' : ` אצל ${who}`}`
+      : y.state === 'done' ? `ביצע את מה ש${mine ? 'אישרת' : 'אושר'}: ${yuMails(y)}`
       : y.state === 'ask' ? (mine ? 'סיים לנתח וממתין לתשובה שלך' : `ממתין לתשובה של ${who}`)
       : y.state === 'err' ? 'לא הצליח לנתח את המשימה' + (y.err ? ': ' + esc(y.err) : '')
       : y.state === 'new' && mine && !(GOOGLE && G.silent()) ? 'יתחיל כשחשבון ה-Google יהיה מחובר' : esc(YU_STATE[y.state] || '');
