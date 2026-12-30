@@ -9811,6 +9811,7 @@ html.fm-lock { overflow: hidden; }
         ${local ? '<button type="button" class="btn" data-fpdir title="פותח בסייר הקבצים את התיקייה שבה הקובץ נמצא">📂 התיקייה במחשב</button>' : ''}
         <button type="button" class="btn" data-fpai title="Claude קורא את הקובץ: סיכום, חיפוש ושאלות">✨ Claude</button>
         <button type="button" class="btn" data-fpdown title="הורדת עותק של הקובץ">⬇ הורדה</button>
+        ${GOOGLE && f.id ? '<button type="button" class="btn" data-fpren title="שינוי שם הקובץ ב-Google Drive">✏️ שינוי שם</button>' : ''}
         <button type="button" class="btn" data-fpmail title="שליחת הקובץ במייל מה-Gmail שלך, כקובץ מצורף">✉ מייל</button>
         <button type="button" class="btn" data-fpwa title="שליחת הקובץ בוואטסאפ">🟢 וואטסאפ</button>
         ${IS_MOBILE ? '' : `<a class="btn" href="${esc(driveFileUrl(f))}" target="_blank" rel="noopener" title="פתיחה ב-Google Drive בלשונית חדשה">Drive ↗</a>`}
@@ -9825,6 +9826,7 @@ html.fm-lock { overflow: hidden; }
     const doc = el.ownerDocument;
     const ob = $('[data-fpopen]', el); if (ob) ob.addEventListener('click', () => openFileLocal(f, false, undefined, doc));
     $('[data-fpdown]', el).addEventListener('click', () => downloadDriveFile(f));
+    const rn = $('[data-fpren]', el); if (rn) rn.addEventListener('click', () => renameFile(f));
     $('[data-fpmail]', el).addEventListener('click', () => shareFileMail(f));
     $('[data-fpwa]', el).addEventListener('click', () => shareFileWhatsApp(f, doc.defaultView));
     const dir = $('[data-fpdir]', el); if (dir) dir.addEventListener('click', () => openFileLocal(f, true, undefined, doc));
@@ -10773,6 +10775,7 @@ html.fm-lock { overflow: hidden; }
     const s = box._fp;
     if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) { if (!s.items.length) return; e.preventDefault(); s.all(); return; }
     if (e.key === 'Escape' && s.sel.size) { s.clear(); s.bar(); return; }
+    if (e.key === 'F2' && s.sel.size === 1 && GOOGLE && !$('.mb-dlgbg')) { e.preventDefault(); renameFile(s.list()[0].f); return; }
     if (e.key === 'Enter' && s.sel.size) { e.preventDefault(); const l = s.list(); if (l.length > 1) openFilesLocal(l); else openOneLocal(l[0].en); }
   });
   // The right-click menu: for the selected files, or (on the list itself) select all, view and sort.
@@ -10796,6 +10799,7 @@ html.fm-lock { overflow: hidden; }
         if (!ps.length) { toast('לא ידוע איפה ' + (one ? 'הקובץ נמצא' : 'הקבצים נמצאים') + ' במחשב'); return; }
         copyText(ps.join('\r\n')).then(() => toast(one ? 'הנתיב הועתק: ⁦' + ps[0] + '⁩' : `הועתקו ${ps.length} נתיבים`));
       });
+      if (one && GOOGLE) html += add('✏️ שינוי שם', () => renameFile(one.f), 'F2');
       html += add('⬇ הורדה' + (one ? '' : ` (${list.length} קבצים)`), async () => { for (const l of list) { await downloadDriveFile(l.f); } });
       if (one) {
         html += add('🟢 שליחה בוואטסאפ', () => shareFileWhatsApp(one.f));
@@ -10822,6 +10826,36 @@ html.fm-lock { overflow: hidden; }
     setTimeout(() => { document.addEventListener('mousedown', out, true); window.addEventListener('blur', close); window.addEventListener('resize', close); document.addEventListener('scroll', close, true); }, 0);
     $$('[data-fm]', m).forEach((b) => b.addEventListener('click', () => { close(); acts[Number(b.dataset.fm)](); }));
     const first = $('[data-fm]', m); if (first) first.focus();
+  }
+  // Renames a file in Drive (the menu, F2, or the preview's button), and shows the new name wherever the file is on
+  // screen, without reading the folder again. The ending (.pdf) is not selected, and is put back if it was erased.
+  const fileExt = (n) => { const m = /\.([a-z0-9]{1,6})$/i.exec(String(n || '')); return m && /[a-z]/i.test(m[1]) ? m[0] : ''; };
+  function renameFile(f) {
+    return renameDoc(f.id, { was: f.name, ext: gKind(f) ? '' : fileExt(f.name), done: (nm) => fileRenamed(f, nm) });
+  }
+  function fileRenamed(f, nm) {
+    f.name = nm; delete localPathCache[f.id];
+    Object.values(pdIndex).forEach((ix) => ix.items.forEach((it) => { if (it.f.id === f.id) it.f.name = nm; }));
+    const grids = new Set();
+    $$('.g-file[data-fi]').forEach((row) => {
+      const en = row._en; if (!en || en.f.id !== f.id) return;
+      en.f.name = nm;
+      const a = $('[data-fpv]', row); if (a) a.textContent = nm;
+      const ic = $('.dt-ic', row); if (ic) ic.textContent = fileIc(en.f);
+      const ty = $('.dl-type', row); if (ty) ty.textContent = fileType(en.f);
+      const grid = row.closest('.dtiles'), box = grid && grid.parentElement, k = box && box._fp && box._fp.sel.get(f.id);
+      if (k) { k.f.name = nm; k.path = pickPath(en); box._fp.bar(); }
+      if (grid) grids.add(grid);
+    });
+    grids.forEach((g) => sortGrid(g));
+    if (fpv.f && fpv.f.id === f.id && !fpv.mail) {
+      fpv.f.name = nm;
+      fpv.parts = Promise.resolve(fpv.parts).then((pt) => (pt && pt.length ? pt.slice(0, -1).concat([nm]) : pt));
+      if (fpv.local) fpv.local = driveLocalPath(fpv.f);
+      const t = fpv.el && $('.fpv-title', fpv.el); if (t) t.textContent = nm;
+      aiScreen();
+    }
+    docRenamed(f.id, nm, true);
   }
   // Applies the view (after a change from the menu) to a list on screen.
   function refreshView(box) {
@@ -13239,27 +13273,32 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return (slot && clientRep(slot).title) || (p && p.gdocName) || '';
   }
   const docNameBtn = (id) => (GOOGLE && id ? `<button type="button" class="btn sm" data-docname="${esc(id)}" title="שינוי השם של קובץ ה-Google Docs, באתר וב-Drive">🏷️ שינוי שם</button>` : '');
-  async function renameDoc(id) {
+  // o (a file in a files list, see renameFile): { was, ext, done(new name) }.
+  async function renameDoc(id, o) {
     try { if (!G.silent()) await G.connect(); else await G.token(); } catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e)); return; }
     let was = '';
-    try { was = (await G.drive.meta(id, 'id,name')).name || ''; } catch (e) { was = docNameNow(id); }
+    try { was = (await G.drive.meta(id, 'id,name')).name || ''; } catch (e) { was = o ? o.was : docNameNow(id); }
+    const ext = o && o.ext && was.endsWith(o.ext) ? o.ext : '';
     const dlg = mbDialog('שינוי שם הקובץ', `<input class="input" data-docnm value="${esc(was)}" aria-label="שם הקובץ"><p class="hint" style="margin-top:8px">השם משתנה גם ב-Google Drive, לכל מי שרואה את הקובץ. התוכן והקישור לא משתנים.</p>`, 'שמירה', async () => {
-      const nm = inp.value.replace(/\s+/g, ' ').trim();
-      if (!nm) { toast('כתבו שם לקובץ'); inp.focus(); return false; }
+      let nm = inp.value.replace(/\s+/g, ' ').trim();
+      if (!nm || (ext && nm.toLowerCase() === ext.toLowerCase())) { toast('כתבו שם לקובץ'); inp.focus(); return false; }
+      if (ext && !fileExt(nm)) nm += ext;
       if (nm === was) return true;
       try { await G.drive.rename(id, nm); }
       catch (e) { toast('השם לא השתנה: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לשנות את שם הקובץ' : gErr(e))); return false; }
-      docRenamed(id, nm); toast('שם הקובץ עודכן: ' + nm);
+      if (o) o.done(nm); else docRenamed(id, nm);
+      toast('שם הקובץ עודכן: ' + nm);
       return true;
     });
     const inp = $('[data-docnm]', dlg);
-    inp.focus(); inp.select();
+    inp.focus(); if (ext) inp.setSelectionRange(0, was.length - ext.length); else inp.select();
   }
-  // Everywhere the site keeps the file's name, at once: before Drive is read again.
-  function docRenamed(id, nm) {
+  // Everywhere the site keeps the file's name, at once: before Drive is read again. inList: renamed in a files list,
+  // which already shows the new name, so the page is not drawn again.
+  function docRenamed(id, nm, inList) {
     docNames[id] = nm;
     const day = titleDay(nm).length === 10 ? titleDay(nm) : '';
-    dprot.items.forEach((it) => { if ((it.files || []).length === 1 && it.files[0].id === id) { it.title = it.files[0].name = nm; if (day) it.date = day; } });
+    dprot.items.forEach((it) => { if ((it.files || []).length === 1 && it.files[0].id === id) { it.files[0].name = nm; it.title = inList ? nm.replace(/\.(docx?|pdf)$/i, '') : nm; if (day) it.date = day; } });
     db.projects.forEach((p) => { if (p.gdocId === id) p.gdocName = nm; if (p.tplDocId === id) p.tplDocName = nm; });
     const slot = slotOfDoc(id), r = slot && clientRep(slot);
     if (r) {
@@ -13269,7 +13308,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const c = DP && DP.classify(nm, 'application/vnd.google-apps.document');
       if (!titleDay(nm) || !c || (slotIsMeet(slot) ? c.kind !== 'meeting' : c.kind !== 'report' || !/סטטוס/.test(nm))) r.auto = false;
     }
-    save(); render();
+    save(); if (!inList) render();
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-docname]'); if (!b) return;
@@ -19674,7 +19713,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const copyBtn = (attr) => `<button type="button" class="g-copy" ${attr} title="העתקת הנתיב במחשב (Google Drive למחשב), להדבקה בסייר הקבצים עם Ctrl+L">📋 העתק נתיב</button>`;
         area.innerHTML = `<div class="g-crumbs">${crumbs.map((c, i) => i === crumbs.length - 1 ? `<b>${esc(c.name)}</b>` : `<a href="#" data-crumb="${i}">${esc(c.name)}</a>`).join(' <span class="hint">›</span> ')}<span style="flex:1"></span>${copyBtn('data-copyhere')}</div>`
           + `<div class="dtiles">${res.files.filter((f) => f.folder).map((f) => dTile(f.name, '', `href="#" data-dir="${esc(f.id)}"`, when(f) + copyBtn(`data-copy="${esc(f.name)}"`).replace('📋 העתק נתיב', '📋'), '', here ? '' : clientOfFolder(f.id, f.name))).join('')}`
-          + res.files.filter((f) => !f.folder).map((f) => `<div class="g-file dfile pd-dir" data-fi="${esc(f.id)}"><span class="dt-ic">${fileIc(f)}</span><a href="#" data-fpv="${esc(f.id)}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${esc(f.name)}"`).replace('📋 העתק נתיב', '📋')}</div>`).join('') + '</div>'
+          + res.files.filter((f) => !f.folder).map((f) => `<div class="g-file dfile pd-dir" data-fi="${esc(f.id)}"><span class="dt-ic">${fileIc(f)}</span><a href="#" data-fpv="${esc(f.id)}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copyf="${esc(f.id)}"`).replace('📋 העתק נתיב', '📋')}</div>`).join('') + '</div>'
           + (res.files.length ? '' : `<div class="empty">${ui.gDriveQ ? 'לא נמצא דבר בשם הזה' : here ? 'התיקייה ריקה' : 'אין תיקיות'}</div>`);
         fillPhotos(area);
         $$('[data-dir]', area).forEach((a) => a.addEventListener('click', (e) => {
@@ -19683,12 +19722,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         $$('.dtile', area).forEach((t) => t.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; const a = $('[data-dir]', t); if (a) a.click(); }));
         const names = path.map((c) => c.name);
         $$('[data-copy]', area).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); copyPath(names.concat([b.dataset.copy])); }));
+        $$('[data-copyf]', area).forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); const f = res.files.find((x) => x.id === b.dataset.copyf); if (f) copyPath(names.concat([f.name])); }));
         const ch = $('[data-copyhere]', area);
         if (ch) ch.addEventListener('click', () => copyPath(names));
         const preview = (id, row) => { const f = res.files.find((x) => x.id === id); if (f) fileTap(f, ui.gDriveQ && !here ? null : names.concat([f.name]), row); };
         $$('[data-fpv]', area).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); preview(a.dataset.fpv, a.closest('.g-file')); }));
         $$('[data-fi]', area).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; preview(r.dataset.fi, r); }));
-        filePick(area, (id) => { const f = res.files.find((x) => x.id === id); return f && { f, parts: ui.gDriveQ && !here ? null : names.concat([f.name]) }; });
+        const found = !!ui.gDriveQ && !here;
+        filePick(area, (id) => { const f = res.files.find((x) => x.id === id); return f && { f, parts: found ? null : () => names.concat([f.name]) }; });
         $$('[data-crumb]', area).forEach((a) => a.addEventListener('click', (e) => {
           e.preventDefault(); ui.gDrivePath = path.slice(0, Number(a.dataset.crumb)); ui.gDriveQ = ''; renderGoogle(el);
         }));
