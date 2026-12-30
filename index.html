@@ -1483,6 +1483,19 @@ details[open]::details-content { height: auto; opacity: 1; }
 .ai-head strong { flex: 1; }
 .ai-head button { background: none; border: 0; color: #fff; cursor: pointer; font-size: 16px; opacity: .8; }
 .ai-msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
+.ai-conv { display: contents; }
+/* The list of earlier conversations takes the place of the conversation */
+.ai-hist { display: none; flex: 1; overflow-y: auto; padding: 10px; background: var(--surface-2); }
+.ai-panel.hist .ai-hist { display: block; }
+.ai-panel.hist > :not(.ai-head):not(.ai-hist) { display: none !important; }
+.ai-hrow { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.ai-hrow.on { border-color: var(--primary); }
+.ai-hrow button { background: none; border: 0; cursor: pointer; font: inherit; color: inherit; }
+.ai-hopen { flex: 1; min-width: 0; text-align: start; padding: 9px 12px; }
+.ai-hopen b { display: block; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-hopen small { color: var(--muted); font-size: 12px; }
+.ai-hdel { padding: 9px 12px; opacity: .6; }
+.ai-hnone { text-align: center; color: var(--muted); padding: 24px 12px; font-size: 14px; }
 .ai-msg { padding: 8px 12px; border-radius: 12px; max-width: 88%; white-space: pre-wrap; word-wrap: break-word; font-size: 14px; }
 .ai-msg.user { background: var(--primary); color: #fff; align-self: flex-start; }
 .ai-msg.bot { background: var(--surface); border: 1px solid var(--border); align-self: flex-end; }
@@ -2532,7 +2545,8 @@ html.fm-lock { overflow: hidden; }
   <button class="reload-fab" id="reloadFab" type="button" title="רענון האתר" aria-label="רענון האתר" onclick="location.reload()">⟳</button>
   <button class="ai-fab" id="aiFab" title="עוזר Claude" aria-label="עוזר Claude">✨</button>
   <div class="ai-panel" id="aiPanel" role="dialog" aria-label="עוזר Claude">
-    <div class="ai-head"><span>✨</span><strong>עוזר Claude</strong><button id="aiClear" title="שיחה חדשה">↺</button><button id="aiClose" title="סגירה">✕</button></div>
+    <div class="ai-head"><span>✨</span><strong>עוזר Claude</strong><button id="aiHistBtn" type="button" title="שיחות קודמות" aria-label="שיחות קודמות" aria-expanded="false">🕘</button><button id="aiClear" title="שיחה חדשה">↺</button><button id="aiClose" title="סגירה">✕</button></div>
+    <div class="ai-hist" id="aiHist"></div>
     <div class="ai-msgs" id="aiMsgs"></div>
     <div class="ai-suggest" id="aiSuggest"></div>
     <div class="ai-ctx" id="aiMailCtx" hidden></div>
@@ -15993,7 +16007,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const x = await fetch(SYNC + '/ai/status', { cache: 'no-store' });
       const on = x.ok && !!(await x.json()).configured, first = aiSrv.on === null;
       if (x.ok || x.status === 404 || x.status === 405) aiSrv.on = on; // an older server has no such address
-      if (on || first) { if (!aiBusy && !aiConv.hist.length) aiReset(); msShow(); const c = $('#aiKeyCard'); if (c) c.innerHTML = aiCardHtml(); }
+      if (on || first) { if (!aiConv.busy && !aiConv.hist.length) aiReset(); msShow(); const c = $('#aiKeyCard'); if (c) c.innerHTML = aiCardHtml(); }
     } catch (e) { /* offline: asked again later */ }
     return !!aiSrv.on;
   }
@@ -16015,7 +16029,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   function aiCardHtml() {
     return `<h2>עוזר Claude</h2>
-        <p>העוזר (הכפתור ✨ בפינה, בדף המייל ובתצוגה של כל קובץ) מקבל הנחיות מכל מסך. הוא מחפש וקורא קבצים ב-Drive וקבצים שצורפו למיילים, מחפש וקורא מיילים, רואה את היומן, מנתח את מצב הפרויקטים והמשימות, ופותח מסכים. הוא גם מציע פעולות: משימות, פרויקטים, אנשי קשר, טיוטות מייל, סידור המייל, פגישות ותיוק. כל שינוי מתבצע רק אחרי אישור. אותו חיבור משמש גם לסריקת המיילים היומית. נשלחים ל-Claude רשימת הפרויקטים והמשימות הפתוחות, ולפי הבקשה גם תוכן של מיילים וקבצים.</p>
+        <p>העוזר (הכפתור ✨ בפינה, בדף המייל ובתצוגה של כל קובץ) מקבל הנחיות מכל מסך. הוא מחפש וקורא קבצים ב-Drive וקבצים שצורפו למיילים, מחפש וקורא מיילים, רואה את היומן, מנתח את מצב הפרויקטים והמשימות, ופותח מסכים. הוא גם מציע פעולות: משימות, פרויקטים, אנשי קשר, טיוטות מייל, סידור המייל, פגישות ותיוק. כל שינוי מתבצע רק אחרי אישור. אותו חיבור משמש גם לסריקת המיילים היומית. נשלחים ל-Claude רשימת הפרויקטים והמשימות הפתוחות, ולפי הבקשה גם תוכן של מיילים וקבצים. סגירת החלון פותחת שיחה חדשה, והשיחות הקודמות (עד 50) נשמרות במכשיר הזה בלבד, בכפתור 🕘.</p>
         ${aiSrv.on ? `<p style="margin:0">✓ <b>פעיל לכל המשתמשים.</b> המפתח של החברה שמור בשרת, ואין צורך להזין כאן כלום.${G.silent() ? '' : ' כדי להשתמש בו במכשיר הזה, חברו את חשבון ה-Google.'}</p>`
     : `<p>מפתח Claude של החברה עוד לא הוגדר בשרת. מגדירים אותו פעם אחת לכל המשתמשים, לפי <a href="https://github.com/femiengineering/femy-management/blob/main/docs/CLAUDE-SETUP.md" target="_blank" rel="noopener">ההוראות</a>.</p>
         <details${getAiKey() ? ' open' : ''}><summary class="hint" style="cursor:pointer">בינתיים: מפתח אישי, ${CLOUD ? 'בפרופיל הפרטי שלכם' : 'רק בדפדפן הזה'}</summary>
@@ -16034,9 +16048,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // So the list of projects and open tasks is taken once, at the first question (system), and fresh details are
   // read with the tools. mails: ref -> { threadId, msgs }; threads: the conversations a mail search showed, by id; files: the text of files that were read; seen: what was on the screen when a question was asked; drive: the files and folders Claude was shown, by id; props: id -> a suggested action waiting for the user;
   // events: what the user did with the suggestions since the last question, told to Claude with the next one.
-  const aiNew = () => ({ hist: [], system: null, day: '', mails: {}, threads: {}, files: new Map(), seen: {}, drive: {}, props: {}, n: 0, events: [] });
+  // el: its messages and cards on the screen; busy: Claude is answering; work: approved cards that are being done now.
+  const aiNew = () => ({ id: uid(), user: '', title: '', at: 0, el: Object.assign(document.createElement('div'), { className: 'ai-conv' }), busy: false, work: 0, gone: false, hist: [], system: null, day: '', mails: {}, threads: {}, files: new Map(), seen: {}, drive: {}, props: {}, n: 0, events: [] });
   let aiConv = aiNew();
-  let aiBusy = false;
   let aiClient = null;
   const AI_DATA_CHARS = 30000, AI_MAIL_CHARS = 40000, AI_FILE_CHARS = 40000, AI_FILE_MAX = 40 * 1024 * 1024, AI_PICS = 3;
 
@@ -16299,30 +16313,135 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // The mail conversation on the screen: its thread id, or ''.
   const aiOpenMail = () => (GOOGLE && ['mail', 'google'].includes(currentView()) ? (currentView() === 'mail' && M.open) || ui.gMailOpen || '' : '');
 
-  function aiAdd(cls, text) {
-    const box = $('#aiMsgs');
+  // conv: a conversation that was closed while Claude was answering gets the answer too, without being on the screen.
+  function aiAdd(cls, text, conv) {
+    const box = (conv || aiConv).el;
     const d = document.createElement('div');
     d.className = 'ai-msg ' + cls; d.textContent = text;
     const pending = cls === 'note' && box.querySelector('.ai-msg.pending');
     if (pending) box.insertBefore(d, pending); else box.appendChild(d);
-    box.scrollTop = box.scrollHeight;
+    if (box === aiConv.el) aiDown();
     return d;
   }
+  const aiDown = () => { const w = $('#aiMsgs'); w.scrollTop = w.scrollHeight; };
   // on: true / false, or nothing to switch. body.ai-open: the mail page makes room for the panel beside it.
-  function aiShow(on) {
-    const panel = $('#aiPanel');
-    if (on === undefined) on = !panel.classList.contains('show');
+  // Closing ends the conversation: the next opening starts a new one, and this one is in the list of earlier ones.
+  // keep: the panel only moves aside (on a phone, for a form that a card opened), and the conversation goes on.
+  function aiShow(on, keep) {
+    const panel = $('#aiPanel'), was = panel.classList.contains('show');
+    if (on === undefined) on = !was;
     panel.classList.toggle('show', on); document.body.classList.toggle('ai-open', on);
+    if (!on && was && !keep) { $('#aiInput').value = ''; aiReset(); }
     if (on) { aiScreen(); if (window.innerWidth > 800) $('#aiInput').focus(); }
   }
   // From a button in the mail: opens the panel, and asks at once when there is what to ask.
-  function aiAsk(text) { aiShow(true); if (text) { if (aiBusy) toast('Claude עוד עונה על הבקשה הקודמת'); else aiSend(text); } }
+  function aiAsk(text) { aiShow(true); if (text) { if (aiConv.busy) toast('Claude עוד עונה על הבקשה הקודמת'); else aiSend(text); } }
   function aiReset() {
-    aiConv.files.forEach((x) => x.then((r) => r.free(), () => {})); // the PDFs that were open for reading
-    aiConv = aiNew(); aiBusy = false;
-    $('#aiMsgs').innerHTML = '';
+    aiPut(aiNew());
     aiAdd('bot', aiReady() ? 'שלום! אפשר לבקש ממני, מכל מסך: לסכם מצב של פרויקט, למצוא ולקרוא קבצים ומיילים, לפתוח ולעדכן משימות, פרויקטים ואנשי קשר, להכין מיילים ולקבוע פגישות. כל שינוי יחכה לאישור שלך.' : 'העוזר עדיין לא פעיל: מפתח Claude של החברה עוד לא הוגדר בשרת.');
     aiScreen();
+  }
+  // Puts a conversation on the screen. The one that was there is kept in the list.
+  function aiPut(conv) {
+    const old = aiConv; aiConv = conv;
+    $('#aiMsgs').replaceChildren(conv.el);
+    aiHistShow(false); aiDown();
+    if (old !== conv) aiRest(old);
+  }
+
+  // ----- Earlier conversations -----
+  // They quote mails and files, so they stay in this browser only (IndexedDB), each user's apart: "m" has what the list
+  // shows, "c" the conversation itself. aiLive: conversations of this visit that are not (yet) safely in "c", such as one
+  // that was closed while Claude was answering; they are opened from here, so nothing goes on twice.
+  const AI_KEEP = 50;
+  const aiLive = new Map();
+  let aiDbP = null;
+  const aiDb = () => aiDbP || (aiDbP = new Promise((res, rej) => {
+    const r = indexedDB.open('femy-ai', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('m', { keyPath: 'id' }); r.result.createObjectStore('c', { keyPath: 'id' }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }).catch((e) => { aiDbP = null; throw e; }));
+  const aiDbDo = (mode, fn) => aiDb().then((d) => new Promise((res, rej) => {
+    const tx = d.transaction(['m', 'c'], mode), r = fn(tx.objectStore('m'), tx.objectStore('c'));
+    tx.oncomplete = () => res(r && r.result); tx.onerror = tx.onabort = () => rej(tx.error);
+  }));
+  const aiMetas = async () => (await aiDbDo('readonly', (m) => m.getAll())).filter((x) => x.user === msUser()).sort((a, b) => b.at - a.at);
+  // -> whether there is nothing left to lose. In the middle of an answer or of an action it waits for the end.
+  async function aiKeep(conv) {
+    if (conv.gone || !conv.hist.length) return true;
+    if (conv.busy || conv.work) return false;
+    const { id, user, title, at, hist, day, mails, threads, seen, drive, n, events } = conv;
+    const view = Array.from(conv.el.children).map((x) => (x.dataset.p ? { p: x.dataset.p } : x.matches('.ai-msg') ? { cls: x.className.slice(7), text: x.textContent } : null)).filter(Boolean);
+    const props = Object.fromEntries(Object.entries(conv.props).map(([k, p]) => [k, Object.assign({}, p, { el: null, edit: false })]));
+    const full = { id, hist, day, mails, threads, seen, drive, props, n, events, view };
+    const put = (x) => aiDbDo('readwrite', (m, c) => { m.put({ id, user, title, at }); c.put(x); });
+    try {
+      try { await put(full); } catch (e) { if (!e || e.name !== 'DataCloneError') throw e; await put(JSON.parse(JSON.stringify(full))); }
+      const over = (await aiMetas()).slice(AI_KEEP);
+      if (over.length) await aiDbDo('readwrite', (m, c) => { over.forEach((x) => { m.delete(x.id); c.delete(x.id); }); });
+      if (conv.gone) await aiForget(id); // deleted while it was being written
+      return true;
+    } catch (e) { return false; }
+  }
+  const aiForget = (id) => aiDbDo('readwrite', (m, c) => { m.delete(id); c.delete(id); });
+  // A conversation that is not on the screen: kept, and let go of once nothing in it is still going on.
+  async function aiRest(conv) {
+    const idle = () => conv !== aiConv && !conv.busy && !conv.work;
+    if (!idle()) return;
+    conv.files.forEach((x) => x.then((r) => r.free(), () => {})); conv.files.clear(); // the PDFs that were open for reading
+    if (await aiKeep(conv) && idle()) aiLive.delete(conv.id);
+  }
+  const aiSettle = (conv) => (conv === aiConv ? aiKeep(conv) : aiRest(conv));
+  // From the browser's store. Claude's thinking blocks count only with the exact instructions and tools they were written
+  // under, and the site may have changed since: they are all left out, and the system's data is taken again, up to date.
+  function aiRevive(meta, x) {
+    const hist = x.hist.map((m) => {
+      if (m.role !== 'assistant' || !Array.isArray(m.content)) return m;
+      const c = m.content.filter((b) => !/thinking$/.test(b.type));
+      return { role: m.role, content: c.length ? c : [{ type: 'text', text: '(אין תשובה)' }] };
+    });
+    const conv = Object.assign(aiNew(), { id: meta.id, user: meta.user, title: meta.title, at: meta.at, hist, mails: x.mails, threads: x.threads, seen: x.seen, drive: x.drive, props: x.props, n: x.n, events: x.events });
+    x.view.forEach((v) => {
+      if (!v.p) { aiAdd(v.cls, v.text, conv); return; }
+      const p = conv.props[v.p]; if (!p) return;
+      p.busy = false; p.el = document.createElement('div'); p.el.className = 'ai-card'; p.el.dataset.p = p.id;
+      aiDraw(p); conv.el.appendChild(p.el);
+    });
+    return conv;
+  }
+  async function aiOpenConv(id) {
+    if (id === aiConv.id) { aiHistShow(false); return; }
+    let conv = aiLive.get(id);
+    if (!conv) {
+      const from = aiConv;
+      try {
+        const meta = (await aiMetas()).find((x) => x.id === id), full = meta && await aiDbDo('readonly', (m, c) => c.get(id));
+        if (!full) throw new Error('missing');
+        conv = aiRevive(meta, full);
+      } catch (e) { toast('פתיחת השיחה נכשלה'); return; }
+      if (aiConv !== from || !$('#aiPanel').matches('.show.hist')) return; // closed, or another one was opened meanwhile
+    }
+    aiPut(conv); aiScreen();
+  }
+  function aiHistShow(on) {
+    $('#aiPanel').classList.toggle('hist', on); $('#aiHistBtn').setAttribute('aria-expanded', String(on));
+    if (on) aiHistDraw();
+  }
+  async function aiHistDraw() {
+    const box = $('#aiHist'); let list = [];
+    try { list = await aiMetas(); } catch (e) { /* no store in this browser: only this visit's */ }
+    aiLive.forEach((c) => { if (c.user !== msUser() || c.gone || !(c.hist.length || c.busy)) return; list = list.filter((x) => x.id !== c.id); list.push(c); });
+    list.sort((a, b) => b.at - a.at);
+    const when = (at) => { const d = new Date(at), t = d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'היום' : d.toLocaleDateString('he-IL')) + ', ' + t; };
+    box.innerHTML = list.map((x) => `<div class="ai-hrow${x.id === aiConv.id ? ' on' : ''}" data-h="${esc(x.id)}"><button type="button" class="ai-hopen"><b dir="auto">${esc(x.title)}</b><small>${when(x.at)}${x.busy ? ' · Claude עונה...' : x.id === aiConv.id ? ' · השיחה הפתוחה' : ''}</small></button><button type="button" class="ai-hdel" title="מחיקת השיחה" aria-label="מחיקת השיחה">🗑</button></div>`).join('')
+      || '<div class="ai-hnone">עוד אין שיחות קודמות במכשיר הזה.</div>';
+  }
+  async function aiHistDel(id) {
+    if (!confirm('למחוק את השיחה מההיסטוריה?')) return;
+    const c = aiLive.get(id) || (aiConv.id === id ? aiConv : null);
+    if (c) { c.gone = true; aiLive.delete(id); }
+    try { await aiForget(id); } catch (e) { toast('המחיקה נכשלה'); }
+    if (aiConv.id === id) { aiReset(); aiHistShow(true); } else aiHistDraw();
   }
   // What is on the screen, for Claude and for the line above the text box: a file, a mail, a project, or just the page.
   // key: tells one from another, so that the ready questions are offered again when it changes.
@@ -16347,7 +16466,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     box.innerHTML = on.ask.map((x) => `<button type="button">${esc(x)}</button>`).join('');
     // Shown again when something else is opened in the middle of a conversation.
     const fresh = on.key && !aiConv.seen[on.key];
-    box.style.display = aiBusy || (aiConv.hist.length && !fresh) ? 'none' : '';
+    box.style.display = aiConv.busy || (aiConv.hist.length && !fresh) ? 'none' : '';
   }
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
   const isTime = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '');
@@ -16541,6 +16660,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // Opens what the user asked to see. The panel stays open (on a phone it covers the page, so it says where to look).
   function aiOpen(conv, q) {
+    if (conv !== aiConv) return { error: 'המשתמש סגר את השיחה, אז המסך לא הוחלף' };
     if ($('#modalBg.show')) return { error: 'יש טופס פתוח על המסך. צריך לסגור אותו קודם' };
     const go = (h) => { if (location.hash !== h) location.hash = h; }, f = q.fileId && conv.drive[q.fileId];
     if (q.taskId) { if (!byId(db.tasks, q.taskId)) return { error: 'task not found' }; openTaskBubble(q.taskId); }
@@ -16683,8 +16803,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     p.id = 'p' + (++conv.n); conv.props[p.id] = p;
     p.el = document.createElement('div'); p.el.className = 'ai-card'; p.el.dataset.p = p.id;
     p.el.innerHTML = aiCardOf(p);
-    const box = $('#aiMsgs'), pending = box.querySelector('.ai-msg.pending');
-    box.insertBefore(p.el, pending); box.scrollTop = box.scrollHeight;
+    conv.el.insertBefore(p.el, conv.el.querySelector('.ai-msg.pending')); if (conv === aiConv) aiDown();
     return { ok: true, proposal: p.id, state: 'ממתין לאישור המשתמש, עוד לא בוצע' };
   }
   const aiHourOn = (t) => { const h = Number(t.slice(0, 2)) + 1; return h > 23 ? '23:59' : String(h).padStart(2, '0') + t.slice(2); };
@@ -16833,13 +16952,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (list().length < 2) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm primary ai-all'; b.textContent = `✓ אישור כל ${list().length} ההצעות`;
     b.addEventListener('click', async () => { b.remove(); for (const p of list()) { if (aiConv !== conv) return; if (p.state === 'wait') await aiCardAct(p, 'ok'); } });
-    $('#aiMsgs').appendChild(b);
+    conv.el.appendChild(b);
   }
   const aiDraw = (p) => { p.el.innerHTML = aiCardOf(p); p.el.classList.toggle('off', p.state === 'gone'); };
   // state: 'done' (approved and done), 'gone' (cancelled or replaced)
   function aiDone(p, state, text) { p.state = state; p.text = text; p.edit = false; p.busy = false; aiDraw(p); }
   async function aiCardAct(p, act) {
-    const conv = aiConv;
+    const conv = aiConv; conv.work++;
+    try { await aiCardDo(conv, p, act); } finally { conv.work--; aiSettle(conv); }
+  }
+  async function aiCardDo(conv, p, act) {
     if (act === 'edit') { p.edit = !p.edit; aiDraw(p); return; }
     if (act === 'open') { aiOpenDraft(p.draftId); return; }
     if (p.state !== 'wait' || p.busy) return;
@@ -16851,7 +16973,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (!ok) { p.busy = false; aiDraw(p); return; }
       aiDone(p, 'done', '✓ נפתחה בחלון הכתיבה, עוד לא נשלחה');
       conv.events.push(`${p.id}: המשתמש אישר, הנוסח נפתח בחלון הכתיבה ועוד לא נשלח`);
-      if (window.innerWidth <= 800) aiShow(false);
+      if (window.innerWidth <= 800) aiShow(false, true);
       return;
     }
     if (p.kind === 'new' || p.kind === 'update') {
@@ -16860,7 +16982,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       conv.events.push(`${p.id}: המשתמש אישר, בוצע`);
     } else if (p.kind === 'event') {
       const s = p.set;
-      if (window.innerWidth <= 800) aiShow(false);
+      if (window.innerWidth <= 800) aiShow(false, true);
       openEventForm({ kind: s.kind, title: s.title, date: s.date, start: s.start, end: s.end, location: s.location, attendees: s.attendees.slice(), description: s.description });
       // Stays open for another try: whether the meeting was saved is seen in the form, not here.
       if (!p.opened) { p.opened = true; conv.events.push(`${p.id}: המשתמש פתח את ההצעה בטופס הפגישה`); }
@@ -16919,7 +17041,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       quote: r ? mbQuote(r.last) : '', fwdFiles, draftNow: true }, here());
   }
   async function aiOpenDraft(id) {
-    try { await mbOpenDraftId(id, true); if (window.innerWidth <= 800) aiShow(false); }
+    try { await mbOpenDraftId(id, true); if (window.innerWidth <= 800) aiShow(false, true); }
     catch (e) { toast(e.status === 404 ? 'הטיוטה כבר נשלחה או נמחקה' : 'פתיחת הטיוטה נכשלה: ' + gErr(e)); }
   }
   async function aiRunTool(conv, tid, file, name, input) {
@@ -17010,14 +17132,17 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return last.id;
   }
   async function aiSend(text) {
-    if (aiBusy || !text.trim()) return;
-    aiBusy = true;
-    if (!aiReady() && (await aiCheck(true)) && !aiConv.hist.length) $('#aiMsgs').innerHTML = ''; // it said that Claude is not set up
-    aiAdd('user', text);
+    const conv = aiConv;
+    if (conv.busy || !text.trim()) return;
+    conv.busy = true; aiHistShow(false);
+    if (!aiReady() && (await aiCheck(true)) && !conv.hist.length) conv.el.innerHTML = ''; // it said that Claude is not set up
+    aiAdd('user', text, conv);
     $('#aiSuggest').style.display = 'none';
-    if (!aiReady()) { aiBusy = false; aiAdd('err', 'העוזר עדיין לא פעיל: מפתח Claude של החברה עוד לא הוגדר בשרת.'); return; }
-    const conv = aiConv, tid = aiOpenMail(), on = aiOnScreen(), file = on.kind === 'file' ? { f: fpv.f, mail: fpv.mail } : null, alive = () => aiConv === conv;
-    const wait = aiAdd('bot pending', '...');
+    if (!aiReady()) { conv.busy = false; aiAdd('err', 'העוזר עדיין לא פעיל: מפתח Claude של החברה עוד לא הוגדר בשרת.', conv); return; }
+    if (!conv.title) { conv.user = msUser(); conv.title = text.trim().replace(/\s+/g, ' ').slice(0, 80); }
+    conv.at = Date.now(); aiLive.set(conv.id, conv);
+    const tid = aiOpenMail(), on = aiOnScreen(), file = on.kind === 'file' ? { f: fpv.f, mail: fpv.mail } : null;
+    const wait = aiAdd('bot pending', '...', conv);
     const turnStart = conv.hist.length, events = conv.events, propStart = conv.n;
     try {
       if (!conv.system) { conv.system = [{ type: 'text', text: AI_SYSTEM + '\n\nנתוני המערכת:\n' + aiContext(), cache_control: { type: 'ephemeral' } }]; conv.day = todayStr(); }
@@ -17042,7 +17167,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           output_config: { effort: 'medium' },
           messages: aiCached(conv.hist),
         });
-        if (!alive()) return; // a new conversation was started meanwhile
+        if (conv.gone) return; // deleted meanwhile
         if (res.stop_reason === 'refusal') throw new Error('לא אוכל לעזור בבקשה הזו');
         if (res.stop_reason === 'max_tokens') throw new Error('התשובה נקטעה. נסו לבקש פחות בפעם אחת');
         conv.hist.push({ role: 'assistant', content: res.content });
@@ -17051,7 +17176,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           for (const b of res.content.filter((x) => x.type === 'tool_use')) {
             if (AI_DOING[b.name]) wait.textContent = AI_DOING[b.name];
             const out = await aiRunTool(conv, tid, file, b.name, b.input || {});
-            if (!alive()) return;
+            if (conv.gone) return;
             // Pages of a file come as pictures, after the text about them.
             const content = out.images ? [{ type: 'text', text: JSON.stringify(out.out) }].concat(out.images.map((x) => ({ type: 'image', source: { type: 'base64', media_type: x.type, data: x.data } }))) : JSON.stringify(out);
             results.push({ type: 'tool_result', tool_use_id: b.id, content, ...(out.error ? { is_error: true } : {}) });
@@ -17065,17 +17190,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         aiAllBar(conv, propStart);
       }
       if (!done) throw new Error('הבקשה ארוכה מדי. נסו לחלק אותה');
-      const w = $('#aiMsgs'); w.scrollTop = w.scrollHeight;
+      if (conv === aiConv) aiDown();
     } catch (e) {
-      if (!alive()) return;
+      if (conv.gone) return;
       wait.remove();
-      aiAdd('err', aiErrText(e));
+      aiAdd('err', aiErrText(e), conv);
       // The failed turn is dropped, with its suggestions that were not handled yet, so the conversation stays valid.
       conv.hist.length = turnStart; conv.events = events.concat(conv.events);
       Object.values(conv.props).forEach((p) => { if (Number(p.id.slice(1)) > propStart && p.state === 'wait') { p.el.remove(); delete conv.props[p.id]; } });
     } finally {
-      if (alive()) { aiBusy = false; aiScreen(); }
-      wait.classList.remove('pending');
+      conv.busy = false; wait.classList.remove('pending');
+      if (conv === aiConv) aiScreen();
+      aiSettle(conv);
     }
   }
   function initAi() {
@@ -17083,7 +17209,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     $('#aiFab').addEventListener('click', () => aiShow());
     $('#aiClose').addEventListener('click', () => aiShow(false));
     $('#aiClear').addEventListener('click', aiReset);
-    $('#aiForm').addEventListener('submit', (e) => { e.preventDefault(); if (aiBusy) return; const i = $('#aiInput'); const v = i.value; i.value = ''; aiSend(v); });
+    $('#aiHistBtn').addEventListener('click', () => aiHistShow(!$('#aiPanel').classList.contains('hist')));
+    $('#aiHist').addEventListener('click', (e) => { const row = e.target.closest('[data-h]'); if (!row) return; if (e.target.closest('.ai-hdel')) aiHistDel(row.dataset.h); else aiOpenConv(row.dataset.h); });
+    $('#aiForm').addEventListener('submit', (e) => { e.preventDefault(); if (aiConv.busy) return; const i = $('#aiInput'); const v = i.value; i.value = ''; aiSend(v); });
     $('#aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#aiForm').requestSubmit(); } });
     $('#aiSuggest').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const t = b.textContent, i = $('#aiInput'); if (t.endsWith('...')) { i.value = t.slice(0, -3) + ' '; i.focus(); } else aiSend(t); });
     window.addEventListener('hashchange', () => setTimeout(aiScreen, 0));
