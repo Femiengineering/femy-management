@@ -30,6 +30,7 @@
   let rec = null; // { token, exp, scope, email }
   let client = null; // token client (hourly mode)
   let pending = null;
+  let popup = null; // Google's window, while the user approves in it
   const listeners = [];
 
   // Load the Google Identity Services library up front, so a click can open the popup right away.
@@ -53,13 +54,31 @@
   }
   function write() {
     try { if (rec) localStorage.setItem(STORE + userKey, JSON.stringify(rec)); else localStorage.removeItem(STORE + userKey); } catch (e) { /* ignore */ }
-    listeners.forEach((f) => { try { f(status()); } catch (e) { /* ignore */ } });
+    notify();
   }
+  const notify = () => listeners.forEach((f) => { try { f(status()); } catch (e) { /* ignore */ } });
+  // What another tab of the site stored for this user, or null.
+  function stored() {
+    try { return JSON.parse(localStorage.getItem(STORE + userKey) || 'null'); } catch (e) { return null; }
+  }
+  // Another tab renewed the connection, or connected again: this tab goes on with what that tab stored, and never
+  // with an old device key of its own (the server refuses it, and the good connection would be deleted with it).
+  function adopt() {
+    const o = stored();
+    if (o && (!rec || o.device !== rec.device || (o.token !== rec.token && (o.exp || 0) > (rec.exp || 0)))) { rec = o; return true; }
+    return false;
+  }
+  window.addEventListener('storage', (e) => {
+    if (!userKey || (e.key !== null && e.key !== STORE + userKey)) return;
+    const was = JSON.stringify([rec && rec.email, rec && rec.device, valid()]);
+    rec = stored(); // null: disconnected in the other tab
+    if (JSON.stringify([rec && rec.email, rec && rec.device, valid()]) !== was) notify();
+  });
 
   function init(key, email) {
     userKey = String(key || '').toLowerCase();
     hint = email || '';
-    client = null; pending = null;
+    client = null; pending = popup = null;
     read();
     if (enabled) loadGis().catch(() => {});
   }
@@ -71,6 +90,32 @@
   // The connection server could not be reached: until it answers again, the site works like the hourly mode
   // (a token straight from Google's popup), so calendar, mail and Drive keep working.
   let serverDown = false;
+  // One failed request says little (a computer that woke up, a network that changed): the connection counts as down
+  // only after the server missed several checks in a row, and it is checked until it answers. No click is needed.
+  let misses = 0, probeT = null, probing = false;
+  function serverUp() {
+    const was = misses > 0;
+    misses = 0; serverDown = false; clearTimeout(probeT); probeT = null;
+    if (was) notify();
+  }
+  function serverMissed() {
+    if (navigator.onLine !== false) misses++; // no internet at all says nothing about the server
+    else misses = Math.max(misses, 1);
+    if (misses >= 4 && !serverDown) { serverDown = true; notify(); }
+    clearTimeout(probeT);
+    probeT = setTimeout(probe, serverDown ? 30000 : 5000);
+  }
+  async function probe() {
+    if (probing || !misses) return;
+    probing = true; clearTimeout(probeT);
+    let ok = false;
+    try { await fetch(server + '/zoom/status', { cache: 'no-store', signal: limit(10000) }); ok = true; } catch (e) { /* still down */ }
+    probing = false;
+    if (ok) serverUp(); else serverMissed();
+  }
+  const limit = (ms) => (window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+  window.addEventListener('online', probe);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') probe(); });
 
   const fresh = () => !!(rec && rec.token && rec.exp > Date.now() + 60000);
   // "valid" = the site can call Google now without asking the user for anything.
@@ -90,22 +135,25 @@
 
   async function post(path, body) {
     let r;
+    const renew = path === '/token'; // safe to ask again, and must never hang: every read waits for it
     // A phone that comes back from the camera (or from the background) often fails the first requests for a
     // moment: a few more tries before giving up.
     for (let i = 0; ; i++) {
-      try { r = await fetch(server + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); break; }
-      catch (e) {
+      try {
+        r = await fetch(server + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: renew ? limit(15000) : undefined });
+        if (!renew || r.status < 500 || i >= 3) break;
+      } catch (e) {
         if (i >= 3) {
-          if (navigator.onLine !== false && !serverDown) { serverDown = true; setTimeout(() => { serverDown = false; }, 10 * 60 * 1000); listeners.forEach((f) => { try { f(status()); } catch (x) { /* ignore */ } }); }
-          throw Object.assign(new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'שרת החיבור ל-Google לא זמין. לחצו "חיבור לחשבון Google" כדי להתחבר ישירות לשעה'), { network: true, code: 'reconnect' });
+          serverMissed();
+          throw Object.assign(new Error(navigator.onLine === false ? 'אין חיבור לאינטרנט' : serverDown ? 'שרת החיבור ל-Google לא זמין. לחצו "חיבור לחשבון Google" כדי להתחבר ישירות לשעה' : 'שרת החיבור ל-Google לא ענה. האתר ממשיך לנסות לבד'), { network: true, code: serverDown ? 'reconnect' : 'server' });
         }
-        await new Promise((res) => setTimeout(res, 700 * (i + 1)));
       }
+      await new Promise((res) => setTimeout(res, 700 * (i + 1)));
     }
-    serverDown = false;
+    serverUp();
     let j = {};
     try { j = await r.json(); } catch (e) { /* ignore */ }
-    if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, code: j.error });
+    if (!r.ok) throw Object.assign(new Error(renew && r.status >= 500 ? 'חידוש החיבור ל-Google לא הצליח כרגע. נסו שוב בעוד רגע' : j.error || 'HTTP ' + r.status), { status: r.status, code: j.error });
     return j;
   }
   function keep(j, extra) {
@@ -122,11 +170,23 @@
     if (!userKey) return Promise.reject(new Error('לא מחובר למערכת'));
     if (fresh()) return Promise.resolve(rec.token);
     if (pending) return pending;
+    if (adopt() && fresh()) return Promise.resolve(rec.token);
     if (persistent && !serverDown && rec && rec.device) {
       const device = rec.device;
-      pending = post('/token', { device }).then((j) => { pending = null; return keep(j); }, (e) => {
-        pending = null;
-        if (e.status === 401) { mailWipe(); rec = null; write(); e.message = 'החיבור ל-Google בוטל. לחצו "חיבור לחשבון Google" כדי להתחבר מחדש'; e.code = 'reconnect'; }
+      const mine = pending = post('/token', { device }).then((j) => {
+        if (pending === mine) pending = null;
+        if (rec && rec.device === device) return keep(j);
+        // Disconnected, or connected again, while the answer was on its way: it belongs to the old connection.
+        if (rec) return token();
+        throw Object.assign(new Error('החיבור ל-Google נותק'), { code: 'reconnect' });
+      }, (e) => {
+        if (pending === mine) pending = null;
+        if (e.status === 401) {
+          const o = stored(); // connected again in another tab: go on with that connection
+          if (o && o.device && o.device !== device) rec = o;
+          if (rec && rec.device && rec.device !== device) return token();
+          mailWipe(); rec = null; write(); e.message = 'החיבור ל-Google בוטל. לחצו "חיבור לחשבון Google" כדי להתחבר מחדש'; e.code = 'reconnect';
+        }
         throw e;
       });
       return pending;
@@ -145,16 +205,17 @@
   function connect() {
     if (!enabled) return token();
     if (gisMissing()) return notReady();
-    if (pending) return pending;
-    pending = new Promise((resolve, reject) => {
-      const fail = (e) => { pending = null; reject(e); };
+    if (popup) return popup; // a silent renewal that is under way does not hold back the user's click
+    popup = pending = new Promise((resolve, reject) => {
+      const done = () => { popup = pending = null; };
+      const fail = (e) => { done(); reject(e); };
       if (persistent && !serverDown) {
         // Authorization code flow: the server trades the code for a long-lived refresh token.
         const cc = google.accounts.oauth2.initCodeClient({
           client_id: cfg.clientId, scope: SCOPES.join(' '), ux_mode: 'popup', include_granted_scopes: true, login_hint: hintFor(),
           callback: (r) => {
             if (!r || r.error || !r.code) { fail(Object.assign(new Error(r && (r.error_description || r.error) || 'החיבור נכשל'), { code: r && r.error })); return; }
-            post('/exchange', { code: r.code }).then((j) => { pending = null; resolve(keep(j, { device: j.device })); }, (e) => {
+            post('/exchange', { code: r.code }).then((j) => { done(); resolve(keep(j, { device: j.device })); }, (e) => {
               if (e.code === 'no_refresh_token') { e.message = 'עוד שלב אחד: לחצו שוב על "חיבור לחשבון Google" ואשרו את כל ההרשאות'; e.code = 'retry'; }
               fail(e);
             });
@@ -167,7 +228,7 @@
       if (!client) client = google.accounts.oauth2.initTokenClient({ client_id: cfg.clientId, scope: SCOPES.join(' '), include_granted_scopes: true, callback: () => {} });
       client.callback = async (r) => {
         if (!r || r.error || !r.access_token) { fail(Object.assign(new Error(r && (r.error_description || r.error) || 'החיבור נכשל'), { code: r && r.error })); return; }
-        pending = null;
+        done();
         keep(r);
         if (!rec.email) {
           try { rec.email = (await (await api(null, 'https://gmail.googleapis.com/gmail/v1/users/me/profile')).json()).emailAddress || ''; write(); } catch (e) { /* not fatal */ }
@@ -215,7 +276,7 @@
     return wiped; // the page reloads after this: wait for it, so the kept mail list is really gone
   }
 
-  async function api(tok, url, opts) {
+  async function api(tok, url, opts, again) {
     const t = tok || (rec && rec.token);
     let r;
     for (let i = 0; ; i++) {
@@ -225,7 +286,12 @@
         await new Promise((res) => setTimeout(res, 700 * (i + 1)));
       }
     }
-    if (r.status === 401 && rec) { rec.exp = 0; write(); }
+    if (r.status === 401 && rec) {
+      if (rec.token === t) rec.exp = 0; // not a newer token that came meanwhile
+      // Google ended the token early: a new one from the server and one more try, without bothering the user.
+      if (!again && silent()) return api(await token(), url, opts, true);
+      write();
+    }
     if (!r.ok) {
       let msg = '';
       try { msg = (await r.json()).error.message; } catch (e) { /* ignore */ }
@@ -886,7 +952,9 @@
   }
   // Adds / removes labels on conversations (archive, read, star, spam, a label...).
   async function modify(ids, add, remove) {
-    await pool([].concat(ids), 6, (id) => json(GM + '/threads/' + encodeURIComponent(id) + '/modify', { method: 'POST', headers: JH, body: JSON.stringify({ addLabelIds: add || [], removeLabelIds: remove || [] }) }));
+    let err = null; // pool gives null for what failed: told to the caller, so a refused change isn't shown as done
+    const out = await pool([].concat(ids), 6, (id) => json(GM + '/threads/' + encodeURIComponent(id) + '/modify', { method: 'POST', headers: JH, body: JSON.stringify({ addLabelIds: add || [], removeLabelIds: remove || [] }) }).catch((e) => { err = e; throw e; }));
+    if (out.includes(null)) throw err;
   }
   async function modifyMessage(id, add, remove) { return json(GM + '/messages/' + encodeURIComponent(id) + '/modify', { method: 'POST', headers: JH, body: JSON.stringify({ addLabelIds: add || [], removeLabelIds: remove || [] }) }); }
   async function trashThreads(ids) { await pool([].concat(ids), 6, (id) => json(GM + '/threads/' + encodeURIComponent(id) + '/trash', { method: 'POST' })); }
