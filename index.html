@@ -2135,18 +2135,18 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 /* A mail is being written on a page that shows files: the two stand side by side, so no file is under the window.
    It follows the window itself: closed, minimized or sent, the files take the whole width again. */
 .main { transition: padding-inline-end .2s ease; }
+@media screen and (min-width: 901px) { .main { padding-inline-end: var(--fpside, var(--cwside, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .main { transition: none; } }
 @media screen and (min-width: 1101px) {
   body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.mb-dock > .mb-cw:not(.min)) {
     --cw: min(540px, 40vw); --cwside: calc(var(--cw) + 16px);
-    .main { padding-inline-end: var(--cwside); }
     /* Several mails share the height, one above the other. */
     .mb-dock { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 8px; width: var(--cw); height: calc(100vh - 12px); }
     .mb-cw:not(.full) { width: 100%; }
     .mb-cw:not(.min):not(.full) { flex: 1 1 0; height: auto; min-height: 0; }
     .mb-cw.min { flex: 0 0 40px; }
     /* What opens from the left edge opens beside the mail. */
-    .fpv.show { --fpvl: var(--cwside); left: var(--cwside); width: min(560px, 40vw, calc(100vw - var(--cwside))); }
+    .fpv.show { --fpvl: var(--cwside); left: var(--cwside); width: var(--fpw, min(560px, 40vw, calc(100vw - var(--cwside)))); }
     .ai-fab { left: calc(var(--cwside) + 20px); }
     .ai-panel { left: calc(var(--cwside) + 8px); }
   }
@@ -2159,6 +2159,48 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
   body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.mb-dock > .mb-cw:not(.min)) .main .dtiles.fx.dlist {
     > .dl-head, > .dtile, > .dfile { grid-template-columns: 22px 24px minmax(0, 1fr) 100px; }
     .dl-type, .dl-size, > .dl-head > :nth-child(5), > .dl-head > :nth-child(6) { display: none; }
+  }
+}
+/* The file preview is open on a page that shows files: it stands beside them in the same way, next to the mail or the assistant
+   when they are open too. --fpl, the preview's distance from the left edge, is set only where there is room for all of them
+   (the menu 230px, the files 300px, the preview 320px); without it --fpw and --fpside are not valid, and the preview opens over the page. */
+@media screen and (min-width: 901px) {
+  body:has(.fpv.show) {
+    --fpwant: min(560px, 40vw);
+    --fpw: clamp(320px, var(--fpwant), calc(100vw - 530px - var(--fpl)));
+    --fpside: calc(var(--fpl) + var(--fpw));
+  }
+  body:has(.fpv.fpv-half.show) { --fpwant: 50vw; }
+  body:has(.fpv.sized.show) { --fpwant: var(--fpvw); }
+  body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.fpv.show):not(.ai-open, :has(.mb-dock > .mb-cw:not(.min))) { --fpl: 0px; }
+  body:has(.fpv.sizing) .main { transition: none; }
+}
+@media screen and (min-width: 1250px) {
+  body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.fpv.show) {
+    &.ai-open { --fpl: 388px; }
+    &:has(.mb-dock > .mb-cw:not(.min)) { --cw: min(540px, 40vw, 100vw - 866px); --fpl: var(--cwside); }
+  }
+}
+@media screen and (min-width: 901px) {
+  body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.fpv.show) {
+    .fpv.show { width: var(--fpw, min(560px, 40vw)); }
+    .fpv.sized.show { width: var(--fpw, clamp(320px, var(--fpvw), calc(100vw - var(--fpvl, 0px) - 40px))) !important; }
+    .topbar { flex-wrap: wrap; }
+    .top-logo { height: 64px; }
+    /* A narrow details list keeps the name and the date, and a very narrow one only the name. */
+    .main :has(> .dtiles.fx.dlist) { container: fxlist / inline-size; }
+  }
+  @container fxlist (max-width: 640px) {
+    .dtiles.fx.dlist {
+      > .dl-head, > .dtile, > .dfile { grid-template-columns: 22px 24px minmax(0, 1fr) 90px; }
+      .dl-type, .dl-size, > .dl-head > :nth-child(5), > .dl-head > :nth-child(6) { display: none; }
+    }
+  }
+  @container fxlist (max-width: 380px) {
+    .dtiles.fx.dlist {
+      > .dl-head, > .dtile, > .dfile { grid-template-columns: 22px 24px minmax(0, 1fr); }
+      .dl-date, > .dl-head > :nth-child(4) { display: none; }
+    }
   }
 }
 .file-ghost { position: fixed; z-index: 100000; pointer-events: none; max-width: 280px; padding: 6px 12px; border-radius: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92; }
@@ -9828,6 +9870,8 @@ html.fm-lock { overflow: hidden; }
     if (!t) { toast(msg); return; }
     t.textContent = msg; t.classList.add('show'); clearTimeout(fpvToastT); fpvToastT = setTimeout(() => t.classList.remove('show'), 3200);
   }
+  // The preview stands beside the files (see --fpside in the styles), and does not cover them.
+  const fpvBeside = () => { const el = $('#filePreview'); return !!el && el.classList.contains('show') && !!getComputedStyle(document.body).getPropertyValue('--fpside').trim(); };
   function filePreviewEl() {
     fpv.win = null; // a panel on the left of the page (previewWindow() opened it in its own window)
     let el = $('#filePreview');
@@ -9837,21 +9881,26 @@ html.fm-lock { overflow: hidden; }
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.classList.contains('show')) closeFilePreview(); });
     window.addEventListener('hashchange', () => closeFilePreview());
     // A click anywhere outside the panel closes it (except on a file that opens a preview, which replaces it,
-    // and on windows and messages opened from the panel: a new mail, a dialog, a toast).
+    // and on windows and messages opened from the panel: a new mail, a dialog, a toast). Beside the files it stays open
+    // while the person works in them: they would move under the pointer in the middle of the click.
     document.addEventListener('pointerdown', (e) => {
       if (!el.classList.contains('show') || el.contains(e.target)) return;
       if (e.target.closest && e.target.closest('[data-file],[data-fpv],[data-pdfpv],[data-fi],.mr-file,.mb-file,.mb-cw,.mb-dlg,.mb-menu,.modal,.modal-bg,.toast,.ai-panel,.ai-fab,.ff,.ffs-bg')) return;
+      if (e.target.closest && e.target.closest('.main,.fmenu') && fpvBeside()) return;
       closeFilePreview();
     }, true);
     return el;
   }
+  // The files make room for the panel and move: the chosen one stays in sight.
+  const fpvKeepRow = (row) => { if (row) setTimeout(() => { if (fpv.row === row && fpvBeside()) row.scrollIntoView({ block: 'nearest' }); }, 260); };
   // The panel's right edge: dragged with the mouse (or a finger) it changes the width, which is kept in this browser for
   // every file. A double click goes back to the usual width; the arrow keys work too. Called after each drawing of the panel.
   const FPV_W_KEY = 'femy-preview-width';
   function fpvGrip(el) {
     const set = (w) => {
       el.classList.toggle('sized', !!w);
-      if (w) el.style.setProperty('--fpvw', Math.round(w) + 'px'); else el.style.removeProperty('--fpvw');
+      const root = document.documentElement.style; // on the page, since the files beside the panel follow its width
+      if (w) root.setProperty('--fpvw', Math.round(w) + 'px'); else root.removeProperty('--fpvw');
     };
     const keep = (w) => { try { if (w) localStorage.setItem(FPV_W_KEY, String(Math.round(w))); else localStorage.removeItem(FPV_W_KEY); } catch (e) {} };
     const width = () => el.getBoundingClientRect().width;
@@ -9937,6 +9986,7 @@ html.fm-lock { overflow: hidden; }
       ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: שליחת הקובץ עצמו בוואטסאפ' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
     fpvGrip(el);
     requestAnimationFrame(() => el.classList.add('show'));
+    fpvKeepRow(row);
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     $('[data-fpai]', el).addEventListener('click', () => aiShow(true)); aiScreen();
     const doc = el.ownerDocument;
@@ -10681,6 +10731,7 @@ html.fm-lock { overflow: hidden; }
         <div class="mfv-bar" hidden><button type="button" data-fvz="0.8" title="הקטנה" aria-label="הקטנה">−</button><button type="button" data-fvz="0" title="התאמה לרוחב החלון"></button><button type="button" data-fvz="1.25" title="הגדלה (גם Ctrl + גלגלת, או לחיצה כפולה)" aria-label="הגדלה">+</button><span class="mfv-num"></span></div></div>`;
     fpvGrip(el);
     requestAnimationFrame(() => el.classList.add('show'));
+    fpvKeepRow(row);
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     $('[data-fpai]', el).addEventListener('click', () => aiShow(true)); aiScreen();
     const body = $('.mfv-main', el);
@@ -10844,7 +10895,7 @@ html.fm-lock { overflow: hidden; }
     S.bar = () => {
       let b = $(':scope > .pick-bar', box);
       box.classList.toggle('picking', sel.size > 1);
-      if (sel.size > 1) { const pv = $('#filePreview'); if (pv && pv.classList.contains('show')) closeFilePreview(); }
+      if (sel.size > 1) { const pv = $('#filePreview'); if (pv && pv.classList.contains('show') && !fpvBeside()) closeFilePreview(); }
       if (sel.size < 2) { if (b) b.remove(); return; }
       if (!b) { b = document.createElement('div'); b.className = 'pick-bar'; box.appendChild(b); }
       const all = S.list();
@@ -10928,7 +10979,7 @@ html.fm-lock { overflow: hidden; }
   // Clicks, keys, the right-click menu and drag selection of one list (bound once; the list's rows change).
   function fileListEvents(box) {
     const S = () => box._fp;
-    const closePv = () => { const pv = $('#filePreview'); if (pv && pv.classList.contains('show')) closeFilePreview(); };
+    const closePv = () => { const pv = $('#filePreview'); if (pv && pv.classList.contains('show') && !fpvBeside()) closeFilePreview(); };
     box.addEventListener('mousedown', () => { fpActive = box; }, true);
     box.addEventListener('click', (e) => {
       const s = S(); if (!s) return;
