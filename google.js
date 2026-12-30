@@ -886,7 +886,9 @@
   }
   // Adds / removes labels on conversations (archive, read, star, spam, a label...).
   async function modify(ids, add, remove) {
-    await pool([].concat(ids), 6, (id) => json(GM + '/threads/' + encodeURIComponent(id) + '/modify', { method: 'POST', headers: JH, body: JSON.stringify({ addLabelIds: add || [], removeLabelIds: remove || [] }) }));
+    let err = null; // pool gives null for what failed: told to the caller, so a refused change isn't shown as done
+    const out = await pool([].concat(ids), 6, (id) => json(GM + '/threads/' + encodeURIComponent(id) + '/modify', { method: 'POST', headers: JH, body: JSON.stringify({ addLabelIds: add || [], removeLabelIds: remove || [] }) }).catch((e) => { err = e; throw e; }));
+    if (out.includes(null)) throw err;
   }
   async function modifyMessage(id, add, remove) { return json(GM + '/messages/' + encodeURIComponent(id) + '/modify', { method: 'POST', headers: JH, body: JSON.stringify({ addLabelIds: add || [], removeLabelIds: remove || [] }) }); }
   async function trashThreads(ids) { await pool([].concat(ids), 6, (id) => json(GM + '/threads/' + encodeURIComponent(id) + '/trash', { method: 'POST' })); }
