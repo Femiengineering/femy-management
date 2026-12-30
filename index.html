@@ -9809,6 +9809,7 @@ html.fm-lock { overflow: hidden; }
       <div class="fpv-acts">
         ${IS_MOBILE ? `<a class="btn primary" href="${esc(driveFileUrl(f))}" target="_blank" rel="noopener">📄 פתיחה</a>` : `<button type="button" class="btn primary" data-fpopen title="${local ? 'פותח את הקובץ מ-Google Drive למחשב, בתוכנה שלו (Word, Excel, Acrobat, AutoCAD...)' : 'פותח את הקובץ בתוכנה שלו במחשב (Acrobat, Word, Excel...). בפעם הראשונה צריך התקנה חד-פעמית קטנה'}">🖥 פתיחה${local ? '' : ' במחשב'}</button>`}
         ${local ? '<button type="button" class="btn" data-fpdir title="פותח בסייר הקבצים את התיקייה שבה הקובץ נמצא">📂 התיקייה במחשב</button>' : ''}
+        ${driveFillKind(f) ? `<button type="button" class="btn" data-fpfill title="${DRIVE_FILL_TIP}">✍️ ערוך/מלא</button>` : ''}
         <button type="button" class="btn" data-fpai title="Claude קורא את הקובץ: סיכום, חיפוש ושאלות">✨ Claude</button>
         <button type="button" class="btn" data-fpdown title="הורדת עותק של הקובץ">⬇ הורדה</button>
         ${GOOGLE && f.id ? '<button type="button" class="btn" data-fpren title="שינוי שם הקובץ ב-Google Drive">✏️ שינוי שם</button>' : ''}
@@ -9825,6 +9826,8 @@ html.fm-lock { overflow: hidden; }
     $('[data-fpai]', el).addEventListener('click', () => aiShow(true)); aiScreen();
     const doc = el.ownerDocument;
     const ob = $('[data-fpopen]', el); if (ob) ob.addEventListener('click', () => openFileLocal(f, false, undefined, doc));
+    const fill = $('[data-fpfill]', el);
+    if (fill) fill.addEventListener('click', async () => { fill.disabled = true; try { await openDriveFill(f, parts); } finally { fill.disabled = false; } });
     $('[data-fpdown]', el).addEventListener('click', () => downloadDriveFile(f));
     const rn = $('[data-fpren]', el); if (rn) rn.addEventListener('click', () => renameFile(f));
     $('[data-fpmail]', el).addEventListener('click', () => shareFileMail(f));
@@ -10267,15 +10270,15 @@ html.fm-lock { overflow: hidden; }
   const isWordFile = (f) => /\.docx?$/i.test(f.name || '') || (/msword|wordprocessingml\.document/i.test(f.mime || '') && !/\.[a-z0-9]{2,5}$/i.test(f.name || ''));
   // A Word file is shown (and filled) as the PDF that Google makes of it: a temporary copy in the user's Drive, that is
   // deleted right after. The PDFs already made are kept while the page is open.
+  async function wordToPdf(name, b) {
+    const tmp = await G.drive.save('זמני - PDF ' + Date.now(), new Blob([b], { type: mimeOfName(/\.[a-z0-9]+$/i.test(name) ? name : name + '.docx') }), null, null, { gdoc: true });
+    try { return new Blob([await G.drive.exportFile(tmp.id, 'application/pdf')], { type: 'application/pdf' }); }
+    finally { G.drive.remove(tmp.id).catch(() => {}); }
+  }
   const wordPdfs = new WeakMap();
   function wordPdf(m, f) {
     if (wordPdfs.has(f)) return wordPdfs.get(f);
-    const p = (async () => {
-      const b = await mailBlob(m, f);
-      const tmp = await G.drive.save('זמני - PDF ' + Date.now(), new Blob([b], { type: mimeOfName(/\.[a-z0-9]+$/i.test(f.name) ? f.name : f.name + '.docx') }), null, null, { gdoc: true });
-      try { return new Blob([await G.drive.exportFile(tmp.id, 'application/pdf')], { type: 'application/pdf' }); }
-      finally { G.drive.remove(tmp.id).catch(() => {}); }
-    })();
+    const p = mailBlob(m, f).then((b) => wordToPdf(f.name, b));
     wordPdfs.set(f, p); p.catch(() => wordPdfs.delete(f));
     return p;
   }
@@ -10311,6 +10314,56 @@ html.fm-lock { overflow: hidden; }
         closeFilePreview();
         mbReply(m, 'reply', { text: 'מצורף הקובץ לאחר מילוי.\n', fwdFiles: [{ name: r.name, blob: r.blob, size: r.blob.size }], draftNow: true });
       } });
+  }
+  // ---------- Filling a file of the files explorer ----------
+  // The same window, for a file in Drive. What is saved is a new file beside the original, which is never changed.
+  const DRIVE_FILL_TIP = 'הקלדה, סימונים וחתימה על הקובץ. נשמר כקובץ חדש באותה תיקייה, והמקור לא משתנה';
+  // 'pdf', 'image', 'word' (also a Google Doc: both are filled as a PDF), or '' for a file that can't be filled.
+  function driveFillKind(f) {
+    if (!GOOGLE) return '';
+    const g = gKind(f), n = f.name || '', m = fileMime(f);
+    if (g) return g === 'document' ? 'word' : '';
+    if (/pdf/i.test(m) || /\.pdf$/i.test(n)) return 'pdf';
+    if (/^image\/(jpeg|png|webp|gif|bmp)$/i.test(m)) return 'image';
+    return isWordFile({ name: n, mime: m }) ? 'word' : '';
+  }
+  async function driveSignIn() { if (!G.valid() || !G.silent() || G.status().driveWrite === false) await G.connect(); else await G.token(); }
+  // parts: the file's path under the projects folder, when it is known (as in openFilePreview).
+  async function openDriveFill(f, parts) {
+    const kind = driveFillKind(f); if (!kind) return;
+    let b = null;
+    try {
+      await driveSignIn();
+      toast(kind === 'word' ? 'ממיר את הקובץ ל-PDF למילוי...' : 'פותח את הקובץ למילוי...', 15000);
+      if (gKind(f)) b = await gdocPdf(f.id);
+      else { b = await G.drive.readBlob(f.id); if (kind === 'word') b = await wordToPdf(f.name, b); }
+      b = new Blob([b], { type: kind === 'image' ? fileMime(f) : 'application/pdf' });
+    } catch (x) { toast('הקובץ לא נטען: ' + gErr(x), 5000); return; }
+    toast('הקובץ מוכן למילוי', 1200);
+    window.FemyFill.open({ blob: b, name: f.name, pdf: kind !== 'image', pdfjs: loadPdfjs, store: signStore, download: downloadBlob, err: gErr,
+      sendLabel: '💾 שמירה ב-Drive', sending: 'שומר ב-Drive...', closeAsk: 'לסגור בלי לשמור?', closeTip: 'סגירה בלי לשמור',
+      send: async (r) => {
+        await driveSignIn();
+        const folder = ((await G.drive.meta(f.id, 'id,parents')).parents || [])[0] || null; // none: a file only shared with the user
+        // Filling a filled file again: "- מלא (2)", not "- מלא - מלא". A file that is already there is not written over.
+        const [, base, ext] = r.name.replace(/ - מלא(?: \(\d+\))?( - מלא\.\w+)$/, '$1').match(/^(.*)(\.\w+)$/s);
+        const there = folder ? new Set((await G.drive.search(`'${folder}' in parents and trashed=false`, 'name')).map((x) => x.name)) : new Set();
+        let name = base + ext; for (let i = 2; there.has(name); i++) name = `${base} (${i})${ext}`;
+        const made = await G.drive.save(name, r.blob, null, folder);
+        if (folder) folderLists.delete(folder);
+        Object.keys(pdIndex).forEach((k) => { if (!pdIndex[k].running) delete pdIndex[k]; }); // the search finds the new file too
+        const path = made.inFolder && parts ? Promise.resolve(parts).then((l) => l && l.slice(0, -1).concat([name])) : null;
+        refreshFilesPage();
+        openFilePreview({ id: made.id, name, mimeType: r.blob.type, webViewLink: made.webViewLink, size: r.blob.size, modifiedTime: new Date().toISOString() }, path, null);
+        toast(made.inFolder ? `נשמר באותה תיקייה: "${name}"` : `אין הרשאה לשמור בתיקייה של הקובץ. "${name}" נשמר בתיקייה "פמי הנדסה - מערכת ניהול"`, 5000);
+      } });
+  }
+  // The files list on the screen is read again, at the same place on the page.
+  function refreshFilesPage() {
+    if (!['project', 'folder', 'drive'].includes(currentView()) || !$('.g-file[data-fi]', content())) return;
+    const c = content(), y = window.scrollY;
+    c.style.minHeight = c.offsetHeight + 'px'; render(); window.scrollTo(0, y);
+    setTimeout(() => { c.style.minHeight = ''; }, 4000);
   }
   const mailCanPreview = (f) => (GOOGLE && isWordFile(f)) || /pdf/i.test(f.mime || '') || /\.pdf$/i.test(f.name || '') || (/^image\//i.test(f.mime || '') && !/dwg|dxf/i.test(f.mime));
   // The file itself inside the panel: a PDF (its pages, drawn with pdf.js) or an image. It is moved in every direction
@@ -10791,6 +10844,7 @@ html.fm-lock { overflow: hidden; }
       if (one) {
         html += add('📂 פתיחה', () => openOneLocal(one.en), 'Enter');
         html += add('👁 תצוגה מקדימה', () => openFilePreview(one.f, enParts(one.en), one.en && $$('.g-file[data-fi]', box).find((r) => r._en === one.en)));
+        if (driveFillKind(one.f)) html += add('✍️ ערוך/מלא', () => openDriveFill(one.f, enParts(one.en)));
         if (!gKind(one.f)) html += add('📁 פתיחת התיקייה שמכילה את הקובץ', () => openContainingFolder(one.en));
       } else html += add(`📂 פתיחה (${list.length} קבצים)`, () => openFilesLocal(list), 'Enter');
       html += sep;
@@ -18528,7 +18582,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       </div>
       <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
         <h2>חתימות</h2>
-        <p>תמונות חתימה שמורות, לבחירה בכל פעם שממלאים קובץ ממייל. חתימה "לכל המשתמשים" נשמרת בתיקייה המשותפת ב-Drive, וחתימה "רק שלי" ב-Drive האישי.</p>
+        <p>תמונות חתימה שמורות, לבחירה בכל פעם שממלאים קובץ, ממייל או מהקבצים. חתימה "לכל המשתמשים" נשמרת בתיקייה המשותפת ב-Drive, וחתימה "רק שלי" ב-Drive האישי.</p>
         <div class="row"><button class="btn primary" id="signsBtn">✍️ ניהול חתימות</button></div>
       </div>
       <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">

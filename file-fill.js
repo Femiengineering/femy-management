@@ -2,7 +2,7 @@
 // The file is shown page by page, and what is added lies over it. Saving writes the additions into the PDF itself
 // (pdf-lib), so the original pages stay sharp and their text stays text. A PDF that can't be written into (protected,
 // or an unusual form) is saved as pictures of its pages. The original file is never changed.
-// Used by index.html (openMailFill). window.FemyFill = { open, signs }.
+// Used by index.html (openMailFill, openDriveFill). window.FemyFill = { open, signs }.
 (function () {
   'use strict';
   const COLORS = ['#111111', '#1a3fb0', '#d32f2f'];
@@ -167,18 +167,19 @@
 
   // ---------- The window ----------
   // o: { blob, name, pdf (else a picture), pdfjs() -> the library, store (the signatures, see signs), send(file) -> false
-  // when it was not taken, download(name, blob), err(e) -> text }. One window at a time.
+  // when it was not taken (or a promise), download(name, blob), err(e) -> text, and the words of the window when it is not
+  // for a mail: sendLabel, sending, closeAsk, closeTip }. One window at a time.
   async function open(o) {
     style();
     if (document.querySelector('.ff')) return;
     const el = document.createElement('div'); el.className = 'ff'; el.dataset.tool = 'text';
-    el.innerHTML = `<div class="ff-bar ff-top"><span class="ff-name">✍️ מילוי: ${esc(o.name)}</span><button type="button" data-z="0.8" title="הקטנה" aria-label="הקטנה">−</button><button type="button" data-z="1.25" title="הגדלה" aria-label="הגדלה">+</button><button type="button" data-ffclose title="סגירה בלי לשלוח">✕</button></div>
+    el.innerHTML = `<div class="ff-bar ff-top"><span class="ff-name">✍️ מילוי: ${esc(o.name)}</span><button type="button" data-z="0.8" title="הקטנה" aria-label="הקטנה">−</button><button type="button" data-z="1.25" title="הגדלה" aria-label="הגדלה">+</button><button type="button" data-ffclose title="${esc(o.closeTip || 'סגירה בלי לשלוח')}">✕</button></div>
       <div class="ff-bar">${TOOLS.map(([t, i, l, h]) => `<button type="button" data-t="${t}" title="${h}">${i}<span class="ff-l"> ${l}</span></button>`).join('')}
         <span class="ff-sep"></span><button type="button" data-sz="-1" title="הקטנת הכתב או הסימון" aria-label="הקטנת הכתב">א−</button><button type="button" data-sz="1" title="הגדלת הכתב או הסימון" aria-label="הגדלת הכתב">א+</button>
         <span class="ff-sep"></span>${COLORS.map((c, i) => `<button type="button" class="ff-c" data-c="${c}" style="background:${c}" title="${['שחור', 'כחול', 'אדום'][i]}" aria-label="${['שחור', 'כחול', 'אדום'][i]}"></button>`).join('')}
         <span class="ff-sep"></span><button type="button" data-undo title="מחיקת מה שנוסף אחרון">↶ בטל</button></div>
       <div class="ff-stage"><div class="ff-wait">טוען את הקובץ...</div></div>
-      <div class="ff-bar ff-bot"><button type="button" class="ff-pri" data-send disabled>✉ שליחה חזרה</button><button type="button" data-dl disabled>⬇ הורדה</button><span class="ff-hint"></span></div>`;
+      <div class="ff-bar ff-bot"><button type="button" class="ff-pri" data-send disabled>${esc(o.sendLabel || '✉ שליחה חזרה')}</button><button type="button" data-dl disabled>⬇ הורדה</button><span class="ff-hint"></span></div>`;
     document.body.appendChild(el);
     const $ = (s) => el.querySelector(s), $$ = (s) => Array.from(el.querySelectorAll(s));
     const stage = $('.ff-stage');
@@ -190,7 +191,7 @@
     let clean = state();
     const close = (sure) => {
       if (busy || dead) return;
-      if (!sure && state() !== clean && !confirm('לסגור בלי לשלוח? מה שמילאתם על הקובץ לא יישמר.')) return;
+      if (!sure && state() !== clean && !confirm((o.closeAsk || 'לסגור בלי לשלוח?') + ' מה שמילאתם על הקובץ לא יישמר.')) return;
       dead = true; clearTimeout(drawT); window.removeEventListener('keydown', key, true); window.removeEventListener('resize', onSize);
       if (io) io.disconnect(); if (doc) doc.destroy();
       document.querySelectorAll('.ffs-bg').forEach((x) => x.remove()); el.remove();
@@ -374,7 +375,7 @@
       let ok = false;
       try {
         const r = await result(), now = state();
-        if (send) ok = o.send(r) !== false; else { o.download(r.name, r.blob); clean = now; }
+        if (send) { if (o.sending) hint(o.sending); ok = (await o.send(r)) !== false; } else { o.download(r.name, r.blob); clean = now; }
         hint(send ? '' : 'הקובץ המלא ירד');
       } catch (e) { console.warn('fill', e); hint('הקובץ לא נשמר: ' + o.err(e), true); }
       busy = false; $('[data-send]').disabled = $('[data-dl]').disabled = false;
