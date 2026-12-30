@@ -1523,7 +1523,7 @@ details[open]::details-content { height: auto; opacity: 1; }
 body:has(.fpv.show) .ai-panel { z-index: 56; }
 @media (min-width: 901px) {
   body:has(.fpv.show) .ai-panel { left: 8px; top: 8px; bottom: 16px; width: 372px; height: auto; max-height: none; }
-  body.ai-open .fpv.show { left: 388px; width: min(560px, calc(100vw - 396px)); }
+  body.ai-open .fpv.show { --fpvl: 388px; left: 388px; width: min(560px, calc(100vw - 396px)); }
   body.ai-open .fpv.fpv-half.show { width: calc(75vw - 388px); min-width: 420px; }
 }
 .ai-all { align-self: center; }
@@ -1797,6 +1797,16 @@ body:has(.fmenu) .dtiles.fx > .dtile.menu-on { background: #cce8ff; border-color
 .fpv.show { transform: none; }
 .fpv.fpv-half { width: 50vw; } /* a mail attachment: half the screen */
 @media (max-width: 900px) { .fpv, .fpv.fpv-half { width: 100%; } }
+/* Its right edge is dragged to change the width (see fpvGrip). The handle is outside the panel, so it never covers a file's scroll bar. */
+.fpv-grip { display: none; }
+@media (min-width: 901px) {
+  .fpv.sized, .fpv.sized.show { width: clamp(320px, var(--fpvw), calc(100vw - var(--fpvl, 0px) - 40px)) !important; min-width: 0 !important; }
+  .fpv.show .fpv-grip { display: flex; align-items: center; justify-content: center; position: absolute; top: 0; bottom: 0; right: -12px; width: 14px; cursor: ew-resize; touch-action: none; z-index: 3; outline: none; }
+  .fpv-grip::before { content: ''; width: 6px; height: 56px; border-radius: 3px; background: #8a94a3; box-shadow: 0 0 0 1px #fff; transition: background .15s, height .15s; }
+  .fpv-grip:hover::before, .fpv-grip:focus-visible::before, .fpv.sizing .fpv-grip::before { background: var(--primary); height: 88px; }
+  .fpv.sizing { user-select: none; -webkit-user-select: none; }
+  .fpv.sizing iframe { pointer-events: none; }
+}
 .fpv-head { display: flex; gap: 8px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 .fpv-head img { width: 18px; height: 18px; flex-shrink: 0; }
 .fpv-title { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
@@ -2136,7 +2146,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     .mb-cw:not(.min):not(.full) { flex: 1 1 0; height: auto; min-height: 0; }
     .mb-cw.min { flex: 0 0 40px; }
     /* What opens from the left edge opens beside the mail. */
-    .fpv.show { left: var(--cwside); width: min(560px, 40vw, calc(100vw - var(--cwside))); }
+    .fpv.show { --fpvl: var(--cwside); left: var(--cwside); width: min(560px, 40vw, calc(100vw - var(--cwside))); }
     .ai-fab { left: calc(var(--cwside) + 20px); }
     .ai-panel { left: calc(var(--cwside) + 8px); }
   }
@@ -9834,6 +9844,40 @@ html.fm-lock { overflow: hidden; }
     }, true);
     return el;
   }
+  // The panel's right edge: dragged with the mouse (or a finger) it changes the width, which is kept in this browser for
+  // every file. A double click goes back to the usual width; the arrow keys work too. Called after each drawing of the panel.
+  const FPV_W_KEY = 'femy-preview-width';
+  function fpvGrip(el) {
+    const set = (w) => {
+      el.classList.toggle('sized', !!w);
+      if (w) el.style.setProperty('--fpvw', Math.round(w) + 'px'); else el.style.removeProperty('--fpvw');
+    };
+    const keep = (w) => { try { if (w) localStorage.setItem(FPV_W_KEY, String(Math.round(w))); else localStorage.removeItem(FPV_W_KEY); } catch (e) {} };
+    const width = () => el.getBoundingClientRect().width;
+    let w0 = 0; try { w0 = Number(localStorage.getItem(FPV_W_KEY)) || 0; } catch (e) {}
+    set(w0); el.classList.remove('sizing');
+    const g = document.createElement('div'); g.className = 'fpv-grip'; g.tabIndex = 0;
+    g.setAttribute('role', 'separator'); g.setAttribute('aria-orientation', 'vertical'); g.setAttribute('aria-label', 'שינוי רוחב החלון');
+    g.title = 'גרירה: שינוי רוחב החלון · לחיצה כפולה: חזרה לרוחב הרגיל';
+    let drag = null;
+    g.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault(); drag = { x: e.clientX, w: width(), moved: false };
+      g.setPointerCapture(e.pointerId); el.classList.add('sizing');
+    });
+    g.addEventListener('pointermove', (e) => {
+      if (!drag || (!drag.moved && Math.abs(e.clientX - drag.x) < 3)) return;
+      drag.moved = true; set(Math.max(1, drag.w + e.clientX - drag.x));
+    });
+    const end = () => { if (!drag) return; const m = drag.moved; drag = null; el.classList.remove('sizing'); if (m) { const w = width(); set(w); keep(w); } };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => g.addEventListener(n, end));
+    g.addEventListener('dblclick', () => { set(0); keep(0); });
+    g.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+      e.preventDefault(); set(Math.max(1, width() + d * 40)); const w = width(); set(w); keep(w);
+    });
+    el.appendChild(g);
+  }
   function closeFilePreview() {
     if (fpv.win) { try { fpv.win.close(); } catch (e) {} fpv.win = null; }
     const el = $('#filePreview'); if (!el) return;
@@ -9890,6 +9934,7 @@ html.fm-lock { overflow: hidden; }
       ${meta ? `<div class="fpv-meta">${esc(meta)}</div>` : ''}
       <div class="fpv-body"><div class="hint">טוען תצוגה מקדימה...</div></div>
       ${IS_MOBILE ? '' : `<details class="fpv-setup"><summary>${!local ? '⚙ פתיחה ישירה בתוכנה ושליחה בוואטסאפ (התקנה חד-פעמית)' : helperVer() < OPEN_HELPER_VER ? '⚙ עדכון חד-פעמי: שליחת הקובץ עצמו בוואטסאפ' : '✓ פתיחה ישירה מהמחשב פעילה'}</summary>${openHelperHelp(local)}</details>`}`;
+    fpvGrip(el);
     requestAnimationFrame(() => el.classList.add('show'));
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     $('[data-fpai]', el).addEventListener('click', () => aiShow(true)); aiScreen();
@@ -10597,7 +10642,7 @@ html.fm-lock { overflow: hidden; }
   document.addEventListener('keydown', (e) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!d || !fpv.go || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,.fpv-grip,[contenteditable=""],[contenteditable="true"]')) return;
     const top = openLayers().pop(); if (!top || top.el !== fpv.el) return;
     e.preventDefault(); e.stopPropagation();
     if (!(fpv.view && fpv.view.pan(d))) fpv.go(-d);
@@ -10633,6 +10678,7 @@ html.fm-lock { overflow: hidden; }
       <div class="fpv-body"><div class="mfv-main"><div class="hint">טוען תצוגה מקדימה...</div></div>
         <button type="button" class="mfv-nav mfv-prev" data-fvgo="-1" hidden>›</button><button type="button" class="mfv-nav mfv-next" data-fvgo="1" hidden>‹</button>
         <div class="mfv-bar" hidden><button type="button" data-fvz="0.8" title="הקטנה" aria-label="הקטנה">−</button><button type="button" data-fvz="0" title="התאמה לרוחב החלון"></button><button type="button" data-fvz="1.25" title="הגדלה (גם Ctrl + גלגלת, או לחיצה כפולה)" aria-label="הגדלה">+</button><span class="mfv-num"></span></div></div>`;
+    fpvGrip(el);
     requestAnimationFrame(() => el.classList.add('show'));
     $('[data-fpclose]', el).addEventListener('click', closeFilePreview);
     $('[data-fpai]', el).addEventListener('click', () => aiShow(true)); aiScreen();
