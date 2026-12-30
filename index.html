@@ -2247,7 +2247,7 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 .sm-other { border: 0; background: none; color: #55627a; font: 12px/16px 'Google Sans', Roboto, Arial, sans-serif; text-decoration: underline; cursor: pointer; padding: 2px 8px; }
 .sm-other:hover { color: #1f5fae; }
 .sm-go:focus-visible, .sm-other:focus-visible { outline: 2px solid #1f5fae; outline-offset: 1px; }
-.mb-bar .sm-mv { max-width: 260px; flex-shrink: 1; } .mb-bar .sm-go { height: 28px; font-size: 13px; } .mb-bar .sm-other { font-size: 11px; line-height: 13px; padding-block: 0; }
+.mb-bar .sm-mv { max-width: 300px; } .mb-bar:has([data-smv]) :is([data-newer], [data-older]) { display: none; } /* room for the label's name */ .mb-bar .sm-go { height: 28px; font-size: 13px; } .mb-bar .sm-other { font-size: 11px; line-height: 13px; padding-block: 0; }
 @media (max-width: 760px) { .mb-rh .sm-mv { max-width: 100%; } .mb-rh .sm-other { font-size: 13px; padding: 6px 12px; } }
 .sm-t { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
 .sm-t input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; }
