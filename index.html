@@ -2530,6 +2530,7 @@ html.fm-lock { overflow: hidden; }
   <script src="gantt-file.js"></script>
   <script src="photo-markup.js"></script>
   <script src="file-text.js"></script>
+  <script src="file-fill.js"></script>
   <script src="proj-map.js"></script>
   <script>
 /* פמי הנדסה - מערכת ניהול ומעקב
@@ -9020,6 +9021,8 @@ html.fm-lock { overflow: hidden; }
     add($$('.mb-dlgbg'), press('[data-dx]'));
     add($$('.lb'), press('.lb-x'));
     add($$('.pm'), press('[data-cancel]'));
+    add($$('.ff'), press('[data-ffclose]')); // asks first, when something was written
+    add($$('.ffs-bg'), press('[data-ffsx]'));
     return all;
   }
   const layerDepth = () => (history.state && history.state.femyLayer) || 0;
@@ -9719,7 +9722,7 @@ html.fm-lock { overflow: hidden; }
     // and on windows and messages opened from the panel: a new mail, a dialog, a toast).
     document.addEventListener('pointerdown', (e) => {
       if (!el.classList.contains('show') || el.contains(e.target)) return;
-      if (e.target.closest && e.target.closest('[data-file],[data-fpv],[data-pdfpv],[data-fi],.mr-file,.mb-file,.mb-cw,.mb-dlg,.mb-menu,.modal,.modal-bg,.toast,.ai-panel,.ai-fab')) return;
+      if (e.target.closest && e.target.closest('[data-file],[data-fpv],[data-pdfpv],[data-fi],.mr-file,.mb-file,.mb-cw,.mb-dlg,.mb-menu,.modal,.modal-bg,.toast,.ai-panel,.ai-fab,.ff,.ffs-bg')) return;
       closeFilePreview();
     }, true);
     return el;
@@ -10219,8 +10222,56 @@ html.fm-lock { overflow: hidden; }
     return { done, outside, failed, kept, msg };
   }
   // A file attached to a mail: one click shows it in the preview panel (PDFs and images), without downloading.
-  // Other kinds of files are downloaded as before. row: the attachment's button, to highlight.
-  const mailCanPreview = (f) => /pdf/i.test(f.mime || '') || /\.pdf$/i.test(f.name || '') || (/^image\//i.test(f.mime || '') && !/dwg|dxf/i.test(f.mime));
+  // A Word file is shown too, as a PDF. Other kinds of files are downloaded as before. row: the attachment's button, to highlight.
+  const isWordFile = (f) => /\.docx?$/i.test(f.name || '') || (/msword|wordprocessingml\.document/i.test(f.mime || '') && !/\.[a-z0-9]{2,5}$/i.test(f.name || ''));
+  // A Word file is shown (and filled) as the PDF that Google makes of it: a temporary copy in the user's Drive, that is
+  // deleted right after. The PDFs already made are kept while the page is open.
+  const wordPdfs = new WeakMap();
+  function wordPdf(m, f) {
+    if (wordPdfs.has(f)) return wordPdfs.get(f);
+    const p = (async () => {
+      const b = await mailBlob(m, f);
+      const tmp = await G.drive.save('זמני - PDF ' + Date.now(), new Blob([b], { type: mimeOfName(/\.[a-z0-9]+$/i.test(f.name) ? f.name : f.name + '.docx') }), null, null, { gdoc: true });
+      try { return new Blob([await G.drive.exportFile(tmp.id, 'application/pdf')], { type: 'application/pdf' }); }
+      finally { G.drive.remove(tmp.id).catch(() => {}); }
+    })();
+    wordPdfs.set(f, p); p.catch(() => wordPdfs.delete(f));
+    return p;
+  }
+  // ---------- Filling a mail's file and sending it back ----------
+  // The saved signatures: a file in the office's shared folder in Drive ("לכל המשתמשים"), and one in the user's own Drive
+  // ("רק שלי"). They are read from Drive each time and never kept in the browser or on the site, which is open to all.
+  const SIGN_FILES = [['signatures.json', () => G.drive.shared, true], ['פמי - החתימות שלי.json', () => G.drive.mine, false]];
+  async function signFile(shared) {
+    const [name, d] = SIGN_FILES.find((x) => x[2] === shared), f = await d().find(name);
+    const list = f ? JSON.parse(await d().read(f.id)) : []; // a file that can't be read stops here, and is not written over
+    if (!Array.isArray(list)) throw new Error('קובץ החתימות ב-Drive לא תקין');
+    return { list, write: (l) => d().write(name, new Blob([JSON.stringify(l)], { type: 'application/json' }), f && f.id) };
+  }
+  const signStore = {
+    async list() {
+      await G.token();
+      const got = await Promise.allSettled(SIGN_FILES.map(async (x) => (await signFile(x[2])).list.map((s) => Object.assign({}, s, { shared: x[2] }))));
+      if (got.every((x) => x.status === 'rejected')) throw got[0].reason;
+      const bad = got.find((x) => x.status === 'rejected'); if (bad) toast('חלק מהחתימות לא נטענו: ' + gErr(bad.reason), 5000);
+      return [].concat(...got.map((x) => x.value || [])).filter((s) => s && /^data:image\/png;base64,[\w+/=]+$/.test(s.data));
+    },
+    async add(s) { const x = await signFile(s.shared); await x.write(x.list.concat([{ id: uid(), name: s.name, data: s.data }])); },
+    async rename(s, name) { const x = await signFile(s.shared); await x.write(x.list.map((y) => (y.id === s.id ? Object.assign({}, y, { name }) : y))); },
+    async remove(s) { const x = await signFile(s.shared); await x.write(x.list.filter((y) => y.id !== s.id)); },
+  };
+  // file: a promise of what is filled (a PDF or a picture). "שליחה חזרה" opens the reply in the same conversation with
+  // the filled file attached; it goes only when the user sends it.
+  async function openMailFill(m, f, file, pdf) {
+    let b = null; try { b = await file; } catch (x) { toast('הקובץ לא נטען: ' + gErr(x), 5000); return; }
+    window.FemyFill.open({ blob: b, name: f.name, pdf, pdfjs: loadPdfjs, store: signStore, download: downloadBlob, err: gErr,
+      send: (r) => {
+        if (!G.valid()) { G.connect().then(() => toast('החשבון חובר. לחצו שוב על "שליחה חזרה"'), (x) => toast(gErr(x))); throw new Error('צריך לחדש את החיבור ל-Google, וללחוץ שוב'); }
+        closeFilePreview();
+        mbReply(m, 'reply', { text: 'מצורף הקובץ לאחר מילוי.\n', fwdFiles: [{ name: r.name, blob: r.blob, size: r.blob.size }], draftNow: true });
+      } });
+  }
+  const mailCanPreview = (f) => (GOOGLE && isWordFile(f)) || /pdf/i.test(f.mime || '') || /\.pdf$/i.test(f.name || '') || (/^image\//i.test(f.mime || '') && !/dwg|dxf/i.test(f.mime));
   // The file itself inside the panel: a PDF (its pages, drawn with pdf.js) or an image. It is moved in every direction
   // by dragging (a finger on a phone), and enlarged with the buttons, Ctrl + wheel, a pinch or a double click.
   // opts: { pdf, name, last (start at the last page), onPage(), onSwipe(dir) }. -> { step(dir), can(dir), pan(dir), zoom, info(), destroy() }
@@ -10387,10 +10438,11 @@ html.fm-lock { overflow: hidden; }
     if (row) row.classList.add('fp-on');
     // The other files of the same mail that can be shown, for the arrows.
     const files = m.files.filter(mailCanPreview), at = files.indexOf(f);
-    const pdf = !/^image\//i.test(f.mime || '');
-    el.innerHTML = `<div class="fpv-head"><span>${pdf ? '📕' : '🖼'}</span><div class="fpv-title">${esc(f.name)}</div><button type="button" class="fpv-x" data-fpclose title="סגירה (Esc)" aria-label="סגירה">×</button></div>
+    const word = isWordFile(f), pdf = word || !/^image\//i.test(f.mime || '');
+    el.innerHTML = `<div class="fpv-head"><span>${word ? '📘' : pdf ? '📕' : '🖼'}</span><div class="fpv-title">${esc(f.name)}</div><button type="button" class="fpv-x" data-fpclose title="סגירה (Esc)" aria-label="סגירה">×</button></div>
       <div class="fpv-acts">
-        <button type="button" class="btn primary" data-fpdown title="הורדת הקובץ למחשב">⬇ הורדה</button>
+        <button type="button" class="btn primary" data-fpfill title="הקלדה, סימונים וחתימה על הקובץ, ושליחה שלו בתשובה לאותו מייל" disabled>✍️ מלא ושלח חזרה</button>
+        <button type="button" class="btn" data-fpdown title="הורדת הקובץ למחשב">⬇ הורדה</button>
         <button type="button" class="btn" data-fpai title="Claude קורא את הקובץ: סיכום, חיפוש ושאלות">✨ Claude</button>
         <button type="button" class="btn" data-fptab title="פתיחת הקובץ בלשונית חדשה" disabled>↗ לשונית חדשה</button>
         ${IS_MOBILE || !pdf ? '' : '<button type="button" class="btn" data-fpprint title="הדפסת הקובץ" disabled>🖨 הדפסה</button>'}
@@ -10432,7 +10484,10 @@ html.fm-lock { overflow: hidden; }
     $$('[data-fvgo]', el).forEach((b) => b.addEventListener('click', () => fpv.go(Number(b.dataset.fvgo))));
     $$('[data-fvz]', el).forEach((b) => b.addEventListener('click', () => { if (fpv.view) fpv.view.zoom(Number(b.dataset.fvz)); }));
     sync();
-    const read = mailBlob(m, f).then((b) => (pdf ? new Blob([b], { type: 'application/pdf' }) : b));
+    // read: the file itself. shown: what the panel shows (of a Word file, its PDF).
+    const read = mailBlob(m, f).then((b) => (word ? typedBlob(f.name, b) : pdf ? new Blob([b], { type: 'application/pdf' }) : b));
+    const shown = word ? wordPdf(m, f) : read;
+    const fill = $('[data-fpfill]', el); fill.addEventListener('click', () => openMailFill(m, f, shown, pdf));
     let ready = null; read.then((b) => { ready = b; }, () => {});
     $('[data-fpdown]', el).addEventListener('click', () => read.then((b) => downloadBlob(f.name, b)).catch((x) => toast('ההורדה נכשלה: ' + gErr(x))));
     $('[data-fptab]', el).addEventListener('click', () => { if (fpv.url) window.open(fpv.url, '_blank', 'noopener'); });
@@ -10448,9 +10503,10 @@ html.fm-lock { overflow: hidden; }
       else if (r !== 'ok') waSaveOnPhone(f.name, ready, r === 'no' ? 'הדפדפן הזה לא משתף קבצים.' : '');
     });
     const pb = $('[data-fpprint]', el);
-    if (pb) pb.addEventListener('click', () => { if (ready) printPdfBlob(ready); });
-    read.then(async (b) => {
+    if (pb) pb.addEventListener('click', () => { if (alive() && fpv.blob) printPdfBlob(fpv.blob); });
+    shown.then(async (b) => {
       if (!alive()) return;
+      fill.disabled = false;
       fpv.blob = b; fpv.url = URL.createObjectURL(b);
       $('[data-fptab]', el).disabled = false;
       if (pb) pb.disabled = false;
@@ -18279,6 +18335,11 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           ${s.connected ? '<button class="btn" id="gDisconnectSet">ניתוק</button>' : ''}</div>
       </div>
       <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
+        <h2>חתימות</h2>
+        <p>תמונות חתימה שמורות, לבחירה בכל פעם שממלאים קובץ ממייל. חתימה "לכל המשתמשים" נשמרת בתיקייה המשותפת ב-Drive, וחתימה "רק שלי" ב-Drive האישי.</p>
+        <div class="row"><button class="btn primary" id="signsBtn">✍️ ניהול חתימות</button></div>
+      </div>
+      <div class="card card-pad settings" style="max-width:720px;margin-bottom:16px">
         <h2>גיבוי ל-Google Drive</h2>
         <p>שמירת פרוטוקולים כקובצי Word, וגיבוי מלא של הנתונים, בתיקייה "פמי הנדסה - מערכת ניהול" ב-Drive האישי שלכם.</p>
         <div class="row"><button class="btn primary" id="driveBackup">גיבוי מלא ל-Drive</button><button class="btn" id="driveListBtn">הצגת הקבצים בתיקייה</button></div>
@@ -18289,6 +18350,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (!GOOGLE) return;
     const gc = $('#gConnectSet', el);
     if (gc) gc.addEventListener('click', () => G.connect().then(() => toast('החשבון חובר')).catch((e) => toast(gErr(e))));
+    const sg = $('#signsBtn', el);
+    if (sg) sg.addEventListener('click', () => { if (G.valid()) window.FemyFill.signs(signStore, { err: gErr }); else toast('חברו קודם את חשבון ה-Google'); });
     const gd = $('#gDisconnectSet', el);
     if (gd) gd.addEventListener('click', () => { if (confirm('לנתק את חשבון ה-Google מהמערכת בדפדפן הזה?')) { G.disconnect(); toast('החשבון נותק'); } });
     const filesEl = $('#driveFiles', el);
@@ -21132,14 +21195,16 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   // A reply opens under the conversation (like Gmail); a forward too.
   const mbQuote = (m) => `<br><div class="gmail_quote"><div dir="rtl">בתאריך ${esc(mailFullWhen(m.date))} מאת ${esc(m.from)}:</div><blockquote style="margin:0 0 0 .8ex;border-inline-start:1px solid #ccc;padding-inline-start:1ex">${m.html ? m.html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '') : esc(m.text || '').replace(/\n/g, '<br>')}</blockquote></div>`;
-  function mbReply(m, kind) {
+  // extra: more for the reply window ({ text, fwdFiles }). Such a reply does not take the place of one being written.
+  function mbReply(m, kind, extra) {
     if (!m) return;
     const d = replyDraft(m, kind === 'replyall', kind === 'fwd');
     const quote = kind === 'fwd' ? '' : mbQuote(m);
     const fwdHtml = kind === 'fwd' ? `<br><br>---------- הודעה שהועברה ----------<br>מאת: ${esc(m.from)}<br>תאריך: ${esc(mailFullWhen(m.date))}<br>נושא: ${esc(m.subject)}<br>אל: ${esc(m.to)}<br><br>${m.html ? m.html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '') : esc(m.text || '').replace(/\n/g, '<br>')}` : '';
     const host = $('#mbReplyHost');
     const opts = { to: d.to, cc: d.cc, subject: d.subject, threadId: kind === 'fwd' ? m.threadId : d.threadId, inReplyTo: kind === 'fwd' ? '' : d.inReplyTo, references: kind === 'fwd' ? '' : d.references, quote: quote, html: fwdHtml, kind, fwdFiles: kind === 'fwd' ? m.files.map((f) => ({ name: f.name, size: f.size, src: { mid: m.id, f } })) : [] };
-    if (host && M.open === m.threadId) { if (M.inline) M.inline.close(true); mbCompose(opts, host); } else mbCompose(opts);
+    Object.assign(opts, extra);
+    if (host && M.open === m.threadId && !(extra && M.inline)) { if (M.inline) M.inline.close(true); mbCompose(opts, host); } else mbCompose(opts);
   }
 
   // ---------- Compose: floating windows at the bottom, or inline under a conversation ----------
@@ -21831,7 +21896,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function watchVersion() {
     if (location.protocol === 'file:') return;
     let base = null, fresh = false;
-    const busy = () => mscan.busy || filingNow > 0 || picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!$('.mb-dlgbg') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const busy = () => mscan.busy || filingNow > 0 || picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!$('.mb-dlgbg,.ff,.ffs-bg') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const reload = () => { if (!busy()) location.reload(); };
     function bar() {
       if ($('#newVersionBar')) return;
