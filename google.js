@@ -1148,10 +1148,10 @@
   }
   const patchFile = (id, params, body) => json(`${DAPI}/${encodeURIComponent(id)}?${new URLSearchParams(Object.assign({ fields: 'id', supportsAllDrives: 'true' }, params))}`,
     { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  async function childrenOf(id) {
+  async function childrenOf(id, fields) {
     const out = []; let pageToken = '';
     do {
-      const p = new URLSearchParams({ q: `'${qs(id)}' in parents and trashed=false`, fields: 'nextPageToken,files(id,name,mimeType)', pageSize: '1000', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+      const p = new URLSearchParams({ q: `'${qs(id)}' in parents and trashed=false`, fields: `nextPageToken,files(${fields || 'id,name,mimeType'})`, pageSize: '1000', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
       if (pageToken) p.set('pageToken', pageToken);
       const r = await json(DAPI + '?' + p); out.push(...(r.files || [])); pageToken = r.nextPageToken;
     } while (pageToken);
@@ -1382,7 +1382,7 @@
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
-    drive: { exportFile, copy, rename, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, ahead, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
+    drive: { children: childrenOf, exportFile, copy, rename, files, search, meta, browse, projectsRoot, folderName, projectsName: PROJECTS_NAME, appFiles, save, ahead, remove, trash, move, read: readFile, readBuffer, readBlob, publicImage, docRoot, docUpload, docPhotos, docName: DOC_NAME, subfolder: (parentId, name, create) => childFolder(parentId, name, create !== false),
       shared: { find: sharedFind, list: sharedList, meta: sharedMeta, read: sharedRead, write: sharedWrite, folderName: SHARED_NAME },
       mine: { find: mineFind, read: sharedRead, write: mineWrite } },
   };
