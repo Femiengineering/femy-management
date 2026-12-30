@@ -2600,6 +2600,7 @@ html.fm-lock { overflow: hidden; }
   <script src="firebase-config.js"></script>
   <script src="google-config.js"></script>
   <script src="google.js"></script>
+  <script src="mail-search.js"></script>
   <script src="sheet-sync.js"></script>
   <script src="task-share.js"></script>
   <script src="client-doc.js"></script>
@@ -4755,7 +4756,7 @@ html.fm-lock { overflow: hidden; }
     };
     inp.addEventListener('paste', () => setTimeout(() => { if (mailLinkOf(inp.value)) useLink(inp.value); }, 0));
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); useLink(inp.value); } });
-    const search = () => { const q = $('[data-tlq]', dlg).value.trim(); if (/mail\.google\.com\//.test(q)) { inp.value = q; useLink(q); } else if (q) load(async () => (await G.gmail.threads({ q, n: 12 })).threads, 'לא נמצאו שרשורים לחיפוש הזה.'); };
+    const search = () => { const q = $('[data-tlq]', dlg).value.trim(); if (/mail\.google\.com\//.test(q)) { inp.value = q; useLink(q); } else if (q) load(async () => (await mbFind({ q, n: 12 })).threads, 'לא נמצאו שרשורים לחיפוש הזה.'); };
     dlg.addEventListener('click', (e) => {
       const ok = e.target.closest('[data-tlok]');
       if (ok) { const x = shown.find((y) => y.id === ok.dataset.tlok); if (x && o.pick(x) !== false) dlg.remove(); }
@@ -17128,9 +17129,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return Object.assign(head, { units: r.units, next: r.next || (res.units.length < res.total ? res.units.length + 1 : 0) });
   }
   async function aiSearchMail(conv, q) {
-    const n = Math.min(25, Math.max(1, Math.round(Number(q.limit)) || 12)), r = await G.gmail.threads({ q: String(q.query || ''), n });
+    const n = Math.min(25, Math.max(1, Math.round(Number(q.limit)) || 12)), r = await mbFind({ q: String(q.query || ''), n });
     r.threads.forEach((t) => { conv.threads[t.id] = { subject: t.subject || '(ללא נושא)', from: (t.people[0] || {}).from || '', date: t.date }; });
-    return { more: !!r.next, threads: r.threads.map((t) => ({ thread: t.id, subject: t.subject, from: t.people.map((p) => p.from).slice(0, 4), date: new Date(t.date).toLocaleString('he-IL'), messages: t.count, unread: t.unread || undefined, inInbox: t.labels.includes('INBOX') || undefined, lastSentByUser: t.people.length && t.people[t.people.length - 1].sent ? true : undefined, snippet: t.snippet })) };
+    return { more: !!r.next, note: { fixed: 'nothing found as written; results are for: ' + r.fixed, some: 'no conversation has all the words; these have some of them', trash: 'found only in spam or trash' }[r.note], threads: r.threads.map((t) => ({ thread: t.id, subject: t.subject, from: t.people.map((p) => p.from).slice(0, 4), date: new Date(t.date).toLocaleString('he-IL'), messages: t.count, unread: t.unread || undefined, inInbox: t.labels.includes('INBOX') || undefined, lastSentByUser: t.people.length && t.people[t.people.length - 1].sent ? true : undefined, snippet: t.snippet })) };
   }
   async function aiCalendar(q) {
     const evs = await G.calendar.events(Math.min(60, Math.max(1, Math.round(Number(q.days)) || 14)));
@@ -20655,6 +20656,42 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       else mbAct('move', ids, lab);
     });
   }
+  // ---------- Smart search (mail-search.js) ----------
+  // The words and people the site already knows: contacts, projects, clients, labels, and the mails kept in the browser.
+  let mbKnownP = null, mbKnownAt = 0, mbKnownOf = '';
+  function mbKnown() {
+    const who = mbMe();
+    if (mbKnownP && mbKnownOf === who && Date.now() - mbKnownAt < 300000) return mbKnownP;
+    mbKnownAt = Date.now(); mbKnownOf = who;
+    return (mbKnownP = G.gmail.keptRows().catch(() => []).then((rows) => {
+      const words = new Map(), people = [], seen = new Set();
+      const say = (t) => FemyMailSearch.wordsOf(t).forEach((w) => words.set(w, (words.get(w) || 0) + 1));
+      const person = (name, email) => { const k = (name + '|' + email).toLowerCase(); if (!email || !name || seen.has(k) || email.toLowerCase() === who) return; seen.add(k); people.push({ name, email }); say(name); };
+      mbContactGroups().forEach((g) => g.list.forEach((x) => x.email && person(x.name || '', x.email)));
+      db.projects.forEach((p) => { say(p.name); say(p.client); });
+      mbUserLabels().forEach((l) => say(l.name));
+      rows.forEach((t) => { say(t.subject); say(t.snippet); t.people.forEach((p) => { const a = mailAddr(p.from), n = mailName(p.from); if (n && !/@/.test(n)) person(n, a); }); });
+      return { words, people };
+    }).catch(() => ({ words: new Map(), people: [] })));
+  }
+  // The pages after the first ask Gmail for the very same search, or its page keys do not fit.
+  const mbPlans = new Map();
+  async function mbFind({ q, n, pageToken, onPart, live }) {
+    const known = await mbKnown();
+    const r = await FemyMailSearch.run({ q, n, pageToken, onPart, live, known, plan: pageToken ? mbPlans.get(q) : null,
+      gmail: { threads: G.gmail.threads, ids: G.gmail.searchIds, rows: G.gmail.rowsOf } });
+    if (!pageToken && !live && n === 50) { mbPlans.delete(q); mbPlans.set(q, r.plan); if (mbPlans.size > 30) mbPlans.delete(mbPlans.keys().next().value); }
+    return r;
+  }
+  // The line above the results: what was searched, and what was done when nothing fitted it exactly.
+  function mbSearchInfo(L) {
+    const q = M.arg, ex = FemyMailSearch.exact(q), link = (a, t) => `<a href="${esc(mbHash('search', a))}">${t}</a>`;
+    const note = L && L.note;
+    if (note === 'fixed') return `לא נמצא <b dir="auto">${esc(q)}</b>. מוצגות תוצאות עבור ${link(L.fixed, `<b dir="auto">${esc(L.fixed)}</b>`)}`;
+    if (note === 'trash') return `<b dir="auto">${esc(q)}</b> נמצא רק באשפה או בספאם`;
+    if (note === 'some') return `אין שיחה עם כל המילים <b dir="auto">${esc(q)}</b>. מוצגות שיחות עם חלק מהן`;
+    return `חיפוש: <b dir="auto">${esc(q)}</b>${ex !== q ? ` · ${link(ex, 'רק המילים בדיוק כפי שנכתבו')}` : ''}`;
+  }
   // ---------- Search suggestions, as in Gmail ----------
   // While typing: quick filters, recent searches, people, labels, the search operators (from:, label:, has: ...)
   // and the first conversations Gmail finds. Up / down / Enter / Esc, like Gmail.
@@ -20754,7 +20791,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (!q || /:$/.test(q) || !G.valid()) return;
       liveT = setTimeout(() => {
         if (q === liveQ) return; liveQ = q; const g = ++gen;
-        Promise.resolve().then(() => G.gmail.threads({ q, n: 5 })).then((r) => { if (g !== gen) return; live = { q, threads: r.threads || [] }; if (!box.hidden || document.activeElement === inp) draw(); })
+        Promise.resolve().then(() => mbFind({ q, n: 5, live: true })).then((r) => { if (g !== gen) return; live = { q, threads: r.threads || [] }; if (!box.hidden || document.activeElement === inp) draw(); })
           .catch(() => { if (g === gen) { live = { q, threads: [] }; draw(); } });
       }, 350);
     };
@@ -20912,7 +20949,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <button class="mb-ic" data-older ${L && L.next ? '' : 'disabled'} title="ישנות יותר">${ms('chevron_left')}</button>
       </div>
       ${inboxTabs ? `<div class="mb-tabs">${MB_TABS.map(([k, n, ic]) => { const un = k === 'primary' ? 0 : Number((mbLabel(MB_CATS[k]) || {}).threadsUnread) || 0; const on = (M.arg || 'primary') === k; return `<a class="mb-tab ${on ? 'on' : ''} t-${k}" href="${mbHash('inbox', k === 'primary' ? '' : k)}">${ms(ic, on ? 'fill' : '')}<span>${n}</span>${un && !on ? `<span class="mb-new">${un} חדשות</span>` : ''}</a>`; }).join('')}</div>` : ''}
-      ${M.view === 'search' ? `<div class="mb-sinfo">חיפוש: <b dir="auto">${esc(M.arg)}</b></div>` : ''}
+      ${M.view === 'search' ? `<div class="mb-sinfo">${mbSearchInfo(L)}</div>` : ''}
       ${M.view === 'trash' ? '<div class="mb-note">הודעות שנמצאות באשפה יותר מ-30 יום יימחקו באופן אוטומטי.</div>' : ''}
       ${M.view === 'spam' ? '<div class="mb-note">הודעות שנמצאות בספאם יותר מ-30 יום יימחקו באופן אוטומטי.</div>' : ''}
       <div class="mb-list" id="mbList">${L ? (threads.map(mbRowHtml).join('') || mbEmpty()) + (L.part ? mbSkel(4) : '') : mbSkel(12)}</div>
@@ -20957,7 +20994,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (was && (gen !== M.gen || M.acting)) { if (here()) setTimeout(() => { if (here() && currentView() === 'mail') { mbFetchList(key); const p = $('#mbPanel'); if (p) p.classList.toggle('mb-busy', !!M.loading[key]); } }, 1500); return; }
       r.at = Date.now();
       if (r.next && here()) M.tokens[M.page + 1] = r.next;
-      if (was && !was.part && !was.old && was.next === r.next && JSON.stringify(was.threads) === JSON.stringify(r.threads)) {
+      if (was && !was.part && !was.old && was.next === r.next && was.note === r.note && JSON.stringify(was.threads) === JSON.stringify(r.threads)) {
         was.at = r.at; const p = $('#mbPanel'); if (p && here()) p.classList.remove('mb-busy'); return; // nothing new: the page stays still
       }
       put(r);
@@ -20975,6 +21012,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // A page of the list. "טיפול בהמשך" adds what the site snoozed (soonest first) to what Gmail snoozed; the first
   // page of the inbox starts with what came back from a snooze, as in Gmail.
   async function szLoad(spec, onPart) {
+    if (M.view === 'search') return mbFind({ q: spec.q, n: 50, pageToken: M.tokens[M.page] || '', onPart });
     const page = () => G.gmail.threads({ onPart: M.view === 'snoozed' ? null : onPart, q: spec.q, labelIds: spec.labelIds, n: 50, pageToken: M.tokens[M.page] || '', spamTrash: spec.spamTrash });
     const pinTop = M.view === 'inbox' && !M.page && (!mbTabs() || (M.arg || 'primary') === 'primary');
     if (M.view !== 'snoozed' && !pinTop) return page();
