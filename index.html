@@ -1745,6 +1745,14 @@ body:has(.fmenu) .dtiles.fx > .dtile.menu-on { background: #cce8ff; border-color
 .dtiles.fx .dt-name, .dtiles.fx > .dfile > a, .dtiles.fx .pd-name a { font-weight: 400; font-size: 12.5px; color: #1a1a1a; }
 .dtiles.fx .dt-ic { font-size: 40px; }
 .dtiles.fx > .dfile small, .dtiles.fx > .dtile small { font-size: 11px; }
+/* A picture file shows itself in place of the drawn icon, in a box of a fixed size: nothing moves when it loads. */
+.dt-th { position: relative; display: flex; align-items: flex-end; justify-content: center; width: 84px; height: 60px; }
+.dt-th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; opacity: 0; pointer-events: none; }
+.dt-th.ok img { opacity: 1; }
+.dt-th.ok > span { visibility: hidden; }
+/* Beside pictures, the other icons stand on the same line, so the names stay level. */
+.dtiles:not(.dlist):has(.dt-th) :is(.dtile, .dfile) > .dt-ic { display: flex; align-items: flex-end; justify-content: center; min-height: 60px; }
+.dtiles.dlist .dt-th { width: 24px; height: 20px; align-items: center; }
 .dl-col, .dl-head { display: none; }
 .g-pick { display: inline-flex; align-items: center; cursor: pointer; flex-shrink: 0; }
 .g-pick input { width: 14px; height: 14px; margin: 0; cursor: pointer; accent-color: #0067c0; }
@@ -1763,6 +1771,7 @@ body:has(.fmenu) .dtiles.fx > .dtile.menu-on { background: #cce8ff; border-color
 .dtiles.fx.dlist .dt-ic { grid-column: 2; font-size: 18px; line-height: 1; text-align: center; }
 .dtiles.fx.dlist .dt-ic .dt-logo { display: none; }
 .dtiles.fx.dlist .dt-ic img { width: 18px; height: 18px; }
+.dtiles.fx.dlist .dt-th img { width: 100%; height: 100%; object-position: center; }
 .dtiles.fx.dlist > .dtile > .dt-name, .dtiles.fx.dlist > .dfile > a, .dtiles.fx.dlist > .dfile > .pd-name { grid-column: 3; font-size: 13px; font-weight: 400; color: #1a1a1a; display: block; -webkit-line-clamp: unset; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
 .dtiles.fx.dlist > .dfile > .pd-name a { display: inline; white-space: nowrap; }
 .dtiles.fx.dlist > .dfile > .pd-name .pd-where { display: inline; margin-inline-start: 8px; font-size: 11px; }
@@ -9471,11 +9480,12 @@ html.fm-lock { overflow: hidden; }
     ui.fold = { root: id, path: [], name: name || '' };
     if (location.hash === folderHref(id)) route(); else location.hash = folderHref(id);
   };
+  const isPicFile = (f) => /^image\//.test((f.mimeType || '').toLowerCase()) || /\.(jpe?g|png|gif|webp|bmp|heic|svg)$/i.test(f.name || '');
   // A file's big icon on its tile, by its type.
   const fileIc = (f) => {
     const m = (f.mimeType || '').toLowerCase(); const ext = ((f.name || '').split('.').pop() || '').toLowerCase();
     if (/pdf/.test(m) || ext === 'pdf') return '📕';
-    if (/^image\//.test(m) || /^(jpe?g|png|gif|webp|bmp|heic|svg)$/.test(ext)) return '🖼️';
+    if (isPicFile(f)) return '🖼️';
     if (/spreadsheet|excel|csv/.test(m) || /^(xlsx?|csv|xlsm)$/.test(ext)) return '📊';
     if (/presentation|powerpoint/.test(m) || /^pptx?$/.test(ext)) return '📙';
     if (/document|word/.test(m) || /^(docx?|rtf|txt)$/.test(ext)) return '📝';
@@ -9484,6 +9494,23 @@ html.fm-lock { overflow: hidden; }
     if (/^(dwg|dxf|dwf|rvt|ifc)$/.test(ext)) return '📐';
     return '📄';
   };
+  // The same icon for a file tile, where a picture shows itself, small. The drawn icon stays until the picture has
+  // loaded, and when there is none. Drive's thumbnail comes first; without one ("data:," fails at once) a small file
+  // is read itself.
+  const fileIcon = (f) => (!isPicFile(f) ? fileIc(f)
+    : `<span class="dt-th"><span>${fileIc(f)}</span><img alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" src="${esc(f.thumbnailLink || 'data:,')}" data-thid="${esc(f.id)}" data-thsize="${Number(f.size) || 0}"></span>`);
+  const THUMB_MAX = 3 * 1024 * 1024;
+  // Load and error events do not bubble: caught on their way down, for every files list at once.
+  document.addEventListener('load', (e) => { const im = e.target; if (im.dataset && im.dataset.thid) im.parentElement.classList.add('ok'); }, true);
+  document.addEventListener('error', (e) => {
+    const im = e.target; if (!im.dataset || !im.dataset.thid || im.dataset.tried) return;
+    im.dataset.tried = '1';
+    const size = Number(im.dataset.thsize);
+    // Never a sign-in popup for a thumbnail.
+    if (!size || size > THUMB_MAX || !GOOGLE || !G.valid() || (G.silent && !G.silent())) return;
+    const load = () => docBlobGet(im.dataset.thid, (u) => { im.src = u; });
+    if (docSeen) { im.__docLoad = load; docSeen.observe(im); } else load();
+  }, true);
   // One folder as a tile. attrs: on the tile; link: on its name; extra: under the name (date, path, copy button).
   const dTile = (name, attrs, link, extra, ic, client) => `<div class="dtile pd-dir" ${attrs || ''} title="${esc(name)}"><span class="dt-ic">${ic || '📁'}${folderLogoBadge(client)}</span><a class="dt-name" ${link || ''}>${esc(name)}</a>${extra || ''}</div>`;
   async function listDriveFolder(id) {
@@ -9573,7 +9600,7 @@ html.fm-lock { overflow: hidden; }
       const fileUrl = (f) => f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view');
       const dirs = shown.map((it, i) => (it.f.folder ? dTile(it.f.name, `data-i="${i}"`, `href="#" data-dir="${i}" title="פתיחת התיקייה"`, where(it) + copyBtn(`data-copy="${i}"`), '', '') : '')).join('');
       const fls = shown.map((it, i) => (it.f.folder ? ''
-        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(it.f)}</span><div class="pd-name"><a href="${esc(fileUrl(it.f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(it.f.name)}</a>${where(it)}</div>${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
+        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIcon(it.f)}</span><div class="pd-name"><a href="${esc(fileUrl(it.f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(it.f.name)}</a>${where(it)}</div>${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
       box.innerHTML = `<div class="g-crumbs pd-crumbs"><b>תוצאות חיפוש: "${esc(q)}"</b><span style="flex:1"></span><button type="button" class="g-copy" data-clear>✕ ניקוי החיפוש</button></div>
         <div class="dtiles">${dirs}${fls}</div>
         ${dirs || fls ? '' : `<div class="hint" style="padding:8px 0">${ix.running ? 'מחפש...' : 'לא נמצא קובץ או תיקייה בשם הזה'}</div>`}
@@ -9623,7 +9650,7 @@ html.fm-lock { overflow: hidden; }
       const fileUrl = (f) => f.webViewLink || ('https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view');
       const dirs = res.files.map((f, i) => (f.folder ? dTile(f.name, `data-i="${i}"`, `href="#" data-dir="${i}" title="פתיחת התיקייה"`, when(f) + copyBtn(`data-copy="${i}"`), '', '') : '')).join('');
       const fls = res.files.map((f, i) => (f.folder ? ''
-        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
+        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIcon(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
       const nf = res.files.filter((f) => f.folder).length;
       box.innerHTML = head + `<div class="dtiles">${dirs}${fls}</div>${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
         + `<div class="hint" style="padding-top:8px">${nf} תיקיות · <span data-fcount>${res.files.length - nf}</span> קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון, רק תיקיות וסיכומים שכבר זוהו. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
@@ -9692,7 +9719,7 @@ html.fm-lock { overflow: hidden; }
       const isDir = (f) => f.folder || f.mimeType === 'application/vnd.google-apps.folder';
       const dirs = res.files.map((f, i) => (isDir(f) ? dTile(f.name, `data-i="${i}"`, `href="#" data-dir="${i}" title="פתיחת התיקייה"`, when(f), '', folderClients().map[f.id] || '') : '')).join('');
       const fls = res.files.map((f, i) => (isDir(f) ? ''
-        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}</div>`)).join('');
+        : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIcon(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}</div>`)).join('');
       const nf = res.files.filter(isDir).length;
       box.innerHTML = head() + `<div class="dtiles">${dirs}${fls}</div>${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
         + `<div class="hint" style="padding-top:8px">${nf} תיקיות · <span data-fcount>${res.files.length - nf}</span> קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
@@ -9998,7 +10025,7 @@ html.fm-lock { overflow: hidden; }
       const col = (f, dir) => `<span class="dl-col dl-date">${esc(fileWhen(f))}</span><span class="dl-col dl-type">${esc(dir ? 'תיקיית קבצים' : fileType(f))}</span><span class="dl-col dl-size">${!dir && Number(f.size) ? fmtSize(Number(f.size)) : ''}</span>`;
       list.innerHTML = files.length ? `<div class="dtiles fx${fview.mode === 'list' ? ' dlist' : ''}">${files.map((f, i) => (isDir(f)
         ? dTile(f.name, `data-in="${i}"`, 'href="#"', col(f, true), '', folderClients().map[f.id] || '')
-        : `<div class="g-file dfile" data-id="${esc(f.id)}" title="${esc(f.name)}"><span class="dt-ic">${fileIc(f)}</span><span class="dt-name">${esc(f.name)}</span>${col(f, false)}</div>`)).join('')}</div>` : '<div class="hint" style="padding:14px 0">התיקייה ריקה</div>';
+        : `<div class="g-file dfile" data-id="${esc(f.id)}" title="${esc(f.name)}"><span class="dt-ic">${fileIcon(f)}</span><span class="dt-name">${esc(f.name)}</span>${col(f, false)}</div>`)).join('')}</div>` : '<div class="hint" style="padding:14px 0">התיקייה ריקה</div>';
       fillPhotos(list);
     };
     // known: what is in the folder, when there is no need to ask (one just made here is empty).
@@ -10992,7 +11019,7 @@ html.fm-lock { overflow: hidden; }
       const en = row._en; if (!en || en.f.id !== f.id) return;
       en.f.name = nm;
       const a = $('[data-fpv]', row); if (a) a.textContent = nm;
-      const ic = $('.dt-ic', row); if (ic) ic.textContent = fileIc(en.f);
+      const ic = $('.dt-ic', row); if (ic) ic.innerHTML = fileIcon(en.f);
       const ty = $('.dl-type', row); if (ty) ty.textContent = fileType(en.f);
       const grid = row.closest('.dtiles'), box = grid && grid.parentElement, k = box && box._fp && box._fp.sel.get(f.id);
       if (k) { k.f.name = nm; k.path = pickPath(en); box._fp.bar(); }
@@ -20125,7 +20152,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const copyBtn = (attr) => `<button type="button" class="g-copy" ${attr} title="העתקת הנתיב במחשב (Google Drive למחשב), להדבקה בסייר הקבצים עם Ctrl+L">📋 העתק נתיב</button>`;
         area.innerHTML = `<div class="g-crumbs">${crumbs.map((c, i) => i === crumbs.length - 1 ? `<b>${esc(c.name)}</b>` : `<a href="#" data-crumb="${i}">${esc(c.name)}</a>`).join(' <span class="hint">›</span> ')}<span style="flex:1"></span>${copyBtn('data-copyhere')}</div>`
           + `<div class="dtiles">${res.files.filter((f) => f.folder).map((f) => dTile(f.name, '', `href="#" data-dir="${esc(f.id)}"`, when(f) + copyBtn(`data-copy="${esc(f.name)}"`).replace('📋 העתק נתיב', '📋'), '', here ? '' : clientOfFolder(f.id, f.name))).join('')}`
-          + res.files.filter((f) => !f.folder).map((f) => `<div class="g-file dfile pd-dir" data-fi="${esc(f.id)}"><span class="dt-ic">${fileIc(f)}</span><a href="#" data-fpv="${esc(f.id)}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copyf="${esc(f.id)}"`).replace('📋 העתק נתיב', '📋')}</div>`).join('') + '</div>'
+          + res.files.filter((f) => !f.folder).map((f) => `<div class="g-file dfile pd-dir" data-fi="${esc(f.id)}"><span class="dt-ic">${fileIcon(f)}</span><a href="#" data-fpv="${esc(f.id)}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copyf="${esc(f.id)}"`).replace('📋 העתק נתיב', '📋')}</div>`).join('') + '</div>'
           + (res.files.length ? '' : `<div class="empty">${ui.gDriveQ ? 'לא נמצא דבר בשם הזה' : here ? 'התיקייה ריקה' : 'אין תיקיות'}</div>`);
         fillPhotos(area);
         $$('[data-dir]', area).forEach((a) => a.addEventListener('click', (e) => {
