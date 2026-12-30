@@ -9405,6 +9405,11 @@ html.fm-lock { overflow: hidden; }
   const driveFolderUrl = (id) => 'https://drive.google.com/drive/folders/' + encodeURIComponent(id);
   // A folder link inside the site: opens the folder in the site's own folder view (#folder/<id>), not in Google Drive.
   const folderHref = (id) => '#folder/' + encodeURIComponent(id);
+  // Goes to that view, also when it is already the page on the screen (then it is read again, from its top folder).
+  const openFolderHere = (id, name) => {
+    ui.fold = { root: id, path: [], name: name || '' };
+    if (location.hash === folderHref(id)) route(); else location.hash = folderHref(id);
+  };
   // A file's big icon on its tile, by its type.
   const fileIc = (f) => {
     const m = (f.mimeType || '').toLowerCase(); const ext = ((f.name || '').split('.').pop() || '').toLowerCase();
@@ -9882,7 +9887,7 @@ html.fm-lock { overflow: hidden; }
       ${o.extraHtml || ''}
       <div class="fd-dup" data-dup role="status" hidden></div>
       <div class="fd-f"><button type="button" class="btn primary" data-save disabled>📥 ${esc(o.saveLabel)}</button><button type="button" class="btn" data-dx>ביטול</button><span class="hint" data-to></span></div>
-      <div class="fd-state" data-state role="status" hidden><p data-msg></p><div><a class="btn primary" data-open target="_blank" rel="noopener">📂 פתיחת התיקייה ב-Drive</a><button type="button" class="btn" data-back>→ חזרה</button><button type="button" class="btn" data-dx data-done>סגירה</button></div></div></div>`;
+      <div class="fd-state" data-state role="status" hidden><p data-msg></p><div><a class="btn primary" data-open>📂 פתיחת התיקייה</a><button type="button" class="btn" data-back>→ חזרה</button><button type="button" class="btn" data-dx data-done>סגירה</button></div></div></div>`;
     document.body.appendChild(bg);
     const q = (x) => $(`[data-${x}]`, bg), sel = $('#fdProj', bg), list = q('list');
     const isDir = (f) => f.folder || f.mimeType === 'application/vnd.google-apps.folder';
@@ -9966,11 +9971,11 @@ html.fm-lock { overflow: hidden; }
       try { r = await o.onSave({ folder: c.id, name: c.name, el: bg, over, say }); } catch (e) { said = 'התיוק נכשל: ' + gErr(e); }
       filing = false; filingNow--;
       const ok = !!(r && r.done), warn = !ok || r.outside || r.failed.length || r.kept.length;
-      if (!warn) { mbSnack('✓ ' + r.msg, 'פתיחת התיקייה', () => window.open(driveFolderUrl(c.id), '_blank', 'noopener'), 10000); return; }
+      if (!warn) { mbSnack('✓ ' + r.msg, 'פתיחת התיקייה', () => openFolderHere(c.id, c.name), 10000); return; }
       const s = $('#mbSnack'), st = q('state'); if (s) s.classList.remove('show');
       $('.fd-dlg', bg).classList.add('filing'); st.hidden = false; st.className = 'fd-state ' + (ok ? 'warn' : 'bad');
       $('[data-msg]', st).textContent = (r && r.msg) || said;
-      const a = $('[data-open]', st); a.hidden = !ok; a.href = driveFolderUrl(c.id);
+      const a = $('[data-open]', st); a.hidden = !ok; a.href = folderHref(c.id); a.onclick = (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); bg.remove(); openFolderHere(c.id, c.name); };
       $('[data-back]', st).hidden = ok;
       document.body.appendChild(bg); $('[data-done]', st).focus();
     }
