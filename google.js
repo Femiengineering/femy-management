@@ -445,10 +445,12 @@
   // search first to warm its cache, so the first real search does that before.
   const PEOPLE = 'https://people.googleapis.com/v1/';
   let peopleWarm = null;
+  let peopleOff = false; // Google refuses the contact search although the user approved it (People API is not enabled)
   async function contactSearch(q) {
     if (!(rec && rec.scope && /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope))) return [];
     const tok = await token();
-    const one = (path, mask) => api(tok, PEOPLE + path + '?' + new URLSearchParams({ query: q, readMask: mask, pageSize: '15' })).then((r) => r.json()).catch(() => ({}));
+    const errs = [];
+    const one = (path, mask) => api(tok, PEOPLE + path + '?' + new URLSearchParams({ query: q, readMask: mask, pageSize: '15' })).then((r) => r.json()).catch((e) => { errs.push(e); return {}; });
     if (!peopleWarm) {
       peopleWarm = Promise.all([
         api(tok, PEOPLE + 'people:searchContacts?query=&readMask=names').catch(() => null),
@@ -457,6 +459,8 @@
     }
     await peopleWarm;
     const [a, b] = await Promise.all([one('people:searchContacts', 'names,emailAddresses'), one('otherContacts:search', 'names,emailAddresses')]);
+    if (errs.length) peopleWarm = null; // the next search warms it again
+    peopleOff = errs.length === 2 && errs.every((e) => e.status === 403 && !e.needScope);
     const out = [], seen = new Set();
     [].concat(a.results || [], b.results || []).forEach((x) => {
       const p = x.person || {};
@@ -1049,6 +1053,16 @@
   // For the smart search (mail-search.js): the ids of the conversations of a search (up to 500), rows by their ids,
   // and the rows that are kept in this browser, whose words and people help to complete what is typed.
   async function searchIds(q) { return ((await json(GM + '/threads?' + new URLSearchParams({ q, maxResults: '500', fields: 'threads/id' }))).threads || []).map((t) => t.id); }
+  // Who the mails of a search are from and to, for completing names: [{ id, from, to, cc, sent }], the newest `max`
+  // that are not in skip (ids already read). bg: background reading, after everything the user waits for.
+  async function heads(q, { max, skip, bg } = {}) {
+    const n = max || 10;
+    const r = await json(GM + '/messages?' + new URLSearchParams({ q, maxResults: String(skip ? 500 : n), fields: 'messages/id' }), { bg });
+    const ids = (r.messages || []).map((m) => m.id).filter((id) => !skip || !skip.has(id)).slice(0, n);
+    const meta = '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&fields=' + encodeURIComponent('id,labelIds,payload(headers)');
+    return (await readMany(ids.map((id) => '/messages/' + id + meta), 15, null, bg)).filter(Boolean)
+      .map((m) => ({ id: m.id, from: hdr(m, 'From'), to: hdr(m, 'To'), cc: hdr(m, 'Cc'), sent: (m.labelIds || []).includes('SENT') }));
+  }
   async function rowsOf(ids) {
     const meta = '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&fields=' + encodeURIComponent('id,snippet,messages(id,labelIds,snippet,internalDate,payload(mimeType,headers))');
     return (await readMany(ids.map((id) => '/threads/' + encodeURIComponent(id) + meta), 10)).filter(Boolean).map((t) => threadRow(t));
@@ -1453,10 +1467,10 @@
   window.FemyGoogle = {
     enabled, init, status, valid, silent, deviceKey, onChange, token, connect, direct, disconnect, forget,
     calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
-    contacts: { search: contactSearch },
+    contacts: { search: contactSearch, off: () => peopleOff },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, react, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
-      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, busy: gqBusy, countThreads, searchIds, rowsOf, keptRows, keep: keepView, kept,
+      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, busy: gqBusy, countThreads, searchIds, heads, rowsOf, keptRows, keep: keepView, kept,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
