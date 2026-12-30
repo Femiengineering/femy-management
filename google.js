@@ -23,6 +23,14 @@
     'https://www.googleapis.com/auth/contacts.readonly', // participants for a new meeting, from the user's Google contacts
     'https://www.googleapis.com/auth/contacts.other.readonly', // ... and from the people they have mailed ("other contacts")
   ];
+  // A wide permission includes the narrow ones, so only what is really missing is asked for again.
+  const INCLUDED = { 'gmail.readonly': 'gmail.modify', 'gmail.send': 'gmail.modify', 'gmail.compose': 'gmail.modify', 'drive.readonly': 'drive', 'drive.file': 'drive' };
+  // The permissions of SCOPES that this connection does not have (added to the site since, or not ticked), by short name.
+  function missingScopes() {
+    if (!rec || !rec.email || !rec.scope) return [];
+    const has = new Set(rec.scope.split(/\s+/).map((x) => x.split('/auth/')[1]));
+    return SCOPES.map((x) => x.split('/auth/')[1]).filter((x) => !has.has(x) && !has.has(INCLUDED[x]));
+  }
   const STORE = 'femy-google:';
 
   let userKey = null; // the site user this browser is signed in as
@@ -121,7 +129,7 @@
   // "valid" = the site can call Google now without asking the user for anything.
   const valid = () => fresh() || !!(persistent && !serverDown && rec && rec.device);
   function status() {
-    return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, contacts: rec && rec.scope ? /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
+    return { enabled, persistent, serverDown, connected: !!(rec && rec.email), valid: valid(), missing: missingScopes(), gmailCompose: rec && rec.scope ? /auth\/gmail\.compose( |$)/.test(rec.scope) : null, gmailModify: rec && rec.scope ? /auth\/gmail\.modify( |$)/.test(rec.scope) : null, driveWrite: rec && rec.scope ? / https:\/\/www\.googleapis\.com\/auth\/drive( |$)/.test(' ' + rec.scope) : null, contacts: rec && rec.scope ? /auth\/contacts\.(other\.)?readonly( |$)/.test(rec.scope) : null, email: (rec && rec.email) || '', exp: rec ? rec.exp : 0 };
   }
   const onChange = (f) => listeners.push(f);
 
@@ -276,7 +284,63 @@
     return wiped; // the page reloads after this: wait for it, so the kept mail list is really gone
   }
 
+  // Google says "slow down" as 429, and also as 403 with a rate limit reason. The second is not a missing permission, so
+  // it gets the status 429 here and the rest of the site never takes it for one. A full Drive is not "slow down".
+  const slowDown = (status, err) => {
+    if (status === 429) return true;
+    if (status !== 403 || !err) return false;
+    const why = [].concat(err.errors || [], err.details || []).map((x) => (x && x.reason) || '').join(' ');
+    return !/storage/i.test(why + ' ' + err.message) && (/rate_?limit_?exceeded/i.test(why) || /rate ?limit|quota exceeded for|too many concurrent/i.test(err.message || ''));
+  };
+  // ---------- Gmail's limits ----------
+  // Gmail lets each user do so much at the same moment and so much a minute; over that it refuses everything, also
+  // opening a mail or moving it. So every Gmail request passes here: only some run together, what the user waits for goes
+  // first, and background reading (opts.bg) leaves most of the minute to the user and stops while Gmail is busy.
+  const GMAIL = /^https:\/\/gmail\.googleapis\.com\//;
+  const GQ_MAX = 16, GQ_BG_UNITS = 2500; // requests together (each one in a batch counts); units in a minute, of about 6,000
+  const gq = { on: 0, line: [], used: [], hot: 0, timer: 0 };
+  const gqUnits = () => { const t = Date.now() - 60000; while (gq.used.length && gq.used[0][0] < t) gq.used.shift(); return gq.used.reduce((n, x) => n + x[1], 0); };
+  const gqBusy = () => Date.now() < gq.hot;
+  const gqHot = () => { gq.hot = Date.now() + 15000; };
+  function gqNext() {
+    clearTimeout(gq.timer);
+    for (;;) {
+      const quiet = !gqBusy() && gqUnits() < GQ_BG_UNITS;
+      // 0: the user's action, 1: what the page shows, 2: background. An action gets a little extra room.
+      const x = gq.line.filter((y) => y.pri < 2 || quiet).sort((a, b) => a.pri - b.pri)[0];
+      if (!x || (gq.on && gq.on + x.n > GQ_MAX + (x.pri ? 0 : 4))) break;
+      gq.line.splice(gq.line.indexOf(x), 1);
+      gq.on += x.n; gq.used.push([Date.now(), x.units]);
+      let held = true;
+      const free = () => { if (held) { held = false; clearTimeout(late); gq.on -= x.n; gqNext(); } };
+      const late = setTimeout(free, 30000); // a request that hangs does not hold the others
+      x.go(free);
+    }
+    if (gq.line.length) gq.timer = setTimeout(gqNext, 1000);
+  }
+  const gqEnter = (url, o) => new Promise((go) => {
+    const n = o.count || 1, write = !!o.method && o.method !== 'GET' && !o.count;
+    gq.line.push({ n, go, units: n * (/\/threads\/[^/?]+(\?|$)/.test(o.count ? o.like : url) ? 40 : 10), pri: o.bg ? 2 : write || /format=full/.test(url) ? 0 : 1 });
+    gqNext();
+  });
+
+  // Refused because Gmail is busy: waits and asks again, for a little over a minute (the limit is by the minute).
+  // once: the caller does the waiting. e.waited: it was already asked again, so callers don't start over.
   async function api(tok, url, opts, again) {
+    if (!GMAIL.test(url) || again) return apiOnce(tok, url, opts, again);
+    const o = opts || {}, until = Date.now() + (o.bg ? 180000 : 70000);
+    for (let i = 0; ; i++) {
+      const free = await gqEnter(url, o);
+      try { return await apiOnce(i ? await token() : tok, url, opts); } catch (e) {
+        if (e.status !== 429) throw e;
+        gqHot();
+        const ms = Math.min(12000, 800 * Math.pow(2, i)) + Math.random() * 400;
+        if (o.once || Date.now() + ms > until) throw Object.assign(e, { waited: !o.once });
+        free(); await new Promise((res) => setTimeout(res, ms));
+      } finally { free(); }
+    }
+  }
+  async function apiOnce(tok, url, opts, again) {
     const t = tok || (rec && rec.token);
     let r;
     for (let i = 0; ; i++) {
@@ -289,13 +353,14 @@
     if (r.status === 401 && rec) {
       if (rec.token === t) rec.exp = 0; // not a newer token that came meanwhile
       // Google ended the token early: a new one from the server and one more try, without bothering the user.
-      if (!again && silent()) return api(await token(), url, opts, true);
+      if (!again && silent()) return apiOnce(await token(), url, opts, true);
       write();
     }
     if (!r.ok) {
-      let msg = '';
-      try { msg = (await r.json()).error.message; } catch (e) { /* ignore */ }
-      throw Object.assign(new Error(msg || 'HTTP ' + r.status), { status: r.status });
+      let err = null;
+      try { err = (await r.json()).error; } catch (e) { /* ignore */ }
+      const msg = (err && err.message) || '';
+      throw Object.assign(new Error(msg || 'HTTP ' + r.status), { status: slowDown(r.status, err) ? 429 : r.status, needScope: r.status === 403 && /insufficient.*scope/i.test(msg) });
     }
     return r;
   }
@@ -541,8 +606,8 @@
   }
   // A whole conversation, for reading on the site: every mail in it, oldest first.
   // Emoji reactions are not mails in it: each is listed in `reactions` of the mail it answers.
-  async function conversation(threadId) {
-    const t = await json(GM + '/threads/' + encodeURIComponent(threadId) + '?format=full');
+  async function conversation(threadId, bg) { // bg: nobody waits for it
+    const t = await json(GM + '/threads/' + encodeURIComponent(threadId) + '?format=full', { bg });
     const emojis = await Promise.all((t.messages || []).map(reactionOf));
     const all = (t.messages || []).map((m, i) => {
       const b = walk(m.payload, { html: '', text: '', files: [], inline: [] });
@@ -807,10 +872,10 @@
 
   // Many reads in one request (Gmail's batch), instead of a request, and a CORS check before it, for each one.
   // paths: '/labels/X', '/threads/Y?...'. Returns [{ status, body }], in the same order.
-  async function batch(paths) {
+  async function batch(paths, bg) {
     const b = 'femy' + Math.random().toString(36).slice(2);
     const body = paths.map((p, i) => `--${b}\r\nContent-Type: application/http\r\nContent-ID: <${i}>\r\n\r\nGET /gmail/v1/users/me${p}\r\n\r\n`).join('') + `--${b}--\r\n`;
-    const r = await api(await token(), 'https://gmail.googleapis.com/batch/gmail/v1', { method: 'POST', headers: { 'Content-Type': 'multipart/mixed; boundary=' + b }, body });
+    const r = await api(await token(), 'https://gmail.googleapis.com/batch/gmail/v1', { method: 'POST', headers: { 'Content-Type': 'multipart/mixed; boundary=' + b }, body, count: paths.length, like: paths[0], once: true, bg });
     const sep = (/boundary="?([^";]+)/i.exec(r.headers.get('content-type') || '') || [])[1];
     if (!sep) throw new Error('batch');
     const out = paths.map(() => ({ status: 500, body: null }));
@@ -824,11 +889,11 @@
   }
   // Reads many paths, `size` in a batch and two batches at a time; onSome(results so far) after each batch.
   // Gmail allows each user a number of units a minute: what it turned down is asked again, waiting longer each time.
-  async function readMany(paths, size, onSome) {
+  async function readMany(paths, size, onSome, bg) {
     const out = new Array(paths.length).fill(null);
     let left = paths.map((p, i) => i);
-    for (let t = 0; left.length && t < 6; t++) {
-      if (t) await new Promise((r) => setTimeout(r, 700 * Math.pow(2, t - 1) + Math.random() * 300));
+    for (let t = 0; left.length && t < 9; t++) {
+      if (t) await new Promise((r) => setTimeout(r, Math.min(15000, 700 * Math.pow(2, t - 1)) + Math.random() * 300));
       const chunks = [], again = [];
       for (let i = 0; i < left.length; i += size) chunks.push(left.slice(i, i + size));
       let c = 0, lost = null;
@@ -836,8 +901,8 @@
         while (c < chunks.length && !lost) {
           const ix = chunks[c++];
           let rs;
-          try { rs = await batch(ix.map((i) => paths[i])); } catch (e) {
-            if (e.status === 429 || e.status >= 500 || (e.status === 403 && /rate ?limit|quota/i.test(e.message || ''))) { again.push(...ix); continue; }
+          try { rs = await batch(ix.map((i) => paths[i]), bg); } catch (e) {
+            if (e.status === 429 || e.status >= 500) { again.push(...ix); continue; }
             if (e.network || e.status === 401) { lost = e; return; }
             rs = (await pool(ix, 4, (i) => json(GM + paths[i]))).map((body) => ({ status: body ? 200 : 404, body })); // no batch here: one by one
           }
@@ -845,7 +910,7 @@
             const msg = (r.body && r.body.error && r.body.error.message) || '';
             if (r.status === 200) out[ix[j]] = r.body;
             else if (r.status === 401) { if (rec) rec.exp = 0; if (silent()) again.push(ix[j]); else lost = Object.assign(new Error(msg), { status: 401 }); }
-            else if (r.status === 429 || r.status >= 500 || (r.status === 403 && /rate ?limit|quota/i.test(msg))) again.push(ix[j]);
+            else if (slowDown(r.status, r.body && r.body.error)) { gqHot(); again.push(ix[j]); } else if (r.status >= 500) again.push(ix[j]);
           });
           if (onSome) onSome(out);
         }
@@ -859,7 +924,7 @@
   async function pool(items, n, fn) {
     const out = new Array(items.length); let i = 0;
     // Gmail answers a burst with 429, or 403 "rate limit exceeded", or a passing 5xx: wait and try again.
-    const busy = (e) => e.status === 429 || e.status >= 500 || (e.status === 403 && /rate ?limit|quota/i.test(e.message || ''));
+    const busy = (e) => (e.status === 429 && !e.waited) || e.status >= 500;
     const one = async (k) => { for (let t = 0; ; t++) { try { return await fn(items[k]); } catch (e) { if (!busy(e) || t > 4) throw e; await new Promise((r) => setTimeout(r, 600 * (t + 1))); } } };
     await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await one(k).catch(() => null); } }));
     return out;
@@ -869,13 +934,13 @@
   async function labels(onNames) {
     const all = (await json(GM + '/labels')).labels || [];
     if (onNames) onNames(all);
-    const full = await readMany(all.map((l) => '/labels/' + encodeURIComponent(l.id)), 50);
+    const full = await readMany(all.map((l) => '/labels/' + encodeURIComponent(l.id)), 15);
     const out = all.map((l, k) => Object.assign({}, l, full[k] || {}));
     keepView('labels', out);
     return out;
   }
   // Some labels with their counts, in one request.
-  async function labelCounts(ids) { return (await readMany(ids.map((id) => '/labels/' + encodeURIComponent(id)), 50)).filter(Boolean); }
+  async function labelCounts(ids) { return (await readMany(ids.map((id) => '/labels/' + encodeURIComponent(id)), 15)).filter(Boolean); }
   // Only the names and ids, without the counts (fast).
   async function labelList() { return (await json(GM + '/labels')).labels || []; }
   // The ids of every conversation with a label (up to 500).
@@ -887,13 +952,13 @@
   // Reading a conversation costs a lot of the user's Gmail quota (50 of them: a third of a minute's worth), so only
   // those that are new or changed since they were kept (another historyId in the list) are read.
   // onPart(threads): the first rows of the page, as they arrive.
-  async function threads({ q, labelIds, n, pageToken, spamTrash, onPart }) {
+  async function threads({ q, labelIds, n, pageToken, spamTrash, onPart, bg }) {
     const p = new URLSearchParams({ maxResults: String(n || 50) });
     if (q) p.set('q', q);
     if (spamTrash) p.set('includeSpamTrash', 'true');
     (labelIds || []).forEach((l) => p.append('labelIds', l));
     if (pageToken) p.set('pageToken', pageToken);
-    const r = await json(GM + '/threads?' + p);
+    const r = await json(GM + '/threads?' + p, { bg });
     const ids = r.threads || [];
     const known = await keepRead('t', ids.map((t) => t.id));
     const full = ids.map((t, k) => (known[k] && t.historyId && known[k].h === t.historyId ? known[k].t : null));
@@ -908,7 +973,7 @@
       miss.forEach((k, j) => { if (!got[j] || saved.has(k)) return; saved.add(k); full[k] = got[j]; if (ids[k].historyId) rows.push([ids[k].id, { h: ids[k].historyId, at: Date.now(), t: got[j] }]); });
       keepWrite('t', rows); part();
     };
-    if (miss.length) await readMany(miss.map((k) => '/threads/' + ids[k].id + meta), 10, take);
+    if (miss.length) await readMany(miss.map((k) => '/threads/' + ids[k].id + meta), 10, take, bg);
     // One that could not be read now is shown as it was kept, so the page doesn't silently show fewer rows.
     miss.forEach((k) => { if (!full[k] && known[k]) full[k] = known[k].t; });
     return {
@@ -1391,7 +1456,7 @@
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, react, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
-      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads, searchIds, rowsOf, keptRows, keep: keepView, kept,
+      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, busy: gqBusy, countThreads, searchIds, rowsOf, keptRows, keep: keepView, kept,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
