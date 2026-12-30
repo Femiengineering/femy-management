@@ -2238,7 +2238,17 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
 .mt-dup { font-size: 13px; background: #fdf3e1; color: #7a5010; border-radius: 10px; padding: 9px 12px; }
 .mt-dup a { color: inherit; font-weight: 600; }
 .mb-smart .ms { font-size: 18px; color: #1f5fae; }
-.mb-bar:has([data-bulk="smart"]) .mb-range { display: none; } /* the arrows keep their place while mails are selected */
+.mb-bar:has([data-bulk="smart"], [data-smv]) .mb-range { display: none; } /* the arrows keep their place while mails are selected */
+/* "העברה לתווית <שם>", with the small "תווית אחרת" under it */
+.sm-mv { display: inline-flex; flex-direction: column; align-items: center; flex-shrink: 0; min-width: 0; max-width: 300px; margin-inline: 6px; }
+.sm-go { max-width: 100%; height: 34px; padding-inline: 12px 16px; border: 1px solid #1f5fae; border-radius: 17px; background: #fff; color: #1f5fae; font: 500 14px/1.2 'Google Sans', Roboto, Arial, sans-serif; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sm-go:hover { background: #e6effa; } .sm-go[disabled] { border-color: #c4c7c5; color: #55627a; background: #fff; cursor: default; }
+.sm-go > span:not(.ms) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sm-go b { font-weight: 700; }
+.sm-other { border: 0; background: none; color: #55627a; font: 12px/16px 'Google Sans', Roboto, Arial, sans-serif; text-decoration: underline; cursor: pointer; padding: 2px 8px; }
+.sm-other:hover { color: #1f5fae; }
+.sm-go:focus-visible, .sm-other:focus-visible { outline: 2px solid #1f5fae; outline-offset: 1px; }
+.mb-bar .sm-mv { max-width: 260px; flex-shrink: 1; } .mb-bar .sm-go { height: 28px; font-size: 13px; } .mb-bar .sm-other { font-size: 11px; line-height: 13px; padding-block: 0; }
+@media (max-width: 760px) { .mb-rh .sm-mv { max-width: 100%; } .mb-rh .sm-other { font-size: 13px; padding: 6px 12px; } }
 .sm-t { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
 .sm-t input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; }
 .sm-t .grow { flex: 1; min-width: 0; }
@@ -20162,6 +20172,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="mb-list" id="mbList">${L ? (threads.map(mbRowHtml).join('') || mbEmpty()) + (L.part ? mbSkel(4) : '') : mbSkel(12)}</div>
       ${!mbCanAct() ? '<div class="mb-perm">כדי לסמן, להעביר לארכיון, למחוק ולתייג מכאן צריך לאשר הרשאה נוספת ל-Gmail. <a href="#" data-gperm>אישור עכשיו</a></div>' : ''}`;
     mbBindList(panel);
+    if (selected.length === 1 && $('[data-smv]', panel)) smOne(selected[0].id);
     const list = $('#mbList', panel);
     if (L) { list.scrollTop = M.scroll; list.addEventListener('scroll', () => { M.scroll = list.scrollTop; }); }
     if (L && !L.part && !L.old && !M.page && M.view !== 'search') mbKeepList(key);
@@ -20260,7 +20271,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <button class="mb-ic sm" data-ra="task" title="הוספה למשימות">${ms('add_task')}</button></div>
     </div>`;
   }
-  const smBtn = (attr, title) => `<button class="mb-claude mb-smart" ${attr} title="${title}">${ms('drive_file_move', 'flip')}העברה חכמה</button>`;
+  const smBtn = (attr, title) => `<button class="mb-claude mb-smart" ${attr} title="${title}">${ms('drive_file_move', 'flip')}העברה לתוויות</button>`;
   function mbBulkButtons(sel) {
     const v = M.view;
     const b = (act, icon, title, flip) => `<button class="mb-ic" data-bulk="${act}" title="${title}">${ms(icon, flip ? 'flip' : '')}</button>`;
@@ -20275,7 +20286,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
     h += '<span class="mb-vsep"></span>' + b(anyUnread ? 'read' : 'unread', anyUnread ? 'drafts' : 'mark_email_unread', anyUnread ? 'סימון כנקראה' : 'סימון כלא נקראה') + b('task', 'add_task', 'הוספה למשימות');
     h += '<span class="mb-vsep"></span>' + b('moveto', 'drive_file_move', 'העברה אל', true) + b('labels', 'label', 'תוויות') + b('more', 'more_vert', 'עוד');
-    if (!['trash', 'spam', 'drafts'].includes(v)) h += smBtn('data-bulk="smart"', 'זיהוי הפרויקט של השיחות שנבחרו והעברה לתווית שלו');
+    if (!['trash', 'spam', 'drafts'].includes(v)) h += sel.length === 1 ? smOneHtml(sel[0].id) : smBtn('data-bulk="smart"', 'זיהוי הפרויקט של כל שיחה שנבחרה והעברה לתווית שלו, אחרי אישור');
     return h;
   }
   function mbBindList(panel) {
@@ -20294,6 +20305,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         return;
       }
       if (a && a.matches('[data-refresh]')) { if (L) L.at = 0; mbLoadLabels(true); refreshMailBadge(true); redraw(); return; }
+      if (a && a.matches('[data-sm1],[data-smo]')) { smOneClick(a); return; }
       if (a && a.matches('[data-smartall]')) { smartMove(threads.map((t) => t.id)); return; }
       if (a && a.matches('[data-listmore]')) {
         mbMenu(a, [{ icon: 'drafts', label: 'סימון של הכל כנקרא', fn: () => { const ids = threads.filter((t) => t.unread).map((t) => t.id); if (ids.length) mbAct('read', ids); else toast('אין הודעות שלא נקראו בעמוד'); } },
@@ -20523,7 +20535,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
   }
 
-  // ---------- "העברה חכמה": from the inbox to the label of the mail's project ----------
+  // ---------- "העברה לתווית": from the inbox to the label of the mail's project ----------
   // Finds the project of each conversation, suggests its label, and moves only after the user confirmed; any other label
   // can be chosen first. By the words, the people and where earlier mails of the sender were filed, and then by Claude.
   const SM_MAX = 25; // conversations at a time
@@ -20614,6 +20626,86 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (res.stop_reason !== 'end_turn') throw new Error('Claude לא החזיר תשובה מלאה');
     return JSON.parse(res.content.filter((b) => b.type === 'text').map((b) => b.text).join('')).mails || [];
   }
+  // The projects of each contact, by mail address.
+  function smPeople() {
+    const byMail = new Map();
+    mbContactGroups().forEach((g) => { if (g.p && g.p.status !== 'done') g.list.forEach((x) => mailAddrs(String(x.email || '').replace(/[;\s]+/g, ',')).forEach((a) => { const k = a.toLowerCase(); if (!byMail.has(k)) byMail.set(k, new Set()); byMail.get(k).add(g.p.id); })); });
+    return byMail;
+  }
+  // Rows are { id, v, had }: `to` gets the label of each, made first where the project has none.
+  async function smLabels(list) {
+    const made = new Map();
+    for (const r of list) if (r.v.startsWith('n:') && !made.has(r.v)) made.set(r.v, (await smLabelFor(r.v.slice(2))).id);
+    list.forEach((r) => { r.to = made.get(r.v) || r.v.slice(2); });
+  }
+  async function smApply(list, view) {
+    const by = new Map(); list.forEach((r) => by.set(r.to, (by.get(r.to) || []).concat([r])));
+    const done = [];
+    for (const [to, rs] of by) {
+      const t = rs.map((r) => r.id);
+      // Already in this label's own list: it only leaves the inbox.
+      if (await (to === view ? mbAct('archive', t, null, true) : mbAct('move', t, to, true))) done.push(...rs);
+    }
+    if (done.length < list.length) { if (done.length) toast(`${done.length} מתוך ${list.length} שיחות הועברו`); return; } // mbAct told what failed
+    const names = Array.from(by.keys()).map((id) => (mbLabel(id) || {}).name || '');
+    mbSnack(done.length === 1 ? `השיחה הועברה אל "${names[0]}".` : names.length === 1 ? `${done.length} שיחות הועברו אל "${names[0]}".` : `${done.length} שיחות הועברו אל ${names.length} תוויות.`, 'ביטול', () => smUndo(done, view), 10000);
+  }
+
+  // ---------- "העברה לתווית <שם>": the button of one conversation ----------
+  // The label is found when the mail is opened (or selected) and written on the button; a click moves the mail there, and
+  // the small "תווית אחרת" under it opens the list. A label that is already written doesn't change by itself.
+  const SM1 = new Map(); // conversation -> { n: mails in it, busy, v, why, guess }
+  const smKey = (id) => mbMe() + '|' + id;
+  const smShort = (x) => (x.label ? x.name.split('/').pop() : x.p.name);
+  function smOneHtml(id) { return `<span class="sm-mv" data-smv="${esc(id)}">${smOneIn(id)}</span>`; }
+  function smOneIn(id) {
+    const r = SM1.get(smKey(id)) || { busy: true, v: '' }, x = r.v && M.labels ? smPlaces().all.get(r.v) : null;
+    if (r.busy) return `<button type="button" class="sm-go" disabled>${ms('drive_file_move', 'flip')}<span>מזהה תווית...</span></button><button type="button" class="sm-other" data-smo>תווית אחרת</button>`;
+    if (!x) return `<button type="button" class="sm-go" data-smo title="הפרויקט לא זוהה. לחצו לבחירת תווית">${ms('drive_file_move', 'flip')}<span>העברה לתווית...</span></button>`;
+    return `<button type="button" class="sm-go" data-sm1="${esc(r.v)}" title="${esc(`העברה אל "${x.label ? x.name : smNewName(x.p)}"` + (r.why ? ' · זוהה ' + r.why : ''))}">${ms('drive_file_move', 'flip')}<span>העברה לתווית <b>${esc(smShort(x))}</b></span></button>
+      <button type="button" class="sm-other" data-smo>${x.label ? '' : 'תיווצר תווית חדשה · '}תווית אחרת</button>`;
+  }
+  const smOneShow = (id) => $$('[data-smv]').forEach((b) => { if (b.dataset.smv === id) b.innerHTML = smOneIn(id); });
+  async function smOne(id, have) {
+    const k = smKey(id), was = SM1.get(k);
+    if (was && (!have || was.n === have.length) && (was.busy || !was.v || !M.labels || smPlaces().all.has(was.v))) return;
+    const r = { n: have ? have.length : 0, busy: true, v: '', why: '', guess: [] }; SM1.set(k, r); smOneShow(id);
+    try {
+      await mbNames();
+      const all = have || await G.gmail.conversation(id), msgs = all.filter((m) => !m.labels.includes('DRAFT')); r.n = all.length;
+      if (msgs.length) {
+        const places = smPlaces(), byMail = smPeople(), from = smSender(msgs);
+        const guess = (past) => { r.guess = smGuess(msgs, places, byMail, past); if (smSure(r.guess)) { r.v = r.guess[0].v; r.why = r.guess[0].why; } };
+        guess();
+        if (!r.v && from) { const t = await G.gmail.threads({ q: `from:${from} has:userlabels`, n: 6 }).catch(() => null); if (t) guess(t.threads.filter((x) => x.id !== id)); }
+        // Claude reads only what the words and the sender did not settle.
+        if (!r.v && (aiReady() || await aiCheck())) {
+          const a = (await smAsk([{ msgs, guess: r.guess }], places).catch(() => []))[0], x = a && places.all.get(String(a.place || ''));
+          if (x && x.client) { r.v = x.v; r.why = String(a.why || '').trim().replace(/^(לפי\s+)?/, 'לפי '); }
+        }
+      }
+    } catch (e) { SM1.delete(k); r.busy = false; $$('[data-smv]').forEach((b) => { if (b.dataset.smv === id) { SM1.set(k, r); b.innerHTML = smOneIn(id); SM1.delete(k); } }); return; } // tried again next time
+    r.busy = false; smOneShow(id);
+  }
+  function smOneClick(a) {
+    const id = a.closest('[data-smv]').dataset.smv, view = M.view === 'label' ? M.arg : '';
+    if (!mbCanAct()) { mbSnack('צריך לאשר הרשאה נוספת ל-Gmail כדי להעביר מכאן.', 'אישור', () => G.connect().then(() => render()).catch((x) => toast(gErr(x)))); return; }
+    const move = async (v) => {
+      const c = M.convs[id], L = M.cache[mbKey()], t = L && L.threads.find((x) => x.id === id);
+      const list = [{ id, v, had: Array.from(new Set(c ? c.msgs.flatMap((m) => m.labels) : t ? t.labels : ['INBOX'])) }];
+      if (a.isConnected) a.disabled = true;
+      try { await smLabels(list); } catch (e) { if (a.isConnected) a.disabled = false; toast('יצירת התווית נכשלה: ' + gErr(e)); return; }
+      smApply(list, view);
+    };
+    if (a.dataset.sm1) { move(a.dataset.sm1); return; }
+    const places = smPlaces(), r = SM1.get(smKey(id)) || { v: '', guess: [] }, items = [];
+    const it = (x) => ({ label: x.name + (x.label ? '' : ' (תווית חדשה)'), color: x.label && x.label.color && x.label.color.backgroundColor, fn: () => move(x.v) });
+    const near = r.guess.filter((g) => g.v !== r.v && places.all.has(g.v)).slice(0, 3);
+    near.forEach((g) => items.push(it(places.all.get(g.v))));
+    places.groups.forEach((g) => { if (items.length) items.push({ sep: true }); g.items.filter((x) => x.v !== r.v && !near.some((n) => n.v === x.v)).forEach((x) => items.push(it(x))); });
+    items.push({ sep: true }, { label: 'יצירת תווית חדשה', fn: () => mbLabelDialog(null, (l) => move('l:' + l.id)) });
+    mbMenu(a, items, { title: 'העברה לתווית:', search: true });
+  }
   async function smartMove(ids) {
     if (!ids.length) { toast('אין מיילים להעברה'); return; }
     if (!mbCanAct()) { mbSnack('צריך לאשר הרשאה נוספת ל-Gmail כדי להעביר מכאן.', 'אישור', () => G.connect().then(() => render()).catch((x) => toast(gErr(x)))); return; }
@@ -20622,8 +20714,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     mbCloseDialog();
     const bg = document.createElement('div');
     bg.className = 'mb-dlgbg';
-    bg.innerHTML = `<div class="mb-dlg mt-dlg sm-dlg" role="dialog" aria-modal="true" aria-label="העברה חכמה" tabindex="-1">
-      <div class="mt-h">${ms('drive_file_move', 'flip')}<div class="grow"><h3>העברה חכמה</h3><small>מהדואר הנכנס לתווית של הפרויקט</small></div><button type="button" class="mb-ic" data-dx title="סגירה">${ms('close')}</button></div>
+    bg.innerHTML = `<div class="mb-dlg mt-dlg sm-dlg" role="dialog" aria-modal="true" aria-label="העברה לתוויות" tabindex="-1">
+      <div class="mt-h">${ms('drive_file_move', 'flip')}<div class="grow"><h3>העברה לתוויות</h3><small>כל מייל לתווית של הפרויקט שלו</small></div><button type="button" class="mb-ic" data-dx title="סגירה">${ms('close')}</button></div>
       <div class="mt-st busy" data-st role="status">קורא את ${one ? 'המייל' : 'המיילים'}...</div>
       <div class="mt-b sm-b" data-rows></div>
       <div class="mt-f"><button type="button" class="mb-btn" data-dx>ביטול</button><button type="button" class="mb-btn primary" data-smgo disabled>העברה</button></div></div>`;
@@ -20665,22 +20757,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const go = async () => {
       const list = going(); if (!list.length || moving) return;
       moving = true; button(); state('מעביר...', 'busy');
-      try {
-        const made = new Map();
-        for (const r of list) if (r.v.startsWith('n:') && !made.has(r.v)) made.set(r.v, (await smLabelFor(r.v.slice(2))).id);
-        list.forEach((r) => { r.to = made.get(r.v) || r.v.slice(2); });
-      } catch (e) { moving = false; if (bg.isConnected) { state('יצירת התווית נכשלה: ' + gErr(e), 'warn'); button(); } else toast('ההעברה נכשלה: ' + gErr(e)); return; }
-      bg.remove();
-      const by = new Map(); list.forEach((r) => by.set(r.to, (by.get(r.to) || []).concat([r])));
-      const done = [];
-      for (const [to, rs] of by) {
-        const t = rs.map((r) => r.id);
-        // Already in this label's own list: it only leaves the inbox.
-        if (await (to === view ? mbAct('archive', t, null, true) : mbAct('move', t, to, true))) done.push(...rs);
-      }
-      if (done.length < list.length) { if (done.length) toast(`${done.length} מתוך ${list.length} שיחות הועברו`); return; } // mbAct told what failed
-      const names = Array.from(by.keys()).map((id) => (mbLabel(id) || {}).name || '');
-      mbSnack(done.length === 1 ? `השיחה הועברה אל "${names[0]}".` : names.length === 1 ? `${done.length} שיחות הועברו אל "${names[0]}".` : `${done.length} שיחות הועברו אל ${names.length} תוויות.`, 'ביטול', () => smUndo(done, view), 10000);
+      try { await smLabels(list); } catch (e) { moving = false; if (bg.isConnected) { state('יצירת התווית נכשלה: ' + gErr(e), 'warn'); button(); } else toast('ההעברה נכשלה: ' + gErr(e)); return; }
+      bg.remove(); smApply(list, view);
     };
     try {
       await mbNames();
@@ -20700,8 +20778,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     } catch (e) { if (bg.isConnected) state('קריאת המייל נכשלה: ' + gErr(e), 'warn'); return; }
     if (!bg.isConnected) return;
     places = smPlaces();
-    const byMail = new Map();
-    mbContactGroups().forEach((g) => { if (g.p && g.p.status !== 'done') g.list.forEach((x) => mailAddrs(String(x.email || '').replace(/[;\s]+/g, ',')).forEach((a) => { const k = a.toLowerCase(); if (!byMail.has(k)) byMail.set(k, new Set()); byMail.get(k).add(g.p.id); })); });
+    const byMail = smPeople();
     const opts = '<option value="">בחירת תווית...</option>' + places.groups.map((g) => `<optgroup label="${esc(g.name)}">${g.items.map((x) => `<option value="${esc(x.v)}">${esc(x.name)}${x.label ? '' : ' (תווית חדשה)'}</option>`).join('')}</optgroup>`).join('');
     $('[data-rows]', bg).innerHTML = rows.map((r, i) => { const m = r.msgs[r.msgs.length - 1]; return `<div class="mt-proj sm-row" data-sm="${i}">
       <div class="sm-t">${one ? '' : '<input type="checkbox" data-on aria-label="להעביר את השיחה">'}<div class="grow"><b dir="auto">${esc(r.msgs[0].subject)}</b><small>${esc(mailName(m.from))} · ${esc(mbDate(m.date))}</small></div></div>
@@ -21142,6 +21219,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <div class="mb-read" id="mbRead" ${msgs ? `data-tid="${esc(id)}" data-n="${msgs.length}"` : ''}>${msgs ? mbConvHtml(msgs, labelsOf, keep) : '<div class="mb-loading"><span>טוען...</span></div>'}</div>`;
     mbBindReader(panel, msgs, list, idx, keep);
     szSeen(id, labelsOf);
+    if (msgs && !has('TRASH') && !has('SPAM')) smOne(id, msgs);
     if (msgs) return;
     G.gmail.conversation(id).then((ms0) => {
       if (!ms0.length) { mbGo(M.view, M.arg); return; }
@@ -21174,7 +21252,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const isOpen = (i) => (keep && keep.open.has(i) ? keep.open.get(i) : i === n - 1);
     return `<div class="mb-rh"><button class="mb-ic sm mb-imp ${imp ? 'on' : ''}" data-rimp title="${imp ? 'חשוב' : 'לא חשוב'}">${ms('label_important', (imp ? 'fill ' : '') + 'flip')}</button>
         <h2 class="mb-rsubj" dir="auto">${esc(msgs[0].subject || '(ללא נושא)')}</h2>${chips.join('')}<span class="mb-sp"></span>
-        ${labelsOf.includes('TRASH') || labelsOf.includes('SPAM') ? '' : smBtn('data-ract="smart"', 'זיהוי הפרויקט של המייל והעברה לתווית שלו')}<button class="mt-btn" data-ract="task" title="משימה חדשה מהמייל, עם זיהוי הפרויקט">${ms('add_task')}צור משימה</button><button class="mb-ic" data-print title="הדפסת הכל">${ms('print')}</button><a class="mb-ic" href="${esc(G.gmail.link({ threadId: msgs[0].threadId }))}" target="_blank" rel="noopener" title="פתיחה ב-Gmail">${ms('open_in_new')}</a></div>
+        ${labelsOf.includes('TRASH') || labelsOf.includes('SPAM') ? '' : smOneHtml(msgs[0].threadId)}<button class="mt-btn" data-ract="task" title="משימה חדשה מהמייל, עם זיהוי הפרויקט">${ms('add_task')}צור משימה</button><button class="mb-ic" data-print title="הדפסת הכל">${ms('print')}</button><a class="mb-ic" href="${esc(G.gmail.link({ threadId: msgs[0].threadId }))}" target="_blank" rel="noopener" title="פתיחה ב-Gmail">${ms('open_in_new')}</a></div>
       <div class="mb-msgs">${msgs.map((m, i) => { // oldest first, the newest at the bottom, as in Gmail
         if (fold && i > 0 && i < n - 2) return i === 1 ? `<div class="mb-fold" data-unfold title="הצגת ${n - 3} ההודעות המוסתרות"><span class="mb-foldn">${n - 3}</span></div>` : '';
         const mine = mailAddr(m.from).toLowerCase() === me;
@@ -21276,13 +21354,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const tObj = list[idx] || (msgs ? { id, subject: msgs[0].subject, snippet: last.snippet, people: [{ from: last.from }], labels: Array.from(new Set([].concat(...msgs.map((m) => m.labels)))) } : null);
     panel.onclick = (e) => {
       const a = e.target.closest('button,a,[data-unfold],[data-toggle]'); if (!a) return;
+      if (a.matches('[data-sm1],[data-smo]')) { smOneClick(a); return; }
       if (a.matches('[data-back]')) { mbGo(M.view, M.arg); return; }
       if (a.dataset.rnav) { const t = list[idx + Number(a.dataset.rnav)]; if (t) mbGo(M.view, M.arg, t.id); return; }
       if (a.dataset.ract) {
         const k = a.dataset.ract;
         if (k === 'claude') { aiShow(); return; }
         if (k === 'moveto') { mbMoveMenu(a, [id]); return; }
-        if (k === 'smart') { smartMove([id]); return; }
         if (k === 'labels') { if (tObj) mbLabelsMenu(a, [tObj]); return; }
         if (k === 'task') { mbToTask(tObj); return; }
         if (k === 'snooze') { szMenu(a, [id], tObj ? [tObj] : []); return; }
