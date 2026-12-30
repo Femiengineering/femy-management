@@ -18592,6 +18592,18 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }).catch((e) => toast(gErr(e), 5000));
     $('[data-no]', b).onclick = () => { try { localStorage.setItem(KEY, key); } catch (e) { /* no storage */ } b.remove(); };
   }
+  // The site moved to portal.femy.co.il. A device that already has the site keeps opening it at the old address
+  // (sw.js follows the redirect), together with what only its browser holds, so it has to be told about the new one.
+  function movedBar() {
+    if (!/\.github\.io$/.test(location.hostname) || $('#siteMoved')) return;
+    const b = document.createElement('div');
+    b.id = 'siteMoved'; b.className = 'mb-snack show'; b.style.zIndex = 9999; b.setAttribute('role', 'status');
+    b.innerHTML = '<span>האתר עבר לכתובת portal.femy.co.il. לפני המעבר כדאי להוריד קובץ גיבוי.</span><button data-bak>לגיבוי</button><button data-go>לאתר החדש</button><button data-no aria-label="סגירה">✕</button>';
+    document.body.appendChild(b);
+    $('[data-bak]', b).onclick = () => { location.hash = '#settings'; };
+    $('[data-go]', b).onclick = () => { location.href = 'https://portal.femy.co.il/' + location.hash; };
+    $('[data-no]', b).onclick = () => b.remove();
+  }
   async function saveProtocolToDrive(pr, inForm) {
     if (!inForm && pr.projectId && protoOlder(pr) && !confirm('בפרויקט יש מסמך חדש יותר. לכתוב את המסמך הזה במקומו בקובץ ה-Google Docs של הפרויקט? (אפשר לשחזר מהיסטוריית הגרסאות)')) return;
     try {
@@ -23747,6 +23759,7 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
     watchVersion();
+    movedBar();
     if (GOOGLE) { msStart(); G.onChange(permBar); setTimeout(permBar, 1500); }
   });
 })();
