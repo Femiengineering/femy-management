@@ -2262,6 +2262,7 @@ body.file-dragging iframe { pointer-events: none; }
 .mb-dlg:has(.mb-mtab) { max-width: 620px; }
 .mb-snack { position: fixed; bottom: 24px; inset-inline-start: 24px; z-index: 1200; background: #1f1f1f; color: #f2f2f2; border-radius: 4px; min-height: 48px; padding: 6px 8px 6px 24px; padding-inline: 24px 8px; display: flex; align-items: center; gap: 16px; box-shadow: 0 3px 5px -1px rgba(0,0,0,.2), 0 6px 10px 0 rgba(0,0,0,.14), 0 1px 18px 0 rgba(0,0,0,.12); transform: translateY(120px); transition: transform .2s; max-width: calc(100vw - 48px); }
 .mb-snack.show { transform: none; }
+#gPerm { bottom: 84px; z-index: 1190; } /* above the ordinary messages, which come and go under it */
 .mb-snack button { border: 0; background: none; color: #a8c7fa; font-weight: 500; font-size: 14px; cursor: pointer; padding: 8px; border-radius: 4px; font-family: inherit; }
 .mb-snack button:hover { background: rgba(255,255,255,.08); }
 .mb-snack .mb-snx { color: #c4c7c5; display: flex; padding: 6px; }
@@ -4663,7 +4664,7 @@ html.fm-lock { overflow: hidden; }
   }
   // The threads that may be the task's, best first. The words of the title are what counts; the project and the
   // contact only add to them, so a mail that merely comes from the same person is not offered.
-  async function tlCandidates(t) {
+  async function tlCandidates(t, bg) {
     const pj = byId(db.projects, t.projectId), words = tlWords(t.title).slice(0, 6), email = taskPerson(t).email.toLowerCase();
     const pw = tlWords([pj && pj.name, (pj && pj.client) || t.sheetClient || t.client].join(' ')).slice(0, 6);
     if (!words.length) return [];
@@ -4672,7 +4673,7 @@ html.fm-lock { overflow: hidden; }
     if (email) qs.push(`{from:${email} to:${email} cc:${email}} ${any}`);
     if (pw.length) qs.push(`{${pw.join(' ')}} ${any}`);
     const found = new Map();
-    for (const q of qs) (await G.gmail.threads({ q: q + skip, n: 8 })).threads.forEach((x) => found.set(x.id, x));
+    for (const q of qs) (await G.gmail.threads({ q: q + skip, n: 8, bg })).threads.forEach((x) => found.set(x.id, x));
     return Array.from(found.values()).map((x) => {
       const text = x.subject + ' ' + x.snippet, w = tlHits(words, text), p = pw.length ? tlHits(pw, text) : 0;
       const c = !!email && (x.people.some((y) => y.k.includes(email)) || x.to.toLowerCase().includes(email));
@@ -17856,7 +17857,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const q = 'after:' + Math.floor(since / 1000) + ' -in:spam -in:trash -in:drafts -category:promotions -category:social';
     const ids = []; let pageToken = '';
     do {
-      const r = await G.gmail.threads({ q, n: 50, pageToken });
+      const r = await G.gmail.threads({ q, n: 50, pageToken, bg: true });
       r.threads.forEach((t) => ids.push(t.id)); pageToken = r.next;
     } while (pageToken && ids.length < MS_THREADS);
     const out = new Array(ids.length); let i = 0, done = 0, failed = 0, lastErr = null;
@@ -17865,7 +17866,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const k = i++; let msgs = null;
         for (let t = 0; t < 3 && !msgs; t++) {
           if (t) await new Promise((res) => setTimeout(res, 800 * t));
-          try { msgs = await G.gmail.conversation(ids[k]); } catch (e) { lastErr = e; }
+          try { msgs = await G.gmail.conversation(ids[k], true); } catch (e) { lastErr = e; }
         }
         done++; mscan.text = `קורא מיילים (${done} מתוך ${ids.length})...`; msShow();
         if (!msgs) { failed++; continue; }
@@ -18106,9 +18107,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
           // A pause between the tasks, to stay under Gmail's limit of requests per minute.
           const pause = new Promise((r) => setTimeout(r, 1500));
           try {
-            const c = (await tlCandidates(t)).filter((x) => x.fits).slice(0, TL_CANDS);
+            const c = (await tlCandidates(t, true)).filter((x) => x.fits).slice(0, TL_CANDS);
             for (const x of c) {
-              const msgs = (await G.gmail.conversation(x.id)).filter((m) => !m.labels.includes('DRAFT'));
+              const msgs = (await G.gmail.conversation(x.id, true)).filter((m) => !m.labels.includes('DRAFT'));
               x.text = Array.from(new Set([msgs[0], ...msgs.slice(-2)])).filter(Boolean).map((m) => `מאת: ${m.from}\nאל: ${m.to}\n${msMailText(m).slice(0, 600)}`).join('\n---\n');
             }
             if (c.length) part.push({ t, ref: 't' + (part.length + 1), c }); else res.push([t, '', 'scan']);
@@ -18166,11 +18167,33 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     if (c === 'auth/popup-blocked') return 'הדפדפן חסם את החלון. אפשרו חלונות קופצים ונסו שוב';
     if (c === 'auth/user-mismatch') return 'יש לבחור את אותו חשבון Google שאיתו נכנסתם למערכת';
     if (c === 'auth/credential-already-in-use') return 'חשבון ה-Google הזה כבר מחובר למשתמש אחר במערכת';
+    if (e && e.status === 429) return 'Google עמוס כרגע מרוב בקשות. נסו שוב בעוד דקה';
+    if (e && e.needScope) return 'חסרה הרשאה בחשבון Google המחובר';
     if (e && e.status === 403) return 'אין הרשאה. ודאו שה-API מופעל בפרויקט ושאישרתם את הגישה בחלון של Google';
     if (e && e.code === 'access_denied') return 'הגישה לא אושרה בחלון של Google';
     if (navigator.onLine === false) return 'אין חיבור לאינטרנט';
     return (e && e.message) || 'הפעולה נכשלה';
   };
+  // A new version of the site may need a permission that this account did not approve yet. Google's window opens only from
+  // a click, so a line at the bottom offers it, and one click approves. Closed with ✕: not shown again for the same ones.
+  const PERM_NAMES = [[/^gmail/, 'מיילים'], [/^calendar/, 'יומן'], [/^drive/, 'קבצים ב-Drive'], [/^contacts/, 'אנשי קשר']];
+  function permBar() {
+    const s = G.status(), key = s.missing.join(' '), KEY = 'femy-perm-closed', old = $('#gPerm');
+    let closed = ''; try { closed = localStorage.getItem(KEY) || ''; } catch (e) { /* no storage */ }
+    if (!s.connected || !key || closed === key) { if (old) old.remove(); return; }
+    if (old && old.dataset.k === key) return;
+    if (old) old.remove();
+    const names = PERM_NAMES.filter(([re]) => s.missing.some((x) => re.test(x))).map((x) => x[1]).join(', ');
+    const b = document.createElement('div');
+    b.id = 'gPerm'; b.className = 'mb-snack show'; b.dataset.k = key; b.setAttribute('role', 'status');
+    b.innerHTML = `<span>האתר צריך אישור נוסף מ-Google${names ? ': ' + esc(names) : ''}</span><button data-ok>אישור</button><button data-no aria-label="סגירה">✕</button>`;
+    document.body.appendChild(b);
+    $('[data-ok]', b).onclick = () => G.connect().then(() => {
+      if (G.status().missing.length) toast('לא כל ההרשאות סומנו בחלון של Google', 4000);
+      else { toast('ההרשאות אושרו'); if (currentView() === 'mail') { M.cache = {}; render(); } }
+    }).catch((e) => toast(gErr(e), 5000));
+    $('[data-no]', b).onclick = () => { try { localStorage.setItem(KEY, key); } catch (e) { /* no storage */ } b.remove(); };
+  }
   async function saveProtocolToDrive(pr, inForm) {
     if (!inForm && pr.projectId && protoOlder(pr) && !confirm('בפרויקט יש מסמך חדש יותר. לכתוב את המסמך הזה במקומו בקובץ ה-Google Docs של הפרויקט? (אפשר לשחזר מהיסטוריית הגרסאות)')) return;
     try {
@@ -21139,10 +21162,10 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   // at once. Only in the page's memory (never stored), and only so many a minute: Gmail limits how much each user reads.
   const mbPre = new Map(), mbAheadAt = []; // conversation -> its reading, while on its way
   const mbForget = (id) => { delete M.convs[id]; mbPre.delete(id); };
-  function mbConv(id) {
-    const on = mbPre.get(id); if (on) return on;
+  function mbConv(id, bg) {
+    const on = mbPre.get(id); if (on && (bg || !on.bg)) return on; // one that waits in the background is asked again, now first
     const who = mbMe(), at = Date.now();
-    const p = G.gmail.conversation(id).then((msgs) => {
+    const p = G.gmail.conversation(id, bg).then((msgs) => {
       const mine = mbPre.get(id) === p; if (mine) mbPre.delete(id);
       // Not kept when it was changed meanwhile, unless it is what the user is waiting for.
       if (msgs.length && who === mbMe() && (mine || M.open === id)) {
@@ -21152,14 +21175,14 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       }
       return msgs;
     }, (e) => { if (mbPre.get(id) === p) mbPre.delete(id); throw e; });
-    mbPre.set(id, p);
+    p.bg = !!bg; mbPre.set(id, p);
     return p;
   }
   function mbAhead(t) {
-    if (!t || M.convs[t.id] || mbPre.has(t.id) || M.view === 'drafts' || (t.count === 1 && t.drafts === 1) || !netFree() || !G.silent()) return;
+    if (!t || M.convs[t.id] || mbPre.has(t.id) || M.view === 'drafts' || (t.count === 1 && t.drafts === 1) || !netFree() || !G.silent() || G.gmail.busy()) return;
     const now = Date.now(); while (mbAheadAt.length && now - mbAheadAt[0] > 60000) mbAheadAt.shift();
     if (mbAheadAt.length >= 25) return;
-    mbAheadAt.push(now); mbConv(t.id).catch(() => {});
+    mbAheadAt.push(now); mbConv(t.id, true).catch(() => {});
   }
   let mbAheadT = 0, mbHoverT = 0;
   const mbAheadSoon = (ms0, pick) => { clearTimeout(mbAheadT); mbAheadT = setTimeout(() => { if (currentView() === 'mail' && document.visibilityState === 'visible') pick().forEach(mbAhead); }, ms0); };
@@ -21838,7 +21861,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       return true;
     } catch (e) {
       delete M.cache[mbKey()];
-      mbSnack('הפעולה נכשלה: ' + gErr(e) + (e.status === 403 ? '. אשרו הרשאה נוספת ל-Gmail.' : ''), e.status === 403 ? 'אישור' : '', e.status === 403 ? () => G.connect().then(() => render()) : null);
+      mbSnack('הפעולה נכשלה: ' + gErr(e) + (e.needScope ? '. אשרו הרשאה נוספת ל-Gmail.' : ''), e.needScope ? 'אישור' : '', e.needScope ? () => G.connect().then(() => mbAct(kind, ids, labelId, quietOverride)).catch((x) => toast(gErr(x))) : null);
       render();
     }
   }
@@ -23196,7 +23219,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
     watchVersion();
-    if (GOOGLE) msStart();
+    if (GOOGLE) { msStart(); G.onChange(permBar); setTimeout(permBar, 1500); }
   });
 })();
 </script>
