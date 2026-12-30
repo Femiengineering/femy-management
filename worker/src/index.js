@@ -540,7 +540,7 @@ async function listFolder(env, id) {
   const tok = await syncToken(env);
   const files = []; let pageToken = '';
   for (let i = 0; i < 5; i++) {
-    const p = new URLSearchParams({ q: `'${id}' in parents and trashed=false`, orderBy: 'folder,name', pageSize: '1000', fields: 'nextPageToken,files(id,name,mimeType,webViewLink,modifiedTime,iconLink,size)', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
+    const p = new URLSearchParams({ q: `'${id}' in parents and trashed=false`, orderBy: 'folder,name', pageSize: '1000', fields: 'nextPageToken,files(id,name,mimeType,webViewLink,modifiedTime,iconLink,thumbnailLink,size)', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
     if (pageToken) p.set('pageToken', pageToken);
     const j = await (await gfetch(tok, DRIVE + '?' + p)).json();
     files.push(...(j.files || []));
