@@ -8971,7 +8971,7 @@ html.fm-lock { overflow: hidden; }
         const who = taskPerson(t); const pj = byId(db.projects, t.projectId);
         const subject = (pj ? pj.name + ' - ' : '') + t.title;
         if (GOOGLE && G.valid()) { closeTaskBubble(); mbCompose({ to: who.email ? (who.name ? `${who.name} <${who.email}>` : who.email) : '', subject }); }
-        else location.href = `mailto:${encodeURIComponent(who.email || '')}?subject=${encodeURIComponent(subject)}`;
+        else { const cc = cleanEmails(newMailCc('', who.email)); location.href = `mailto:${encodeURIComponent(who.email || '')}?${cc ? `cc=${encodeURIComponent(cc)}&` : ''}subject=${encodeURIComponent(subject)}`; }
       } else if (b.matches('[data-tdone]')) {
         t.status = 'done'; t.doneAt = Date.now(); closeTaskBubble(); save(); redraw(); updateBadge(); toast('המשימה סומנה כהושלמה');
       } else if (b.matches('[data-tundone]')) {
@@ -16190,12 +16190,20 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     return out;
   }
   const cleanEmails = (s) => parseAddrList(s).map((x) => x.email).join(',');
+  // Who gets a copy of every new mail written in the site (not of a reply or a forward). It is in the "עותק" field
+  // from the start, and can be removed there. Left out when this person is the sender or already gets the mail.
+  const NEW_MAIL_CC = { name: 'מנדי', email: 'mendi@femy.co.il' };
+  function newMailCc(cc, others) {
+    const me = (GOOGLE && G.status().email) || '', k = NEW_MAIL_CC.email;
+    if (me.toLowerCase() === k || parseAddrList([cc, others].filter(Boolean).join(',')).some((x) => x.email.toLowerCase() === k)) return cc || '';
+    return [cc, `"${NEW_MAIL_CC.name}" <${k}>`].filter(Boolean).join(', ');
+  }
   function emailProtocol(pr) {
     const st = settings();
     const subject = protoTpl(pr) ? [protoProjName(pr), protoHeading(pr), fmtDate(pr.date)].filter(Boolean).join(' - ') : 'פרוטוקול: ' + (pr.title || '') + ' - ' + fmtDate(pr.date);
     let body = protocolText(pr);
     if (body.length > 6000) body = body.slice(0, 6000) + '\n...\n(הפרוטוקול קוצר. את הגרסה המלאה אפשר לצרף כקובץ Word או PDF מהמערכת)';
-    const to = cleanEmails(pr.emailTo || st.emailTo), cc = cleanEmails(st.emailCc);
+    const to = cleanEmails(pr.emailTo || st.emailTo), cc = cleanEmails(newMailCc(st.emailCc, to));
     let url;
     // With Google connected, a report / summary goes as a new mail or in its usual thread (reportMail).
     if (GOOGLE && protoTpl(pr) && st.mailApp !== 'mailto') { openProtoMail(pr); return; }
@@ -16957,7 +16965,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         const d = replyDraft(last, !!q.replyAll);
         p.reply = { last, threadId: d.threadId, inReplyTo: d.inReplyTo, references: d.references };
         p.set = { to: d.to, cc: d.cc, subject: d.subject, body: str(q.body) };
-      } else p.set = { to: mailAddrs(str(q.to)).join(', '), cc: '', subject: str(q.subject), body: str(q.body) };
+      } else p.set = { to: mailAddrs(str(q.to)).join(', '), cc: cleanEmails(newMailCc('', str(q.to))), subject: str(q.subject), body: str(q.body) };
       p.files = [];
       if (Array.isArray(q.attach) && q.attach.length) {
         const src = conv.mails[str(q.attachFrom)] || mail; if (!src) return { error: 'חסר attachFrom' };
@@ -17282,7 +17290,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const here = () => (r && currentView() === 'mail' && M.open === r.threadId ? $('#mbReplyHost') : null);
     if (here() && M.inline) { await M.inline.close(true); if (M.inline) return false; } // a reply being written is kept as a draft first
     return !!mbCompose({ to: s.to, cc: s.cc, subject: s.subject, text: s.body + '\n', kind: r ? (s.cc ? 'replyall' : 'reply') : '', threadId: r ? r.threadId : undefined, inReplyTo: r ? r.inReplyTo : '', references: r ? r.references : '',
-      quote: r ? mbQuote(r.last) : '', fwdFiles, draftNow: true }, here());
+      quote: r ? mbQuote(r.last) : '', fwdFiles, draftNow: true, ccDone: true }, here());
   }
   async function aiOpenDraft(id) {
     try { await mbOpenDraftId(id, true); if (window.innerWidth <= 800) aiShow(false, true); }
@@ -19561,7 +19569,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     }
   }
   function openComposeForm(m) {
-    const d = Object.assign({ to: '', cc: '', subject: '', text: '' }, m || {});
+    const d = Object.assign({ to: '', cc: m ? '' : cleanEmails(newMailCc('')), subject: '', text: '' }, m || {});
     openModal(d.title || 'מייל חדש מה-Gmail שלי', `
       <div class="field full"><label>אל *</label><input class="input" name="to" dir="ltr" required value="${esc(d.to)}"></div>
       <div class="field full"><label>העתק</label><input class="input" name="cc" dir="ltr" value="${esc(d.cc)}"></div>
@@ -21973,6 +21981,13 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     o = o || {};
     if (!GOOGLE || !G.valid()) { toast('חברו קודם את חשבון ה-Google'); return; }
     const inline = !!inlineHost;
+    // ccDone: the copy was already offered for this mail, so one the user removed does not come back (undo, a failed send).
+    let autoCc = false;
+    if (!o.ccDone && !o.draftId && !o.threadId && !o.kind) {
+      const cc = newMailCc(o.cc, [o.to, o.bcc].filter(Boolean).join(','));
+      autoCc = cc !== (o.cc || '');
+      o = Object.assign({}, o, { cc, ccDone: true });
+    }
     // Gmail shows up to three windows next to each other.
     if (!inline && mbWins.length >= 3) mbWins[0].close(true);
     const el = document.createElement('div');
@@ -22031,7 +22046,9 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     drawAtts();
     let saveT = 0;
     function mark() { S.dirty = true; $('[data-saved]', el).textContent = ''; clearTimeout(saveT); saveT = setTimeout(() => save(), 2500); }
-    const empty = () => !to.count() && !cc.count() && !bcc.count() && !(subjInp && subjInp.value.trim() && !o.subject) && !ed.textContent.trim() && !S.files.length;
+    // A window with nothing but the automatic copy is still empty: closing it leaves no draft.
+    const ccEmpty = () => !cc.count() || (autoCc && cc.count() === 1 && (cc.emails()[0] || '').toLowerCase() === NEW_MAIL_CC.email);
+    const empty = () => !to.count() && ccEmpty() && !bcc.count() && !(subjInp && subjInp.value.trim() && !o.subject) && !ed.textContent.trim() && !S.files.length;
     const bodyHtml = () => ed.innerHTML + (o.quote ? o.quote : '');
     const bodyText = () => { const d = document.createElement('div'); d.innerHTML = bodyHtml().replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|tr|blockquote)>/gi, '\n'); return (d.textContent || '').replace(/\n{3,}/g, '\n\n').trim(); };
     // What the user wrote, as a range: from the start to the signature or the quoted mail.
@@ -22186,7 +22203,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (b.matches('[data-cclose]')) { e.stopPropagation(); close(); return; }
       if (b.matches('[data-showcc]')) { e.preventDefault(); $('[data-ccrow]', el).hidden = false; b.remove(); cc.focus(); return; }
       if (b.matches('[data-showbcc]')) { e.preventDefault(); $('[data-bccrow]', el).hidden = false; b.remove(); bcc.focus(); return; }
-      if (b.matches('[data-popout]')) { const cur = { to: to.get(), cc: cc.get(), bcc: bcc.get(), subject: o.subject, html: ed.innerHTML + (quoteShown ? '' : o.quote || ''), threadId: o.threadId, inReplyTo: o.inReplyTo, references: o.references, draftId: S.draftId, fwdFiles: S.files }; remove(); mbCompose(cur); return; }
+      if (b.matches('[data-popout]')) { const cur = { to: to.get(), cc: cc.get(), bcc: bcc.get(), subject: o.subject, html: ed.innerHTML + (quoteShown ? '' : o.quote || ''), threadId: o.threadId, inReplyTo: o.inReplyTo, references: o.references, draftId: S.draftId, fwdFiles: S.files, ccDone: true }; remove(); mbCompose(cur); return; }
       if (b.matches('[data-ckind]')) {
         mbMenu(b, [{ icon: 'reply', label: 'השבה', fn: () => {} }, { icon: 'forward', label: 'העברה', fn: () => { const p = (M.convs[M.open] || {}).msgs; if (p) { remove(); mbReply(p[p.length - 1], 'fwd'); } } }, { sep: true }, { icon: 'open_in_new', label: 'פתיחה בחלון נפרד', fn: () => $('[data-popout]', el).click() }]);
         return;
