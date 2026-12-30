@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>כניסה - פמי הנדסה</title>
+<link rel="icon" href="/favicon.ico"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#15253d">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#15253d;font:16px/1.5 Assistant,"Segoe UI",Arial,sans-serif;color:#1b2430;padding:16px}
+main{background:#fff;border-radius:18px;padding:28px 24px;width:100%;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+img{display:block;height:110px;max-width:100%;margin:0 auto 6px}
+h1{font-size:17px;text-align:center;color:#5b6b84;margin:0 0 18px}
+input{width:100%;font:inherit;padding:9px 11px;border:1px solid #c6cedb;border-radius:8px;margin-bottom:10px;direction:ltr}
+button{width:100%;font:inherit;font-weight:600;padding:10px;border:0;border-radius:8px;background:#1f5fae;color:#fff;cursor:pointer}
+button:disabled{opacity:.6}
+.err{color:#b42318;min-height:24px;font-size:14px}
+</style>
+</head>
+<body><main>
+<img src="/docs/logo.png" alt="פמי הנדסה"><h1>מערכת ניהול ומעקב</h1>
+<form id="f">
+<input id="u" type="email" placeholder="אימייל" aria-label="אימייל" autocomplete="username" autocapitalize="off" required autofocus>
+<input id="p" type="password" placeholder="סיסמה" aria-label="סיסמה" autocomplete="current-password" required>
+<div class="err" id="e" role="alert"></div><button id="b">כניסה</button>
+</form></main>
+<script>
+const $ = (id) => document.getElementById(id);
+$('f').addEventListener('submit', async (ev) => {
+  ev.preventDefault(); $('e').textContent = ''; $('b').disabled = true;
+  try {
+    const r = await fetch('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('u').value, password: $('p').value }) });
+    // The site reads who is signed in from here (SESSION_KEY in index.html); the cookie is what opens the files.
+    if (r.ok) { localStorage.setItem('femy-session', JSON.stringify(await r.json())); location.reload(); return; }
+    $('e').textContent = r.status === 401 ? 'אימייל או סיסמה שגויים' : r.status === 429 ? 'יותר מדי ניסיונות. נסו שוב בעוד 10 דקות.' : 'הכניסה נכשלה. נסו שוב.';
+  } catch (x) { $('e').textContent = navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'הכניסה נכשלה. נסו שוב.'; }
+  $('b').disabled = false;
+});
+</script></body></html>

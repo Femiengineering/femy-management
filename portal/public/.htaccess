@@ -1,0 +1,6 @@
+# Every request goes through the sign-in check in index.php. No site file is in this folder.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^\.well-known/ - [L]
+RewriteRule ^index\.php$ - [L]
+RewriteRule ^ index.php [L]

@@ -1,56 +1,41 @@
-# פרסום האתר בדומיין של החברה (Cloudflare Pages)
+# פרסום הפורטל באחסון של החברה (Hostinger)
 
-האתר מתפרסם מהמאגר הפרטי אל `https://portal.femy.co.il`. ההקמה חד-פעמית, חינם, ואחריה כל מיזוג ל-`main` מתפרסם לבד. האתר והמיילים הקיימים של `femy.co.il` לא משתנים: מוסיפים רק רשומת DNS אחת.
+היעד: `https://portal.femyeng.com`. כל קובץ באתר, כולל קובצי הנתונים, נמסר רק אחרי כניסה עם אימייל וסיסמה. הבדיקה נעשית בשרת (`portal/public/index.php`), ולא בדפדפן.
 
-## 0. לפני הכול: גיבוי מהכתובת הישנה
+## מה מעלים
 
-רוב הנתונים (משימות, פרויקטים, פרוטוקולים, הגדרות) משותפים דרך ה-Drive ויופיעו באתר החדש אחרי חיבור חשבון Google. **חשבוניות, ושינויים שלא הספיקו להסתנכרן, שמורים רק בדפדפן, תחת הכתובת הישנה.** לכן לא מנקים נתוני גלישה ולא מסירים את האפליקציה הישנה לפני הגיבוי, בכל מכשיר שעבדו בו:
+`node scripts/build-site.mjs` יוצר את `dist/`:
 
-1. מנתקים את המכשיר מהאינטרנט (מצב טיסה).
-2. פותחים את האתר בכתובת הישנה. הוא עולה מהעותק ששמור במכשיר.
-3. **הגדרות וגיבוי › הורדת קובץ גיבוי**, ושומרים את הקובץ.
-
-את הקובץ שומרים בצד. טעינה שלו באתר החדש מחליפה את הנתונים במכשיר ועלולה לדרוס עדכונים חדשים של משתמשים אחרים, לכן טוענים רק אם חסר משהו.
-
-## 1. יצירת האתר ב-Cloudflare
-
-1. ב-https://dash.cloudflare.com, בחשבון שבו נמצא `femy-google`: **Workers & Pages › Create application**, ובתחתית העמוד ממשיכים ל-**Pages › Import an existing Git repository**.
-2. בוחרים **GitHub**, מאשרים גישה למאגר `femy-management` ובוחרים אותו.
-3. הגדרות:
-
-| שדה | ערך |
+| תיקייה | תוכן |
 |---|---|
-| Project name | `femy-portal` |
-| Production branch | `main` |
-| Framework preset | None |
-| Build command | `sh scripts/build-site.sh` |
-| Build output directory | `dist` |
+| `public/` | ה-document root. רק השער (`index.php`) ו-`.htaccess` |
+| `site/` | קובצי האתר. השער מגיש אותם אחרי כניסה |
+| `private/` | דף הכניסה והמשתמשים. השרת יוצר כאן את `secret.key` ואת `attempts.json` |
 
-4. **Save and Deploy**. בסוף מופיעה כתובת שמסתיימת ב-`.pages.dev`.
-5. בהגדרות הפרויקט, בהגדרות הענפים (Branch control), מכבים פרסום של ענפי Preview. בלי זה כל ענף עבודה מתפרסם בכתובת משלו ונספר במכסה החינמית של 500 פרסומים בחודש.
+## דרישות מהאחסון
 
-## 2. חיבור הדומיין
+1. PHP 8.1 ומעלה, ותעודת SSL פעילה.
+2. `portal.femyeng.com` כאתר נפרד, וה-document root שלו הוא `public/`. התיקיות `site/` ו-`private/` חייבות להיות מחוץ לכל document root, גם של `femyeng.com`.
+3. ל-PHP יש הרשאת כתיבה בתיקייה `private/`.
+4. פריסה חדשה מחליפה את `public/` ואת `site/`, ולא מוחקת את `private/secret.key`. אם הוא נמחק, כולם צריכים להתחבר מחדש.
 
-הסדר חשוב: קודם ב-Cloudflare ורק אחר כך אצל ספק הדומיין.
+## בדיקה אחרי כל העלאה ראשונה
 
-1. בפרויקט `femy-portal`: **Custom domains › Set up a custom domain**, מקלידים `portal.femy.co.il` › **Continue**.
-2. במקום שבו מנוהל ה-DNS של `femy.co.il` מוסיפים רשומה:
+בחלון גלישה בסתר, בלי להתחבר, אף אחת מהכתובות לא מציגה נתונים:
+`/accounts/consultant-accounts.json`, `/projects/drive-projects.json`, `/protocols/drive-protocols.json`, `/site/index.html`, `/private/users.php`.
+אחרי כניסה, `/icons/icon-192.png` נפתח (בחלק מהשרתים `/icons/` תפוס, ואז העבודה בלי רשת לא מותקנת).
 
-| Type | Name | Value |
-|---|---|---|
-| CNAME | `portal` | הכתובת שמסתיימת ב-`.pages.dev` משלב 1 |
+## חיבור ל-Google
 
-לא משנים שום רשומה קיימת. מחכים עד שב-Cloudflare הדומיין מופיע כ-Active. אם ה-DNS כבר מנוהל ב-Cloudflare, הרשומה נוספת שם באישור.
+1. ב-https://console.cloud.google.com/apis/credentials › ה-Client `femy-web` › **Authorized JavaScript origins** › `https://portal.femyeng.com`.
+2. פרסום של `femy-google` (`npx wrangler deploy` בתיקייה `worker`), כדי שיכיר את הכתובת מ-`ALLOWED_ORIGINS`.
 
-## 3. אישור הכתובת החדשה בחיבור ל-Google
+## משתמשים וסיסמאות
 
-1. ב-https://console.cloud.google.com › **APIs & Services › Credentials** › ה-Client `femy-web` › **Authorized JavaScript origins** › מוסיפים `https://portal.femy.co.il` › **Save**.
-2. ב-Cloudflare: **Workers & Pages › femy-google › Settings › Variables**, ב-`ALLOWED_ORIGINS`, מחליפים לערך שמופיע ב-[`worker/wrangler.toml`](../worker/wrangler.toml) ושומרים (Deploy). אפשר במקום זה להריץ `npx wrangler deploy` בתיקייה `worker`, אחרי `git pull`.
+המשתמשים נלקחים מ-`users-auth.json`, עם אותן סיסמאות. החלפת סיסמה או הסרת משתמש שם, ואחריה פריסה, מנתקת את המכשירים המחוברים שלו. אחרי 10 סיסמאות שגויות מאותה כתובת הכניסה נחסמת ל-10 דקות. כניסה נשמרת 30 יום.
 
-## 4. בכל מכשיר
+`users-auth.json` היה במאגר ציבורי, ולכן אחרי המעבר כדאי להחליף את הסיסמאות.
 
-נכנסים ל-https://portal.femy.co.il, מתחברים עם אותו משתמש וסיסמה, מחברים פעם אחת את חשבון Google, ומתקינים מחדש את האפליקציה במסך הבית.
+## מעבר מהכתובת הישנה
 
-## מי יכול לראות את האתר
-
-דומיין של החברה לא הופך את האתר לפרטי. קובצי האתר, כולל `accounts/consultant-accounts.json`, `projects/drive-projects.json`, `protocols/drive-protocols.json` ו-`users-auth.json`, נגישים לכל מי שיודע את הכתובת, גם בלי להתחבר.
+ב-GitHub Pages הקבצים גלויים לכולם. כדי לסגור אותם הופכים את המאגר לפרטי, וזה גם מוריד את האתר הישן. **לפני כן**, בכל מכשיר שעבדו בו: **הגדרות וגיבוי › הורדת קובץ גיבוי**. חשבוניות ושינויים שלא סונכרנו שמורים רק בדפדפן, תחת הכתובת הישנה.

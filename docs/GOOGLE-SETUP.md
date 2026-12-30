@@ -56,7 +56,7 @@
 1. **APIs & Services › Credentials › Create credentials › OAuth client ID** (או **Google Auth Platform › Clients › Create client**).
 2. **Application type:** `Web application`. שם: `femy-web`.
 3. **Authorized JavaScript origins** › **Add URI**:
-   - `https://portal.femy.co.il`
+   - `https://portal.femyeng.com`
    - `http://localhost:8000` (רשות, להרצה מקומית)
 4. **Authorized redirect URIs:** משאירים ריק.
 5. **Create**. מופיע **Client ID** שנראה כך: `123456789-abcdef.apps.googleusercontent.com`. מעתיקים אותו.

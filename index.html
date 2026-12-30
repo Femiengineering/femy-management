@@ -19270,7 +19270,12 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     for (let i = 0; i < Math.min(a.length, b.length); i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
     return d === 0;
   }
-  function localGate() {
+  async function localGate() {
+    // Behind the portal's gate (portal/public/index.php) the password was already checked there: take the signed-in user from it.
+    try {
+      const r = await fetch('auth/me', { cache: 'no-store' });
+      if (r.ok) { localStorage.setItem(SESSION_KEY, JSON.stringify(await r.json())); location.reload(); return; }
+    } catch (e) { /* no such server: the form below */ }
     const g = $('#authGate'), b = $('#authBody');
     g.hidden = false;
     b.innerHTML = `
@@ -19316,6 +19321,8 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   }
   async function localSignOut() {
     if (!confirm('לצאת מהמערכת במכשיר הזה?')) return;
+    // The server's session ends first: with it still open the site would sign in again by itself.
+    try { await fetch('auth/logout', { method: 'POST' }); } catch (e) { toast('אין חיבור לאינטרנט. היציאה לא הושלמה.', 4000); return; }
     await G.forget();
     try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
     location.reload();
