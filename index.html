@@ -22610,8 +22610,12 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' && opts.length) { e.preventDefault(); cur = (cur + 1) % opts.length; showSugMark(); }
       else if (e.key === 'ArrowUp' && opts.length) { e.preventDefault(); cur = (cur - 1 + opts.length) % opts.length; showSugMark(); }
-      else if ((e.key === 'Enter' || e.key === 'Tab') && !sug.hidden && opts[cur]) { e.preventDefault(); commit(opts[cur]); }
-      else if (e.key === 'Enter' && inp.value.trim()) { e.preventDefault(); parse(inp.value); }
+      else if (e.key === 'Enter') {
+        // Enter only takes the marked suggestion (the first, unless the arrows moved). No suggestion: nothing happens.
+        e.preventDefault();
+        if (sug.hidden) showSug();
+        if (!sug.hidden && opts[cur]) commit(opts[cur]);
+      } else if (e.key === 'Tab' && !sug.hidden && opts[cur]) { e.preventDefault(); commit(opts[cur]); }
       else if (e.key === 'Backspace' && !inp.value && list.length) { list.pop(); draw(); }
     });
     const showSugMark = () => $$('.mb-sg', sug).forEach((b, i) => b.classList.toggle('on', i === cur));
