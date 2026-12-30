@@ -1853,6 +1853,8 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-btn:hover { background: #f3f6fc; }
 .mb-btn.primary { background: #0b57d0; color: #fff; border-color: #0b57d0; }
 .mb-btn.primary:hover { background: #0a4fbf; box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
+.mb-btn.primary.danger, .mb-btn.primary.danger:hover { background: #b3261e; border-color: #b3261e; }
+.del-names { margin: 8px 0; padding-inline-start: 20px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
 .mb-btn.sm { height: 32px; padding: 0 14px; margin: 0 4px; }
 .mb-vsep { width: 1px; height: 20px; background: #c4c7c5; margin: 0 8px; display: inline-block; flex-shrink: 0; }
 .mb-av { width: 32px; height: 32px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 500; font-size: 14px; flex-shrink: 0; line-height: 1; }
@@ -9543,7 +9545,7 @@ html.fm-lock { overflow: hidden; }
       box.innerHTML = `<div class="g-crumbs pd-crumbs"><b>תוצאות חיפוש: "${esc(q)}"</b><span style="flex:1"></span><button type="button" class="g-copy" data-clear>✕ ניקוי החיפוש</button></div>
         <div class="dtiles">${dirs}${fls}</div>
         ${dirs || fls ? '' : `<div class="hint" style="padding:8px 0">${ix.running ? 'מחפש...' : 'לא נמצא קובץ או תיקייה בשם הזה'}</div>`}
-        <div class="hint" style="padding-top:8px">${hits.length} תוצאות${hits.length > shown.length ? ` (מוצגות ${shown.length})` : ''}${ix.running ? ` · סורק תיקיות... (${ix.items.length} פריטים עד עכשיו)` : ''}${!ix.running && ix.partial ? ' · ייתכן שחלק מהתיקיות לא נסרקו' : ''}</div>`;
+        <div class="hint" style="padding-top:8px"><span data-fcount>${hits.length}</span> תוצאות${hits.length > shown.length ? ` (מוצגות ${shown.length})` : ''}${ix.running ? ` · סורק תיקיות... (${ix.items.length} פריטים עד עכשיו)` : ''}${!ix.running && ix.partial ? ' · ייתכן שחלק מהתיקיות לא נסרקו' : ''}</div>`;
       const pick = (i) => shown[Number(i)];
       $('[data-clear]', box).addEventListener('click', () => { st.q = ''; const inp = $('#pdq'); if (inp) inp.value = ''; renderProjDrive(p, box); });
       const openDir = (it) => { st.q = ''; const inp = $('#pdq'); if (inp) inp.value = ''; st.path = it.path.concat([{ id: it.f.id, name: it.f.name }]); renderProjDrive(p, box); };
@@ -9592,7 +9594,7 @@ html.fm-lock { overflow: hidden; }
         : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}${copyBtn(`data-copy="${i}"`)}</div>`)).join('');
       const nf = res.files.filter((f) => f.folder).length;
       box.innerHTML = head + `<div class="dtiles">${dirs}${fls}</div>${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
-        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון, רק תיקיות וסיכומים שכבר זוהו. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
+        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · <span data-fcount>${res.files.length - nf}</span> קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון, רק תיקיות וסיכומים שכבר זוהו. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
       bindHead();
       $$('[data-dir]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); open(res.files[Number(a.dataset.dir)]); }));
       $$('.dtile[data-i]', box).forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('a,button')) return; open(res.files[Number(r.dataset.i)]); }));
@@ -9661,7 +9663,7 @@ html.fm-lock { overflow: hidden; }
         : `<div class="g-file dfile pd-dir" data-fi="${i}"><span class="dt-ic">${fileIc(f)}</span><a href="${esc(fileUrl(f))}" data-fpv="${i}" title="לחיצה: תצוגה מקדימה · לחיצה כפולה: פתיחה בתוכנה במחשב">${esc(f.name)}</a>${when(f)}</div>`)).join('');
       const nf = res.files.filter(isDir).length;
       box.innerHTML = head() + `<div class="dtiles">${dirs}${fls}</div>${dirs || fls ? '' : '<div class="hint" style="padding:8px 0">התיקייה ריקה</div>'}`
-        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · ${res.files.length - nf} קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
+        + `<div class="hint" style="padding-top:8px">${nf} תיקיות · <span data-fcount>${res.files.length - nf}</span> קבצים${res.src === 'cache' ? ' · מהסנכרון האחרון. לרשימה המלאה חברו את חשבון ה-Google בלשונית <a href="#drive">קבצים</a>' : ''}</div>`;
       bindHead(); fillPhotos(box);
       const open = (f) => go(path.concat([{ id: f.id, name: f.name }]));
       $$('[data-dir]', box).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); open(res.files[Number(a.dataset.dir)]); }));
@@ -9813,6 +9815,7 @@ html.fm-lock { overflow: hidden; }
         <button type="button" class="btn" data-fpai title="Claude קורא את הקובץ: סיכום, חיפוש ושאלות">✨ Claude</button>
         <button type="button" class="btn" data-fpdown title="הורדת עותק של הקובץ">⬇ הורדה</button>
         ${GOOGLE && f.id ? '<button type="button" class="btn" data-fpren title="שינוי שם הקובץ ב-Google Drive">✏️ שינוי שם</button>' : ''}
+        ${GOOGLE && f.id ? '<button type="button" class="btn danger" data-fpdel title="העברת הקובץ לסל המחזור של Google Drive, אחרי אישור">🗑 מחיקה</button>' : ''}
         <button type="button" class="btn" data-fpmail title="שליחת הקובץ במייל מה-Gmail שלך, כקובץ מצורף">✉ מייל</button>
         <button type="button" class="btn" data-fpwa title="שליחת הקובץ בוואטסאפ">🟢 וואטסאפ</button>
         ${IS_MOBILE ? '' : `<a class="btn" href="${esc(driveFileUrl(f))}" target="_blank" rel="noopener" title="פתיחה ב-Google Drive בלשונית חדשה">Drive ↗</a>`}
@@ -9830,6 +9833,7 @@ html.fm-lock { overflow: hidden; }
     if (fill) fill.addEventListener('click', async () => { fill.disabled = true; try { await openDriveFill(f, parts); } finally { fill.disabled = false; } });
     $('[data-fpdown]', el).addEventListener('click', () => downloadDriveFile(f));
     const rn = $('[data-fpren]', el); if (rn) rn.addEventListener('click', () => renameFile(f));
+    const del = $('[data-fpdel]', el); if (del) del.addEventListener('click', () => deleteFiles([f]));
     $('[data-fpmail]', el).addEventListener('click', () => shareFileMail(f));
     $('[data-fpwa]', el).addEventListener('click', () => shareFileWhatsApp(f, doc.defaultView));
     const dir = $('[data-fpdir]', el); if (dir) dir.addEventListener('click', () => openFileLocal(f, true, undefined, doc));
@@ -10825,10 +10829,12 @@ html.fm-lock { overflow: hidden; }
     const box = fpActive; if (!box || !document.body.contains(box) || !box._fp) return;
     if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
     if ($('#modalBg').classList.contains('show') || $('.fmenu')) { if (e.key === 'Escape' && $('.fmenu')) $('.fmenu').remove(); return; }
+    if ($('.mb-dlgbg')) return; // the keys are the dialog's (Enter on its buttons)
     const s = box._fp;
     if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) { if (!s.items.length) return; e.preventDefault(); s.all(); return; }
     if (e.key === 'Escape' && s.sel.size) { s.clear(); s.bar(); return; }
     if (e.key === 'F2' && s.sel.size === 1 && GOOGLE && !$('.mb-dlgbg')) { e.preventDefault(); renameFile(s.list()[0].f); return; }
+    if (e.key === 'Delete' && s.sel.size && GOOGLE && !$('.ff,.ffs-bg,.pm,.lb')) { e.preventDefault(); deleteFiles(s.list().map((x) => x.f)); return; }
     if (e.key === 'Enter' && s.sel.size) { e.preventDefault(); const l = s.list(); if (l.length > 1) openFilesLocal(l); else openOneLocal(l[0].en); }
   });
   // The right-click menu: for the selected files, or (on the list itself) select all, view and sort.
@@ -10860,6 +10866,7 @@ html.fm-lock { overflow: hidden; }
         html += add('✉️ שליחה במייל', () => shareFileMail(one.f));
         html += add('🔗 פתיחה ב-Google Drive', () => window.open(driveFileUrl(one.f), '_blank', 'noopener'));
       }
+      if (GOOGLE) html += sep + add('🗑 מחיקה' + (one ? '' : ` (${list.length} קבצים)`), () => deleteFiles(list.map((l) => l.f)), 'Delete');
       html += sep;
     }
     const s = box._fp;
@@ -10910,6 +10917,53 @@ html.fm-lock { overflow: hidden; }
       aiScreen();
     }
     docRenamed(f.id, nm, true);
+  }
+  // Moves files to Drive's trash (the menu, the Delete key, or the preview's button), always after a confirmation.
+  // The focus starts on "cancel", so that a stray Enter deletes nothing.
+  function deleteFiles(files) {
+    const one = files.length === 1 ? files[0] : null, n = files.length;
+    // A document the site itself writes to: a project's or a client's report, or a project's template.
+    const linked = files.filter((f) => slotOfDoc(f.id) || db.projects.some((p) => p.gdocId === f.id || p.tplDocId === f.id));
+    const dlg = mbDialog(one ? 'מחיקת קובץ' : `מחיקת ${n} קבצים`, `<p>${one ? `למחוק את הקובץ <b dir="auto">${esc(one.name)}</b>?` : 'למחוק את הקבצים האלה?'}</p>
+      ${one ? '' : `<ul class="del-names">${files.map((f) => `<li dir="auto">${esc(f.name)}</li>`).join('')}</ul>`}
+      ${linked.length ? `<p class="overdue">⚠️ ${one ? 'הקובץ מקושר' : 'קבצים מקושרים'} לדוח או לתבנית באתר${one ? '' : ': ' + linked.map((f) => esc(f.name)).join(', ')}. אחרי המחיקה האתר לא יוכל לעדכן ${one ? 'אותו' : 'אותם'}.</p>` : ''}
+      <p class="hint" style="margin-top:8px">${one ? 'הקובץ עובר' : 'הקבצים עוברים'} לסל המחזור של Google Drive, לכל מי שרואה ${one ? 'אותו' : 'אותם'}. אפשר לשחזר משם במשך 30 יום.</p>`, '🗑 מחיקה', async () => {
+      try { await driveSignIn(); } catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e), 5000); return false; }
+      const done = [], bad = [];
+      for (const f of files) { try { await G.drive.trash(f.id); done.push(f); } catch (e) { bad.push({ f, e }); } }
+      if (done.length) filesDeleted(done);
+      if (bad.length) {
+        const e = bad[0].e, why = e && (e.status === 403 || e.status === 404) ? 'אין לכם הרשאה ב-Drive למחוק אותו' : gErr(e);
+        toast((done.length ? `${done.length} קבצים נמחקו. ` : '') + (bad.length === 1 ? `"${bad[0].f.name}" לא נמחק: ${why}` : `${bad.length} קבצים לא נמחקו, ובהם "${bad[0].f.name}": ${why}`), 7000);
+        return done.length > 0;
+      }
+      toast(one ? `"${one.name}" הועבר לסל המחזור של Drive` : `${n} קבצים הועברו לסל המחזור של Drive`, 4000);
+      return true;
+    });
+    $('[data-dok]', dlg).classList.add('danger');
+    $('.mb-dlgf [data-dx]', dlg).focus();
+  }
+  // Takes deleted files off the screen and out of the lists the site keeps, without reading the folder again.
+  function filesDeleted(files) {
+    const ids = new Set(files.map((f) => f.id));
+    Object.values(pdIndex).forEach((ix) => { ix.items = ix.items.filter((it) => !ids.has(it.f.id)); });
+    folderLists.forEach((l, k) => folderLists.set(k, l.filter((f) => !ids.has(f.id))));
+    dprot.items = dprot.items.filter((it) => {
+      if (!(it.files || []).some((f) => ids.has(f.id))) return true;
+      it.files = it.files.filter((f) => !ids.has(f.id)); return it.files.length > 0;
+    });
+    ids.forEach((id) => { delete localPathCache[id]; });
+    if (fpv.f && !fpv.mail && ids.has(fpv.f.id)) closeFilePreview();
+    $$('.g-file[data-fi]').forEach((row) => {
+      if (!row._en || !ids.has(row._en.f.id)) return;
+      const grid = row.closest('.dtiles'), box = grid && grid.parentElement, s = box && box._fp;
+      row.remove();
+      if (!s) return;
+      s.items = s.items.filter((it) => it.row !== row);
+      if (s.anchor && s.anchor.row === row) s.anchor = null;
+      s.sel.delete(row._en.f.id); s.bar();
+      const c = $('[data-fcount]', box); if (c) c.textContent = Math.max(0, Number(c.textContent) - 1);
+    });
   }
   // Applies the view (after a change from the menu) to a list on screen.
   function refreshView(box) {
