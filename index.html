@@ -9700,8 +9700,9 @@ html.fm-lock { overflow: hidden; }
   // 5 hands WhatsApp a file the site has just downloaded (a mail attachment, a Google Doc), 6 opens WhatsApp with
   // no text in the message box (the file's name there was sent instead of the file) and shows a Windows notice,
   // 7 opens Windows' share window with the file itself (pick WhatsApp and the chat: no pasting), 8 opens several
-  // files from one link (PDFs picked together in a files list). 0: not installed.
-  const OPEN_HELPER_VER = 8;
+  // files from one link (PDFs picked together in a files list), 9 hands several files to WhatsApp together, and reads
+  // links with packed paths (packPaths: the browser drops a link longer than 2,048 characters). 0: not installed.
+  const OPEN_HELPER_VER = 9;
   const WA_HELPER = 7; // the helper version WhatsApp sending needs
   const helperVer = () => { try { return Number(localStorage.getItem(OPEN_HELPER_KEY)) || 0; } catch (e) { return 0; } };
   const openHelper = () => helperVer() > 0;
@@ -10667,6 +10668,7 @@ html.fm-lock { overflow: hidden; }
   // date, type or size (kept in this browser). Several selected files open together in their programs on this
   // computer, through one femy-open:multi/ link (the browser opens one link per click).
   const MULTI_HELPER = 8; // the helper version that opens several files from one link
+  const WA_MULTI_HELPER = 9; // the helper version that hands several files to WhatsApp, and reads packed paths
   const MULTI_MAX = 30;
   const pickable = (f) => !!f && !f.folder && !gKind(f);
   // The file's place on this computer, looked up as soon as it is selected, so that it is ready by the click on "open".
@@ -10876,9 +10878,10 @@ html.fm-lock { overflow: hidden; }
       });
       if (one && GOOGLE) html += add('✏️ שינוי שם', () => renameFile(one.f), 'F2');
       html += add('⬇ הורדה' + (one ? '' : ` (${list.length} קבצים)`), async () => { for (const l of list) { await downloadDriveFile(l.f); } });
+      const cnt = one ? '' : ` (${list.length} קבצים)`;
+      html += add('✉️ שליחה במייל' + cnt, () => shareFilesMail(list.map((l) => l.f)));
+      html += add('🟢 שליחה בוואטסאפ' + cnt, () => (one ? shareFileWhatsApp(one.f) : shareFilesWhatsApp(list)));
       if (one) {
-        html += add('🟢 שליחה בוואטסאפ', () => shareFileWhatsApp(one.f));
-        html += add('✉️ שליחה במייל', () => shareFileMail(one.f));
         html += add('🔗 פתיחה ב-Google Drive', () => window.open(driveFileUrl(one.f), '_blank', 'noopener'));
       }
       if (GOOGLE) html += sep + add('🗑 מחיקה' + (one ? '' : ` (${list.length} קבצים)`), () => deleteFiles(list.map((l) => l.f)), 'Delete');
@@ -11040,19 +11043,48 @@ html.fm-lock { overflow: hidden; }
   }
   // Opening several files needs the helper's version 8: a window with the one-time update, and "installed" opens them.
   // (The installer reopens the site in the computer's default browser, which may not be this one: so the button.)
-  function askMultiHelper(list) {
-    openModal('פתיחת כמה קבצים יחד בתוכנה במחשב', `<div style="flex:1 1 100%;width:100%"><div class="hint" style="font-size:14px;line-height:1.7">
-      ${openHelper() ? 'כדי לפתוח כמה קבצים בבת אחת, צריך לעדכן פעם אחת את הפתיחה הישירה במחשב הזה.' : 'כדי לפתוח קבצים ישר בתוכנה במחשב, צריך התקנה חד-פעמית קטנה במחשב הזה.'}
+  // wa: the same for sending several files by WhatsApp (version 9), with a way to send them without the update.
+  function askMultiHelper(list, wa) {
+    openModal(wa ? 'שליחת כמה קבצים יחד בוואטסאפ' : 'פתיחת כמה קבצים יחד בתוכנה במחשב', `<div style="flex:1 1 100%;width:100%"><div class="hint" style="font-size:14px;line-height:1.7">
+      ${wa ? `כדי לשלוח כמה קבצים יחד בוואטסאפ, צריך ${openHelper() ? 'לעדכן פעם אחת את הפתיחה הישירה' : 'התקנה חד-פעמית קטנה'} במחשב הזה.` : openHelper() ? 'כדי לפתוח כמה קבצים בבת אחת, צריך לעדכן פעם אחת את הפתיחה הישירה במחשב הזה.' : 'כדי לפתוח קבצים ישר בתוכנה במחשב, צריך התקנה חד-פעמית קטנה במחשב הזה.'}
       <ol style="margin:10px 0">
         <li><button type="button" class="btn sm" data-mhdl>⬇ הורדת קובץ ההתקנה</button></li>
         <li>לחיצה כפולה על femy-open-setup.cmd בשורת ההורדות (אם Windows מזהיר: "More info" ואז "Run anyway"). זה לוקח שנייה, בלי הרשאות מנהל.</li>
-        <li>לחיצה על "התקנתי, לפתוח עכשיו" כאן למטה.</li>
+        <li>לחיצה על "${wa ? 'התקנתי, לשלוח עכשיו' : 'התקנתי, לפתוח עכשיו'}" כאן למטה.</li>
       </ol>
-      <div>הקבצים לא יורדים: הם נפתחים מהעותק שב-Google Drive למחשב, בתוכנת ה-PDF שלכם.</div></div>
-      <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="btn primary" data-mhok>📂 התקנתי, לפתוח עכשיו</button></div></div>`, null);
+      <div>${wa ? 'בלי התקנה: "הורדת הקבצים" מוריד אותם למחשב, ומשם גוררים אותם יחד לצ\'אט בוואטסאפ.' : 'הקבצים לא יורדים: הם נפתחים מהעותק שב-Google Drive למחשב, בתוכנת ה-PDF שלכם.'}</div></div>
+      <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="btn primary" data-mhok>${wa ? '🟢 התקנתי, לשלוח עכשיו' : '📂 התקנתי, לפתוח עכשיו'}</button>${wa ? '<button type="button" class="btn" data-mhget>⬇ הורדת הקבצים</button>' : ''}</div></div>`, null);
     $('#modalForm button[type=submit]').style.display = 'none';
     $('[data-mhdl]').addEventListener('click', () => downloadBlob('femy-open-setup.cmd', new Blob([openHelperSetup()], { type: 'application/octet-stream' })));
-    $('[data-mhok]').addEventListener('click', () => { setOpenHelper(MULTI_HELPER); closeModal(true); openFilesLocal(list); });
+    $('[data-mhok]').addEventListener('click', () => { setOpenHelper(true); closeModal(true); (wa ? shareFilesWhatsApp : openFilesLocal)(list); });
+    const get = $('[data-mhget]'); if (get) get.addEventListener('click', async () => { closeModal(true); for (const l of list) await downloadDriveFile(l.f); });
+  }
+  // Paths for a femy-open: link, short enough for the browser: Chrome and Edge silently drop a link longer than 2,048
+  // characters, and a Hebrew letter takes 6 of them. Here a Hebrew letter is one byte, the folder of the file before
+  // is not repeated (a name alone is in the same folder), and the bytes go as base64. Read by unpack() in the helper.
+  const LINK_MAX = 2000;
+  function packPaths(paths) {
+    let dir = '';
+    const t = paths.map((p) => { const at = p.lastIndexOf('\\') + 1, d = p.slice(0, at); const x = d === dir ? p.slice(at) : p; dir = d; return x; }).join('|');
+    let b = '';
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      b += c < 128 ? t[i] : c >= 0x5d0 && c <= 0x5ea ? String.fromCharCode(c - 0x5d0 + 128) : String.fromCharCode(255, c >> 8, c & 255);
+    }
+    return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  // Several files by WhatsApp, on a computer: the helper copies them together from Google Drive for desktop and opens
+  // WhatsApp; Ctrl+V in the chat attaches them all.
+  async function shareFilesWhatsApp(list) {
+    if (!list.length) return;
+    if (helperVer() < WA_MULTI_HELPER) { askMultiHelper(list, true); return; }
+    const paths = await Promise.all(list.map((x) => x.path));
+    const ok = paths.filter(Boolean), lost = list.length - ok.length;
+    if (!ok.length) { toast('לא ידוע איפה הקבצים נמצאים במחשב. שלחו אותם מתוך תיקיית הפרויקט'); return; }
+    const arg = 'wam/' + packPaths(ok);
+    if (arg.length > LINK_MAX) { toast('יותר מדי קבצים לשליחה אחת. סמנו פחות קבצים ונסו שוב', 5000); return; }
+    launchHelper(arg);
+    toast(`וואטסאפ נפתח ו-${ok.length} קבצים מועתקים: פתחו את הצ'אט ולחצו Ctrl+V` + (lost ? ` (${lost} לא אותרו במחשב)` : ''), 7000);
   }
   async function openFilesLocal(list) {
     if (!list.length) return;
@@ -11061,8 +11093,12 @@ html.fm-lock { overflow: hidden; }
     const ok = paths.filter(Boolean);
     const lost = list.length - ok.length;
     if (!ok.length) { toast('לא ידוע איפה הקבצים נמצאים במחשב. פתחו אותם מתוך תיקיית הפרויקט'); return; }
-    const arg = 'multi/' + encodeURIComponent(ok.join('|'));
-    if (arg.length > 30000) { toast('הנתיבים ארוכים מדי לפתיחה אחת. סמנו פחות קבצים ונסו שוב'); return; }
+    const packed = helperVer() >= WA_MULTI_HELPER;
+    const arg = packed ? 'multiz/' + packPaths(ok) : 'multi/' + encodeURIComponent(ok.join('|'));
+    if (arg.length > LINK_MAX) {
+      if (!packed) { askMultiHelper(list); return; } // the link of an older helper is too long for the browser: version 9 packs it
+      toast('הנתיבים ארוכים מדי לפתיחה אחת. סמנו פחות קבצים ונסו שוב'); return;
+    }
     launchHelper(arg);
     toast(`פותח ${ok.length} קבצים בתוכנה במחשב...` + (lost ? ` (${lost} לא אותרו במחשב)` : ''), 4000);
   }
@@ -11087,17 +11123,27 @@ html.fm-lock { overflow: hidden; }
     if (fpv.f === f) fpv.blob = blob;
     return { name, blob };
   }
-  // By mail: a new message from the user's Gmail (the site's mail window) with the file attached;
-  // a file too big for Gmail goes as a Drive link.
-  async function shareFileMail(f) {
+  // By mail: a new message in the site's mail tab, from the user's Gmail, with the files attached. Gmail takes up to
+  // 25MB in one mail: a file that does not fit (or cannot be read) goes as a Drive link.
+  const MAIL_FILES_MAX = 24 * 1024 * 1024;
+  const shareFileMail = (f) => shareFilesMail([f]);
+  async function shareFilesMail(files) {
     if (!GOOGLE || !G.valid()) { toast('כדי לשלוח במייל, חברו קודם את חשבון ה-Google (בלשונית מיילים)'); return; }
-    // A new message in the site's mail tab, with the file attached (a file too big for Gmail goes as a Drive link).
-    toast('מכין מייל חדש עם הקובץ מצורף...');
-    let x = null; try { x = await driveFileBlob(f); } catch (e) { x = null; }
+    const one = files.length === 1;
+    toast(one ? 'מכין מייל חדש עם הקובץ מצורף...' : `מכין מייל חדש עם ${files.length} קבצים מצורפים...`, one ? undefined : 8000);
+    const att = [], links = []; let total = 0;
+    for (const f of files) {
+      let x = null;
+      if (total + (Number(f.size) || 0) < MAIL_FILES_MAX) { try { x = await driveFileBlob(f); } catch (e) { x = null; } }
+      if (x && total + x.blob.size < MAIL_FILES_MAX) { total += x.blob.size; att.push({ name: x.name, blob: x.blob, size: x.blob.size }); } else links.push(f);
+    }
     if (currentView() !== 'mail') location.hash = 'mail';
     setTimeout(() => {
-      if (x && x.blob.size < 24 * 1024 * 1024) mbCompose({ subject: x.name, fwdFiles: [{ name: x.name, blob: x.blob, size: x.blob.size }] });
-      else mbCompose({ subject: f.name, html: `<a href="${esc(driveFileUrl(f))}">${esc(f.name)}</a>` });
+      const o = { subject: one ? (att[0] || files[0]).name : '' };
+      if (att.length) o.fwdFiles = att;
+      if (links.length) o.html = links.map((f) => `<div><a href="${esc(driveFileUrl(f))}">${esc(f.name)}</a></div>`).join('');
+      mbCompose(o);
+      if (links.length) toast((links.length === 1 ? `"${links[0].name}" נוסף` : `${links.length} קבצים נוספו`) + ' כקישור ל-Drive ולא כקובץ מצורף (גדול מדי למייל, או לא נקרא). הנמען צריך הרשאה כדי לפתוח', 8000);
     }, 400);
   }
   // A file's path on this computer (Google Drive for desktop), from its folders in Drive: under the projects folder
@@ -11349,7 +11395,25 @@ function say(t) { sh.Popup(t, 0, 'Femy', 48); }
 var a = WScript.Arguments.length ? String(WScript.Arguments(0)) : '';
 var p = a.replace(/^femy-open:(\/\/)?/i, '').replace(/\/$/, '');
 var act = 'open'; if (/^wadl\//i.test(p)) { act = 'wadl'; p = p.slice(5); } else if (/^wa\//i.test(p)) { act = 'wa'; p = p.slice(3); } else if (/^multi\//i.test(p)) { act = 'multi'; p = p.slice(6); }
-try { p = decodeURIComponent(p); } catch (e) { p = ''; }
+// Packed paths (packPaths on the site): wam/ several files for WhatsApp, multiz/ several files to open.
+if (/^(wam|multiz)\//i.test(p)) { act = /^wam/i.test(p) ? 'wam' : 'multi'; p = unpack(p.slice(p.indexOf('/') + 1)); }
+else { try { p = decodeURIComponent(p); } catch (e) { p = ''; } }
+function unpack(s) {
+  var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', b = [], n = 0, v = 0, i, o = '';
+  for (i = 0; i < s.length; i++) {
+    var k = A.indexOf(s.charAt(i)); if (k < 0) return '';
+    v = (v << 6 | k) & 0xffff; n += 6;
+    if (n >= 8) { n -= 8; b.push(v >> n & 255); }
+  }
+  for (i = 0; i < b.length; i++) {
+    if (b[i] < 128) o += String.fromCharCode(b[i]);
+    else if (b[i] < 155) o += String.fromCharCode(b[i] - 128 + 0x5d0);
+    else { o += String.fromCharCode(b[i + 1] << 8 | b[i + 2]); i += 2; }
+  }
+  var BS = String.fromCharCode(92), l = o.split('|'), dir = '';
+  for (i = 0; i < l.length; i++) { if (l[i].indexOf(BS) < 0) l[i] = dir + l[i]; dir = l[i].slice(0, l[i].lastIndexOf(BS) + 1); }
+  return l.join('|');
+}
 var fso = new ActiveXObject('Scripting.FileSystemObject');
 // A name as Google Drive for desktop may keep it on disk: characters Windows does not allow in names (" : * ? < > |)
 // become _ there, and spaces or dots at the end are dropped. Names are compared without them.
@@ -11425,23 +11489,41 @@ if (act === 'multi') {
   if (miss.length) say((n ? 'חלק מהקבצים לא נמצאו במחשב:\n' : 'הקבצים לא נמצאו במחשב:\n') + miss.join('\n') + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');
   WScript.Quit(0);
 }
+// wam/: several files for WhatsApp, copied together; Ctrl+V in the chat attaches them all.
+if (act === 'wam') {
+  var wl = p.split('|'), ok = [], no = [];
+  for (var w = 0; w < wl.length && w < 50; w++) {
+    var y = wl[w] ? find(wl[w]) : null;
+    if (y && fso.FileExists(y)) ok.push(y); else no.push(String(wl[w]).split(String.fromCharCode(92)).pop());
+  }
+  if (no.length) say((ok.length ? 'חלק מהקבצים לא נמצאו במחשב, והשאר יועתקו לוואטסאפ:\n' : 'הקבצים לא נמצאו במחשב:\n') + no.join('\n') + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');
+  if (ok.length) toWhatsApp(ok);
+  WScript.Quit(0);
+}
+// Copies the files to the clipboard and opens WhatsApp with nothing typed: a text there (the file's name) was sent
+// instead of the file. Ctrl+V in the chat attaches them. A Windows notice says so, without taking the focus from WhatsApp.
+// PowerShell also ends a text at the curved single quotes, so every kind of single quote is doubled.
+function toWhatsApp(l) {
+  var q = String.fromCharCode(39), dq = String.fromCharCode(34), many = l.length > 1, a = [];
+  function lit(t) { return q + t.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&') + q; }
+  for (var i = 0; i < l.length; i++) a.push(lit(l[i]));
+  sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Set-Clipboard -LiteralPath ' + a.join(',') + dq, 0, true);
+  try { new ActiveXObject('Shell.Application').ShellExecute('whatsapp://', '', '', 'open', 1); }
+  catch (e) { say('WhatsApp לא מותקן במחשב. ' + (many ? 'הקבצים הועתקו: אפשר להדביק אותם' : 'הקובץ הועתק: אפשר להדביק אותו') + ' (Ctrl+V) בכל מקום.'); WScript.Quit(0); }
+  var fn = many ? l.length + ' קבצים' : l[0].split(String.fromCharCode(92)).pop();
+  try { sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(10000, ' + lit('Femy: ' + (many ? 'הקבצים מוכנים' : 'הקובץ מוכן') + ' לוואטסאפ') + ', ' + lit(fn) + ' + [char]10 + ' + lit('פתחו את הצ' + q + 'אט, Ctrl+V מדביק את ' + (many ? 'הקבצים' : 'הקובץ') + ', ו-Enter שולח') + ', ' + q + 'Info' + q + '); Start-Sleep -Seconds 11; $n.Dispose()' + dq, 0, false); } catch (e) {}
+}
 var r = find(p);
 if (r === null) { say('הקישור הזה לא נפתח: מותר לפתוח רק קבצים ותיקיות מ-Google Drive במחשב.'); WScript.Quit(1); }
 p = r;
 if (has(p) && act === 'wa' && fso.FileExists(p)) {
-  var q = String.fromCharCode(39), dq = String.fromCharCode(34);
+  var dq = String.fromCharCode(34);
   // First Windows' share window with the file itself (share.ps1): WhatsApp is in it, and the file goes to the chat
   // picked there under its own name. Where it does not open, the file is copied and WhatsApp opens (Ctrl+V pastes it).
   var ps1 = sh.ExpandEnvironmentStrings('%LOCALAPPDATA%') + '\FemyOpen\share.ps1', rc = 1;
   if (fso.FileExists(ps1)) { try { rc = sh.Run('powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ' + dq + ps1 + dq + ' ' + dq + p + dq, 0, true); } catch (e) { rc = 1; } }
   if (rc === 0) WScript.Quit(0);
-  sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Set-Clipboard -LiteralPath ' + q + p.split(q).join(q + q) + q + dq, 0, true);
-  // WhatsApp opens with nothing typed: a text there (the file's name) was sent instead of the file. The file is in
-  // the clipboard: Ctrl+V in the chat attaches it. A Windows notice says so, without taking the focus from WhatsApp.
-  try { new ActiveXObject('Shell.Application').ShellExecute('whatsapp://', '', '', 'open', 1); }
-  catch (e) { say('WhatsApp לא מותקן במחשב. הקובץ הועתק: אפשר להדביק אותו (Ctrl+V) בכל מקום.'); WScript.Quit(0); }
-  var fn = p.split(String.fromCharCode(92)).pop().split(q).join(q + q);
-  try { sh.Run('powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command ' + dq + 'Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(10000, ' + q + 'Femy: הקובץ מוכן לוואטסאפ' + q + ', ' + q + fn + q + ' + [char]10 + ' + q + 'פתחו את הצ' + q + q + 'אט, Ctrl+V מדביק את הקובץ, ו-Enter שולח' + q + ', ' + q + 'Info' + q + '); Start-Sleep -Seconds 11; $n.Dispose()' + dq, 0, false); } catch (e) {}
+  toWhatsApp([p]);
 }
 else if (has(p)) new ActiveXObject('Shell.Application').ShellExecute(p, '', '', 'open', 1);
 else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google Drive למחשב פועל, ושאות הכונן באתר נכונה.');`.split('\n').join('\r\n').replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
