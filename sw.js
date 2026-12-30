@@ -1,5 +1,5 @@
 // Service worker: lets the app open without a network connection.
-const CACHE = 'femy-v164';
+const CACHE = 'femy-v165';
 const ASSETS = [
   './',
   './firebase-config.js',
@@ -7,6 +7,7 @@ const ASSETS = [
   './cloud.js',
   './google-config.js',
   './google.js',
+  './mail-search.js',
   './sheet-sync.js',
   './task-share.js',
   './client-doc.js',

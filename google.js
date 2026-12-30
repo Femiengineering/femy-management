@@ -981,6 +981,19 @@
   }
   async function sendDraft(draftId) { return json(GM + '/drafts/send', { method: 'POST', headers: JH, body: JSON.stringify({ id: draftId }) }); }
   async function deleteDraft(id) { await api(await token(), GM + '/drafts/' + encodeURIComponent(id), { method: 'DELETE' }); }
+  // For the smart search (mail-search.js): the ids of the conversations of a search (up to 500), rows by their ids,
+  // and the rows that are kept in this browser, whose words and people help to complete what is typed.
+  async function searchIds(q) { return ((await json(GM + '/threads?' + new URLSearchParams({ q, maxResults: '500', fields: 'threads/id' }))).threads || []).map((t) => t.id); }
+  async function rowsOf(ids) {
+    const meta = '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&fields=' + encodeURIComponent('id,snippet,messages(id,labelIds,snippet,internalDate,payload(mimeType,headers))');
+    return (await readMany(ids.map((id) => '/threads/' + encodeURIComponent(id) + meta), 10)).filter(Boolean).map((t) => threadRow(t));
+  }
+  async function keptRows() {
+    if (!(rec && rec.email)) return [];
+    const p = rec.email.toLowerCase() + '|t|';
+    const r = await soon(keepDo('readonly', (st) => st.getAll(IDBKeyRange.bound(p, p + '\uffff'))), 1500);
+    return ((r && r.result) || []).filter((v) => v && v.t).map((v) => threadRow(v.t));
+  }
   const canModify = () => !!(rec && rec.scope && /auth\/gmail\.modify( |$)/.test(rec.scope));
 
   // ---------- Drive ----------
@@ -1378,7 +1391,7 @@
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, react, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
-      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads, keep: keepView, kept,
+      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads, searchIds, rowsOf, keptRows, keep: keepView, kept,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
