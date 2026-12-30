@@ -2150,6 +2150,10 @@ body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: 
     .dl-type, .dl-size, > .dl-head > :nth-child(5), > .dl-head > :nth-child(6) { display: none; }
   }
 }
+.file-ghost { position: fixed; z-index: 100000; pointer-events: none; max-width: 280px; padding: 6px 12px; border-radius: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92; }
+.file-ghost.ok { border-color: #0b57d0; background: #d3e3fd; color: #041e49; }
+body.file-dragging, body.file-dragging * { cursor: grabbing !important; user-select: none !important; }
+body.file-dragging iframe { pointer-events: none; }
 .mb-cw.dropping { outline: 3px dashed #0b57d0; outline-offset: -6px; }
 .mb-cwh { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 0; padding: 0 8px 0 16px; padding-inline: 16px 8px; background: #f2f6fc; color: #041e49; cursor: pointer; }
 .mb-cwh .mb-ic { color: #444746; }
@@ -10917,7 +10921,7 @@ html.fm-lock { overflow: hidden; }
       if (it && !it.cb.checked) { s.clear(); s.set(it, true); s.anchor = it; s.bar(); }
       fileMenu(e.clientX, e.clientY, it ? s.list() : [{ f: row._en.f, en: row._en }], box);
     });
-    if (!IS_MOBILE) pdfDragSelect(box);
+    if (!IS_MOBILE) { fileDragToMail(box); pdfDragSelect(box); }
   }
   // Keys, as in File Explorer, for the list last clicked (while nothing is typed in a field and no window is open).
   document.addEventListener('keydown', (e) => {
@@ -11160,6 +11164,49 @@ html.fm-lock { overflow: hidden; }
       window.addEventListener('blur', up);
     });
   }
+  // While a mail is being written, pressing on a file (or a folder) and dragging it to the mail's window attaches it;
+  // a file that is selected brings all the selected ones. From an empty spot, or with Ctrl, the drag still selects.
+  function fileDragToMail(box) {
+    const mailAt = (e) => { const x = document.elementFromPoint(e.clientX, e.clientY), w = x && x.closest('.mb-cw'); return w && w._attach ? w : null; };
+    box.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || !GOOGLE) return;
+      if (e.target.closest('input,button,select,textarea,label,.pick-bar,.g-crumbs,.fv-bar,.dl-head')) return;
+      const row = e.target.closest('.g-file[data-fi]'), dir = row ? null : e.target.closest('.dtile'), src = row || dir;
+      if (!src || !src._en || !$$('.mb-cw').some((w) => w._attach && w.offsetWidth)) return;
+      e.stopImmediatePropagation(); e.preventDefault(); // no selection frame, no dragging of the link
+      const x0 = e.clientX, y0 = e.clientY; let files = null, ghost = null, over = null;
+      const mark = (w) => { if (over === w) return; if (over) over.classList.remove('dropping'); over = w; if (over) over.classList.add('dropping'); ghost.classList.toggle('ok', !!over); };
+      const move = (ev) => {
+        if (!ev.buttons) { end(); return; }
+        if (!files) {
+          if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 8) return;
+          const s = box._fp, it = row && s && s.items.find((q) => q.row === row);
+          if (it && !it.cb.checked) { s.clear(); s.set(it, true); s.anchor = it; s.bar(); }
+          files = it ? s.list().map((l) => l.f) : [dir ? Object.assign({}, src._en.f, { folder: true }) : src._en.f];
+          ghost = document.createElement('div'); ghost.className = 'file-ghost';
+          ghost.textContent = '📎 ' + (files.length === 1 ? files[0].name : files.length + ' קבצים');
+          document.body.appendChild(ghost); document.body.classList.add('file-dragging');
+        }
+        ev.preventDefault();
+        ghost.style.left = Math.max(4, Math.min(ev.clientX + 14, innerWidth - ghost.offsetWidth - 4)) + 'px';
+        ghost.style.top = Math.min(ev.clientY + 14, innerHeight - ghost.offsetHeight - 4) + 'px';
+        mark(mailAt(ev));
+      };
+      const end = () => {
+        document.removeEventListener('mousemove', move, true); document.removeEventListener('mouseup', up, true);
+        document.removeEventListener('keydown', key, true); window.removeEventListener('blur', end);
+        if (!ghost) return;
+        mark(null); ghost.remove(); document.body.classList.remove('file-dragging');
+        // The click that ends a drag does not open the preview.
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        document.addEventListener('click', stop, true); setTimeout(() => document.removeEventListener('click', stop, true), 0);
+      };
+      const up = (ev) => { const w = files && mailAt(ev), l = files; end(); if (w) w._attach(l); };
+      const key = (ev) => { if (ev.key === 'Escape' && files) { ev.preventDefault(); ev.stopPropagation(); end(); } };
+      document.addEventListener('mousemove', move, true); document.addEventListener('mouseup', up, true);
+      document.addEventListener('keydown', key, true); window.addEventListener('blur', end);
+    });
+  }
   // Opening several files needs the helper's version 8: a window with the one-time update, and "installed" opens them.
   // (The installer reopens the site in the computer's default browser, which may not be this one: so the button.)
   // wa: the same for sending several files by WhatsApp (version 9), with a way to send them without the update.
@@ -11318,26 +11365,34 @@ html.fm-lock { overflow: hidden; }
     if (!GOOGLE || !G.valid()) { toast('כדי לשלוח במייל, חברו קודם את חשבון ה-Google (בלשונית מיילים)'); return; }
     const one = files.length === 1;
     toast(one ? `מכין מייל חדש עם ${files[0].folder ? 'התיקייה כקובץ ZIP' : 'הקובץ מצורף'}...` : `מכין מייל חדש עם ${files.length} קבצים מצורפים...`, one ? undefined : 8000);
-    const att = [], links = []; let total = 0, miss = '';
-    for (const f of files) {
-      let x = null;
-      if (f.folder) {
-        try { x = await folderZip(f, ZIP_MAIL_RAW); } catch (e) { if (e && e.empty) { toast(`"${f.name}": אין קבצים בתיקייה, ואין מה לשלוח`, 5000); return; } }
-        if (x && total + x.blob.size < MAIL_FILES_MAX) miss = zipMissed(x);
-      } else
-      if (total + (Number(f.size) || 0) < MAIL_FILES_MAX) { try { x = await driveFileBlob(f); } catch (e) { x = null; } }
-      if (x && total + x.blob.size < MAIL_FILES_MAX) { total += x.blob.size; att.push({ name: x.name, blob: x.blob, size: x.blob.size }); } else links.push(f);
-    }
+    const got = await mailFiles(files, MAIL_FILES_MAX); if (!got) return;
+    const { att, links, miss } = got;
     if (currentView() !== 'mail') location.hash = 'mail';
     setTimeout(() => {
       const o = { subject: one ? (att[0] || files[0]).name : '' };
       if (att.length) o.fwdFiles = att;
-      if (links.length) o.html = links.map((f) => `<div><a href="${esc(f.folder ? driveFolderUrl(f.id) : driveFileUrl(f))}">${esc(f.name)}</a></div>`).join('');
+      if (links.length) o.html = mailLinksHtml(links);
       mbCompose(o);
       if (miss) toast(miss, 9000);
       else if (one && files[0].folder && !links.length) toast(`"${att[0].name}" מצורף למייל`, 3000);
-      if (links.length) toast((links.length === 1 ? `"${links[0].name}" נוסף` : `${links.length} קבצים נוספו`) + ' כקישור ל-Drive ולא כקובץ מצורף (גדול מדי למייל, או לא נקרא). הנמען צריך הרשאה כדי לפתוח', 8000);
+      if (links.length) toast(mailLinksSay(links), 8000);
     }, 400);
+  }
+  const mailLinksHtml = (links) => links.map((f) => `<div><a href="${esc(f.folder ? driveFolderUrl(f.id) : driveFileUrl(f))}">${esc(f.name)}</a></div>`).join('');
+  const mailLinksSay = (links) => (links.length === 1 ? `"${links[0].name}" נוסף` : `${links.length} קבצים נוספו`) + ' כקישור ל-Drive ולא כקובץ מצורף (גדול מדי למייל, או לא נקרא). הנמען צריך הרשאה כדי לפתוח';
+  // Files of Drive for a mail: what fits in max bytes is read (att), the rest goes as links. null: an empty folder.
+  async function mailFiles(files, max) {
+    const att = [], links = []; let total = 0, miss = '';
+    for (const f of files) {
+      let x = null;
+      if (f.folder) {
+        try { x = await folderZip(f, ZIP_MAIL_RAW); } catch (e) { if (e && e.empty) { toast(`"${f.name}": אין קבצים בתיקייה, ואין מה לשלוח`, 5000); return null; } }
+        if (x && total + x.blob.size < max) miss = zipMissed(x);
+      } else
+      if (total + (Number(f.size) || 0) < max) { try { x = await driveFileBlob(f); } catch (e) { x = null; } }
+      if (x && total + x.blob.size < max) { total += x.blob.size; att.push({ name: x.name, blob: x.blob, size: x.blob.size }); } else links.push(f);
+    }
+    return { att, links, miss };
   }
   // A file's path on this computer (Google Drive for desktop), from its folders in Drive: under the projects folder
   // when it is there, else under My Drive (the helper also looks under shared drives). '' when not found.
@@ -22318,7 +22373,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         </div>
         ${inline ? '</div></div>' : ''}
       </div>`;
-    const S = { draftId: o.draftId || '', saving: null, dirty: false, files: (o.fwdFiles || []).slice(), closed: false, noDraft: false };
+    const S = { draftId: o.draftId || '', saving: null, dirty: false, files: (o.fwdFiles || []).slice(), adding: [], closed: false, noDraft: false };
     const ed = $('[data-ed]', el);
     ed.innerHTML = o.html || (o.text ? esc(o.text).replace(/\n/g, '<br>') : '');
     // The Gmail signature, as Gmail shows it in a new mail (above a forwarded mail; a reply's quote is kept apart).
@@ -22336,9 +22391,36 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const subjInp = $('[data-subj]', el);
     let quoteShown = false;
     const drawAtts = () => {
-      $('[data-atts]', el).innerHTML = S.files.map((f, i) => `<div class="mb-ca"><span class="mb-can">${esc(f.name)}</span><span class="mb-sub">(${esc(fileSize(f.size || (f.blob && f.blob.size) || 0))})</span><button type="button" class="mb-ic xs" data-arm="${i}" title="הסרה">${ms('close')}</button></div>`).join('');
+      $('[data-atts]', el).innerHTML = S.files.map((f, i) => `<div class="mb-ca"><span class="mb-can">${esc(f.name)}</span><span class="mb-sub">(${esc(fileSize(f.size || (f.blob && f.blob.size) || 0))})</span><button type="button" class="mb-ic xs" data-arm="${i}" title="הסרה">${ms('close')}</button></div>`).join('')
+        + S.adding.map((f) => `<div class="mb-ca"><span class="mb-can">${esc(f.name)}</span><span class="mb-sub">מצרף...</span></div>`).join('');
     };
     drawAtts();
+    // Files (or a folder, as a ZIP) dragged here from the site's file lists. Too big for a mail: a Drive link in the text.
+    el._attach = async (list) => {
+      el.classList.remove('min');
+      const mine = list.map((f) => ({ name: f.name })); S.adding = S.adding.concat(mine); drawAtts();
+      const before = S.attaching;
+      S.attaching = (async () => {
+        await before; // one drop after the other, so the total size is right
+        let got = null;
+        try {
+          await driveSignIn();
+          got = await mailFiles(list, MAIL_FILES_MAX - S.files.reduce((n, f) => n + (Number(f.size) || (f.blob && f.blob.size) || 0), 0));
+          while (S.ai && !S.closed) await new Promise((ok) => setTimeout(ok, 300)); // Claude is replacing the text
+        } catch (e) { toast('הקובץ לא צורף: ' + gErr(e), 5000); }
+        S.adding = S.adding.filter((f) => !mine.includes(f));
+        if (S.closed) return;
+        if (got) {
+          S.files.push(...got.att);
+          if (got.links.length) { const g = ownRange(); g.collapse(false); g.insertNode(g.createContextualFragment(mailLinksHtml(got.links))); }
+          mark();
+          if (got.links.length) toast(mailLinksSay(got.links), 8000);
+          else toast(got.miss || (got.att.length === 1 ? `"${got.att[0].name}" צורף למייל` : `${got.att.length} קבצים צורפו למייל`), got.miss ? 9000 : 3000);
+        }
+        drawAtts();
+      })();
+    };
+    const stillAdding = () => { if (!S.adding.length) return false; mbSnack('הקובץ עדיין מצורף למייל. נסו שוב בעוד רגע.'); return true; };
     let saveT = 0;
     function mark() { S.dirty = true; $('[data-saved]', el).textContent = ''; clearTimeout(saveT); saveT = setTimeout(() => save(), 2500); }
     // A window with nothing but the automatic copy is still empty: closing it leaves no draft.
@@ -22436,6 +22518,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       document.body.classList.toggle('mb-cfull-open', !!$('.mb-cw.full'));
     }
     async function close(silent) {
+      if (stillAdding()) return;
       if (S.saving) await S.saving.catch(() => {});
       if (!empty() && S.dirty) { S.flush = true; await save(); S.flush = false; }
       // The draft did not reach Gmail: the window stays, so what was written is not lost.
@@ -22449,7 +22532,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       mbSnack('הטיוטה נמחקה.');
     }
     async function send() {
-      if (S.ai) return; // Claude is still writing
+      if (S.ai || stillAdding()) return; // Claude is still writing, or a file is still being read
       // An address still being typed (not yet a chip) is checked too, like the rest.
       to.get(); cc.get(); bcc.get();
       const all = to.emails().concat(cc.emails(), bcc.emails());
@@ -22498,7 +22581,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (b.matches('[data-cclose]')) { e.stopPropagation(); close(); return; }
       if (b.matches('[data-showcc]')) { e.preventDefault(); $('[data-ccrow]', el).hidden = false; b.remove(); cc.focus(); return; }
       if (b.matches('[data-showbcc]')) { e.preventDefault(); $('[data-bccrow]', el).hidden = false; b.remove(); bcc.focus(); return; }
-      if (b.matches('[data-popout]')) { const cur = { to: to.get(), cc: cc.get(), bcc: bcc.get(), subject: o.subject, html: ed.innerHTML + (quoteShown ? '' : o.quote || ''), threadId: o.threadId, inReplyTo: o.inReplyTo, references: o.references, draftId: S.draftId, fwdFiles: S.files, ccDone: true }; remove(); mbCompose(cur); return; }
+      if (b.matches('[data-popout]')) { if (stillAdding()) return; const cur = { to: to.get(), cc: cc.get(), bcc: bcc.get(), subject: o.subject, html: ed.innerHTML + (quoteShown ? '' : o.quote || ''), threadId: o.threadId, inReplyTo: o.inReplyTo, references: o.references, draftId: S.draftId, fwdFiles: S.files, ccDone: true }; remove(); mbCompose(cur); return; }
       if (b.matches('[data-ckind]')) {
         mbMenu(b, [{ icon: 'reply', label: 'השבה', fn: () => {} }, { icon: 'forward', label: 'העברה', fn: () => { const p = (M.convs[M.open] || {}).msgs; if (p) { remove(); mbReply(p[p.length - 1], 'fwd'); } } }, { sep: true }, { icon: 'open_in_new', label: 'פתיחה בחלון נפרד', fn: () => $('[data-popout]', el).click() }]);
         return;
@@ -22537,7 +22620,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); }
       if (e.key === 'Escape' && !inline) { e.preventDefault(); close(); }
     });
-    const api = { el, close, threadId: o.threadId, inline, unsaved: () => !S.closed && !empty() && (S.dirty || !!S.saving) };
+    const api = { el, close, threadId: o.threadId, inline, unsaved: () => !S.closed && (!!S.adding.length || (!empty() && (S.dirty || !!S.saving))) };
     if (inline) {
       inlineHost.innerHTML = ''; inlineHost.appendChild(el);
       M.inline = api;
