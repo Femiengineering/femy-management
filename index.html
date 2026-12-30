@@ -1740,6 +1740,7 @@ body:has(.fpv.show) .ai-panel { z-index: 56; }
 .dtiles.fx { gap: 2px; padding: 6px 0; font-family: "Segoe UI", system-ui, sans-serif; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
 .dtiles.fx > .dtile, .dtiles.fx > .dfile { border: 1px solid transparent; border-radius: 4px; background: transparent; box-shadow: none; transform: none; min-height: 104px; padding: 10px 6px 8px; gap: 4px; transition: background .08s; }
 .dtiles.fx > .dtile:hover, .dtiles.fx > .dfile:hover { background: #e5f3ff; border-color: transparent; box-shadow: none; transform: none; }
+body:has(.fmenu) .dtiles.fx > .dtile.menu-on { background: #cce8ff; border-color: #99d1ff; }
 .dtiles.fx > .dfile.picked, .dtiles.fx > .dfile.fp-on, .dtiles.fx > .dfile.picked:hover { background: #cce8ff; border-color: #99d1ff; }
 .dtiles.fx .dt-name, .dtiles.fx > .dfile > a, .dtiles.fx .pd-name a { font-weight: 400; font-size: 12.5px; color: #1a1a1a; }
 .dtiles.fx .dt-ic { font-size: 40px; }
@@ -10665,7 +10666,8 @@ html.fm-lock { overflow: hidden; }
   // ---------- The files lists, as in Windows' File Explorer ----------
   // Select: a click selects a file (and shows its preview), Ctrl+click adds or removes one, Shift+click a range,
   // dragging a frame selects what it touches, Ctrl+A all, Esc none, Enter opens. A right click opens a menu (open,
-  // preview, containing folder, copy path, download, WhatsApp, mail). View: large icons or details, sorted by name,
+  // preview, containing folder, copy path, download, WhatsApp, mail); on a folder, the same (it is sent and downloaded
+  // as one ZIP). View: large icons or details, sorted by name,
   // date, type or size (kept in this browser). Several selected files open together in their programs on this
   // computer, through one femy-open:multi/ link (the browser opens one link per click).
   const MULTI_HELPER = 8; // the helper version that opens several files from one link
@@ -10695,7 +10697,11 @@ html.fm-lock { overflow: hidden; }
     const S = box._fp = { sel, items: [], anchor: null };
     // Details columns (shown in the details view only).
     const cols = (el, f) => { if ($('.dl-date', el)) return; el.insertAdjacentHTML('beforeend', `<span class="dl-col dl-date">${esc(f ? fileWhen(f) : (($('small', el) || {}).textContent || ''))}</span><span class="dl-col dl-type">${esc(f ? fileType(f) : 'תיקיית קבצים')}</span><span class="dl-col dl-size">${f && Number(f.size) ? fmtSize(Number(f.size)) : ''}</span>`); };
-    $$('.dtile', grid).forEach((t) => cols(t, null));
+    $$('.dtile', grid).forEach((t) => {
+      cols(t, null);
+      const a = $('[data-dir]', t), en = a && entryOf(a.dataset.dir);
+      if (en && en.f) { en.f.folder = true; t._en = en; } // for the right-click menu
+    });
     $$('.g-file[data-fi]', grid).forEach((r) => {
       const en = entryOf(r.dataset.fi); if (!en || !en.f) return;
       r._en = en; cols(r, en.f);
@@ -10801,6 +10807,14 @@ html.fm-lock { overflow: hidden; }
     launchHelper(encodeURIComponent(path.replace(/\\[^\\]*$/, '')));
     toast('פותח את התיקייה בסייר הקבצים...');
   }
+  // A folder in Windows' File Explorer (through the helper; without it, the path is copied, to be pasted there).
+  async function openFolderLocal(en) {
+    const path = await pickPath(en);
+    if (!path) { toast('לא ידוע איפה התיקייה נמצאת במחשב'); return; }
+    if (!openHelper()) { copyText(path).then(() => toast('הנתיב הועתק: הדביקו אותו בסייר הקבצים (Ctrl+L). לפתיחה ישירה צריך התקנה חד-פעמית: פתחו תצוגה מקדימה של קובץ, והיא בתחתית החלון', 7000)); return; }
+    launchHelper(encodeURIComponent(path));
+    toast('פותח את התיקייה בסייר הקבצים...');
+  }
   // Clicks, keys, the right-click menu and drag selection of one list (bound once; the list's rows change).
   function fileListEvents(box) {
     const S = () => box._fp;
@@ -10833,8 +10847,14 @@ html.fm-lock { overflow: hidden; }
       const s = S(); if (!s || IS_MOBILE) return;
       if (e.target.closest('input,select,textarea,.pick-bar,.fv-bar')) return;
       const row = e.target.closest('.g-file[data-fi]');
-      if (!row && e.target.closest('.dtile')) return; // a folder: the browser's own menu (open in a new tab...)
+      const dir = row ? null : e.target.closest('.dtile');
+      if (dir && !dir._en) return;
       e.preventDefault(); fpActive = box;
+      if (dir) {
+        if (s.sel.size) { s.clear(); s.bar(); }
+        $$('.dtile.menu-on').forEach((x) => x.classList.remove('menu-on')); dir.classList.add('menu-on');
+        fileMenu(e.clientX, e.clientY, null, box, dir); return;
+      }
       if (!row) { fileMenu(e.clientX, e.clientY, null, box); return; }
       const it = s.items.find((x) => x.row === row);
       if (it && !it.cb.checked) { s.clear(); s.set(it, true); s.anchor = it; s.bar(); }
@@ -10855,15 +10875,35 @@ html.fm-lock { overflow: hidden; }
     if (e.key === 'Delete' && s.sel.size && GOOGLE && !$('.ff,.ffs-bg,.pm,.lb')) { e.preventDefault(); deleteFiles(s.list().map((x) => x.f)); return; }
     if (e.key === 'Enter' && s.sel.size) { e.preventDefault(); const l = s.list(); if (l.length > 1) openFilesLocal(l); else openOneLocal(l[0].en); }
   });
-  // The right-click menu: for the selected files, or (on the list itself) select all, view and sort.
-  function fileMenu(x, y, list, box) {
+  // The right-click menu: for the selected files, for a folder (dir: its tile), or (on the list itself) select all,
+  // view and sort.
+  function fileMenu(x, y, list, box, dir) {
     $$('.fmenu').forEach((m) => m.remove());
     const m = document.createElement('div'); m.className = 'fmenu'; m.setAttribute('role', 'menu');
     const acts = [];
     const add = (label, fn, hint) => { acts.push(fn); return `<button type="button" role="menuitem" data-fm="${acts.length - 1}">${label}${hint ? `<small>${hint}</small>` : ''}</button>`; };
     const sep = '<hr>';
     let html = '';
-    if (list && list.length) {
+    if (dir) {
+      const en = dir._en, f = en.f;
+      html += add('📂 פתיחה', () => { const a = $('[data-dir]', dir); if (a) a.click(); });
+      html += add('🗗 פתיחה בכרטיסייה חדשה', () => window.open(folderHref(f.id), '_blank', 'noopener'));
+      html += add('📁 פתיחה בסייר הקבצים במחשב', () => openFolderLocal(en));
+      html += sep;
+      html += add('📋 העתקת נתיב', async () => {
+        const path = await pickPath(en);
+        if (!path) { toast('לא ידוע איפה התיקייה נמצאת במחשב'); return; }
+        copyText(path).then(() => toast('הנתיב הועתק: ⁦' + path + '⁩'));
+      });
+      // The site finds its own data folder by its name.
+      if (GOOGLE && f.name !== G.drive.shared.folderName) html += add('✏️ שינוי שם', () => renameFile(f));
+      if (GOOGLE) {
+        html += add('⬇ הורדה (ZIP)', () => downloadFolder(f));
+        html += add('✉️ שליחה במייל (ZIP)', () => shareFilesMail([f]));
+        html += add('🟢 שליחה בוואטסאפ (ZIP)', () => shareFolderWhatsApp(f));
+      }
+      html += add('🔗 פתיחה ב-Google Drive', () => window.open(driveFolderUrl(f.id), '_blank', 'noopener'));
+    } else if (list && list.length) {
       const one = list.length === 1 ? list[0] : null;
       if (one) {
         html += add('📂 פתיחה', () => openOneLocal(one.en), 'Enter');
@@ -10889,9 +10929,9 @@ html.fm-lock { overflow: hidden; }
       html += sep;
     }
     const s = box._fp;
-    if (s && s.items.length) html += add('☑ בחירת הכל', () => s.all(), 'Ctrl+A');
-    if (s && s.sel.size) html += add('✕ ביטול הבחירה', () => { s.clear(); s.bar(); }, 'Esc');
-    if (!list) {
+    if (!dir && s && s.items.length) html += add('☑ בחירת הכל', () => s.all(), 'Ctrl+A');
+    if (!dir && s && s.sel.size) html += add('✕ ביטול הבחירה', () => { s.clear(); s.bar(); }, 'Esc');
+    if (!list && !dir) {
       html += sep + add((fview.mode === 'tiles' ? '● ' : '○ ') + 'תצוגה: סמלים גדולים', () => { fview.mode = 'tiles'; saveFview(); refreshView(box); })
         + add((fview.mode === 'list' ? '● ' : '○ ') + 'תצוגה: פרטים', () => { fview.mode = 'list'; saveFview(); refreshView(box); })
         + sep + SORTS.map(([k, n]) => add((fview.sort === k ? (fview.dir > 0 ? '▲ ' : '▼ ') : '○ ') + 'מיון לפי ' + n, () => { if (fview.sort === k) fview.dir = -fview.dir; else { fview.sort = k; fview.dir = 1; } saveFview(); refreshView(box); })).join('');
@@ -10911,9 +10951,10 @@ html.fm-lock { overflow: hidden; }
   // screen, without reading the folder again. The ending (.pdf) is not selected, and is put back if it was erased.
   const fileExt = (n) => { const m = /\.([a-z0-9]{1,6})$/i.exec(String(n || '')); return m && /[a-z]/i.test(m[1]) ? m[0] : ''; };
   function renameFile(f) {
-    return renameDoc(f.id, { was: f.name, ext: gKind(f) ? '' : fileExt(f.name), done: (nm) => fileRenamed(f, nm) });
+    return renameDoc(f.id, { was: f.name, folder: f.folder, ext: f.folder || gKind(f) ? '' : fileExt(f.name), done: (nm) => fileRenamed(f, nm) });
   }
   function fileRenamed(f, nm) {
+    if (f.folder) { folderRenamed(f, nm); return; }
     f.name = nm; delete localPathCache[f.id];
     Object.values(pdIndex).forEach((ix) => ix.items.forEach((it) => { if (it.f.id === f.id) it.f.name = nm; }));
     const grids = new Set();
@@ -10936,6 +10977,26 @@ html.fm-lock { overflow: hidden; }
       aiScreen();
     }
     docRenamed(f.id, nm, true);
+  }
+  // The same for a folder: its tile, and the paths of what is inside it.
+  function folderRenamed(f, nm) {
+    f.name = nm;
+    [localPathCache, folderChains].forEach((c) => Object.keys(c).forEach((k) => delete c[k]));
+    if (folderNames[f.id]) folderNames[f.id] = nm;
+    folderLists.forEach((l) => l.forEach((x) => { if (x.id === f.id) x.name = nm; }));
+    Object.values(pdIndex).forEach((ix) => ix.items.forEach((it) => {
+      if (it.f.id === f.id) it.f.name = nm;
+      it.path.forEach((c) => { if (c.id === f.id) c.name = nm; });
+    }));
+    const grids = new Set();
+    $$('.dtile').forEach((t) => {
+      if (!t._en || t._en.f.id !== f.id) return;
+      t._en.f.name = nm; t.title = nm;
+      const a = $('.dt-name', t); if (a) a.textContent = nm;
+      const c = $('[data-copy]', t); if (c && a.dataset.dir === f.id) c.dataset.copy = nm; // the files page keeps the name itself there
+      const grid = t.closest('.dtiles'); if (grid) grids.add(grid);
+    });
+    grids.forEach((g) => sortGrid(g));
   }
   // Moves files to Drive's trash (the menu, the Delete key, or the preview's button), always after a confirmation.
   // The focus starts on "cancel", so that a stray Enter deletes nothing.
@@ -11124,17 +11185,89 @@ html.fm-lock { overflow: hidden; }
     if (fpv.f === f) fpv.blob = blob;
     return { name, blob };
   }
+  // A folder as one ZIP, with everything inside it (Google Docs/Sheets/Slides as Office files, names as Windows keeps
+  // them). rawMax: over this many bytes it is not read at all. Throws when the folder cannot be listed, is empty
+  // (e.empty) or is too big (e.big); a single file that cannot be read is left out, and named in missed.
+  const ZIP_MAX = 500 * 1024 * 1024; // the ZIP is built in the browser's memory
+  const ZIP_MAIL_RAW = 100 * 1024 * 1024; // drawings shrink a lot in a ZIP: up to this it is worth trying for a mail
+  const ZIP_STORED = /\.(jpe?g|png|gif|webp|heic|mp4|mov|avi|mkv|mp3|m4a|zip|rar|7z|docx|xlsx|pptx)$/i; // already compressed
+  let zipBusy = 0; // while a ZIP is made, the page does not reload itself
+  async function folderZip(folder, rawMax) {
+    zipBusy++;
+    let over = false; // it failed: what is still being read shows no more progress
+    try {
+      const say = (t) => { if (!over) toast(`"${folder.name}": ${t}`, 60000); };
+      say('קורא את התיקייה...');
+      const JSZip = await loadJSZip(), zip = new JSZip(), root = winName(folder.name);
+      const files = [], missed = [], seen = new Set([folder.id]); let raw = 0;
+      const tooBig = () => Object.assign(new Error(`התיקייה גדולה מדי ל-ZIP (מעל ${Math.round(rawMax / 1024 / 1024)}MB)`), { big: true });
+      const each = async (list, n, fn) => { const q = list.slice(); await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length && !over) await fn(q.shift()); })); };
+      let level = [{ id: folder.id, path: root }];
+      while (level.length) {
+        const next = [];
+        await each(level, 6, async (d) => {
+          const used = new Set();
+          zip.folder(d.path);
+          for (const f of await G.drive.children(d.id, 'id,name,mimeType,size,modifiedTime')) {
+            const dir = gKind(f) === 'folder', ex = GEXPORT[gKind(f)];
+            let nm = winName(f.name); if (ex && !nm.toLowerCase().endsWith('.' + ex[1])) nm += '.' + ex[1];
+            const ext = dir ? '' : fileExt(nm), base = nm.slice(0, nm.length - ext.length);
+            for (let k = 2; used.has(nm.toLowerCase()); k++) nm = `${base} (${k})${ext}`;
+            used.add(nm.toLowerCase());
+            if (dir) { if (!seen.has(f.id)) { seen.add(f.id); next.push({ id: f.id, path: d.path + '/' + nm }); } continue; }
+            raw += Number(f.size) || 0; if (raw > rawMax) throw tooBig();
+            files.push({ f, path: d.path + '/' + nm });
+          }
+        });
+        level = next;
+      }
+      if (!files.length) throw Object.assign(new Error('אין קבצים בתיקייה'), { empty: true });
+      let n = 0, got = 0;
+      await each(files, 4, async ({ f, path }) => {
+        let x = null; try { x = await driveFileBlob(f); } catch (e) { x = null; }
+        say(`מכין ZIP, ${++n} מתוך ${files.length} קבצים...`);
+        if (!x) { missed.push(f.name); return; }
+        got += x.blob.size; if (got > rawMax) throw tooBig(); // Google Docs have no size in the list
+        const t = new Date(f.modifiedTime || Date.now());
+        zip.file(path, x.blob, { date: new Date(t - t.getTimezoneOffset() * 60000), compression: ZIP_STORED.test(path) ? 'STORE' : 'DEFLATE' }); // JSZip writes UTC, Windows reads local time
+      });
+      if (missed.length === files.length) throw new Error('הקבצים בתיקייה לא נקראו');
+      const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
+      return { name: root + '.zip', blob, missed };
+    } catch (e) { over = true; throw e; }
+    finally { zipBusy--; }
+  }
+  const zipMissed = (x) => (x.missed && x.missed.length ? `${x.missed.length === 1 ? `הקובץ "${x.missed[0]}" לא נקרא, והוא חסר` : `${x.missed.length} קבצים לא נקראו, והם חסרים`} ב-ZIP: ${x.missed.slice(0, 5).join(', ')}${x.missed.length > 5 ? '...' : ''}` : '');
+  async function downloadFolder(f) {
+    try {
+      await driveSignIn();
+      const x = await folderZip(f, ZIP_MAX);
+      downloadBlob(x.name, x.blob);
+      toast(zipMissed(x) || `"${x.name}" ירד למחשב`, x.missed.length ? 9000 : 4000);
+    } catch (e) { toast(`"${f.name}" לא ירדה: ` + gErr(e), 6000); }
+  }
+  // The ZIP goes through the Downloads folder, like any file that is not in Google Drive for desktop.
+  async function shareFolderWhatsApp(f) {
+    try { await driveSignIn(); } catch (e) { toast('החיבור ל-Google נכשל: ' + gErr(e), 5000); return; }
+    let x = null;
+    await waViaDownload('zip:' + f.id, async () => (x = await folderZip(f, ZIP_MAX)));
+    const m = x && zipMissed(x); if (m) setTimeout(() => toast(m, 9000), 5000);
+  }
   // By mail: a new message in the site's mail tab, from the user's Gmail, with the files attached. Gmail takes up to
-  // 25MB in one mail: a file that does not fit (or cannot be read) goes as a Drive link.
+  // 25MB in one mail: a file that does not fit (or cannot be read) goes as a Drive link. A folder goes as a ZIP.
   const MAIL_FILES_MAX = 24 * 1024 * 1024;
   const shareFileMail = (f) => shareFilesMail([f]);
   async function shareFilesMail(files) {
     if (!GOOGLE || !G.valid()) { toast('כדי לשלוח במייל, חברו קודם את חשבון ה-Google (בלשונית מיילים)'); return; }
     const one = files.length === 1;
-    toast(one ? 'מכין מייל חדש עם הקובץ מצורף...' : `מכין מייל חדש עם ${files.length} קבצים מצורפים...`, one ? undefined : 8000);
-    const att = [], links = []; let total = 0;
+    toast(one ? `מכין מייל חדש עם ${files[0].folder ? 'התיקייה כקובץ ZIP' : 'הקובץ מצורף'}...` : `מכין מייל חדש עם ${files.length} קבצים מצורפים...`, one ? undefined : 8000);
+    const att = [], links = []; let total = 0, miss = '';
     for (const f of files) {
       let x = null;
+      if (f.folder) {
+        try { x = await folderZip(f, ZIP_MAIL_RAW); } catch (e) { if (e && e.empty) { toast(`"${f.name}": אין קבצים בתיקייה, ואין מה לשלוח`, 5000); return; } }
+        if (x && total + x.blob.size < MAIL_FILES_MAX) miss = zipMissed(x);
+      } else
       if (total + (Number(f.size) || 0) < MAIL_FILES_MAX) { try { x = await driveFileBlob(f); } catch (e) { x = null; } }
       if (x && total + x.blob.size < MAIL_FILES_MAX) { total += x.blob.size; att.push({ name: x.name, blob: x.blob, size: x.blob.size }); } else links.push(f);
     }
@@ -11142,8 +11275,10 @@ html.fm-lock { overflow: hidden; }
     setTimeout(() => {
       const o = { subject: one ? (att[0] || files[0]).name : '' };
       if (att.length) o.fwdFiles = att;
-      if (links.length) o.html = links.map((f) => `<div><a href="${esc(driveFileUrl(f))}">${esc(f.name)}</a></div>`).join('');
+      if (links.length) o.html = links.map((f) => `<div><a href="${esc(f.folder ? driveFolderUrl(f.id) : driveFileUrl(f))}">${esc(f.name)}</a></div>`).join('');
       mbCompose(o);
+      if (miss) toast(miss, 9000);
+      else if (one && files[0].folder && !links.length) toast(`"${att[0].name}" מצורף למייל`, 3000);
       if (links.length) toast((links.length === 1 ? `"${links[0].name}" נוסף` : `${links.length} קבצים נוספו`) + ' כקישור ל-Drive ולא כקובץ מצורף (גדול מדי למייל, או לא נקרא). הנמען צריך הרשאה כדי לפתוח', 8000);
     }, 400);
   }
@@ -13485,15 +13620,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     let was = '';
     try { was = (await G.drive.meta(id, 'id,name')).name || ''; } catch (e) { was = o ? o.was : docNameNow(id); }
     const ext = o && o.ext && was.endsWith(o.ext) ? o.ext : '';
-    const dlg = mbDialog('שינוי שם הקובץ', `<input class="input" data-docnm value="${esc(was)}" aria-label="שם הקובץ"><p class="hint" style="margin-top:8px">השם משתנה גם ב-Google Drive, לכל מי שרואה את הקובץ. התוכן והקישור לא משתנים.</p>`, 'שמירה', async () => {
+    const dlg = mbDialog(o && o.folder ? 'שינוי שם התיקייה' : 'שינוי שם הקובץ', `<input class="input" data-docnm value="${esc(was)}" aria-label="${o && o.folder ? 'שם התיקייה' : 'שם הקובץ'}"><p class="hint" style="margin-top:8px">השם משתנה גם ב-Google Drive, לכל מי שרואה את ${o && o.folder ? 'התיקייה' : 'הקובץ'}. התוכן והקישור לא משתנים.</p>`, 'שמירה', async () => {
       let nm = inp.value.replace(/\s+/g, ' ').trim();
-      if (!nm || (ext && nm.toLowerCase() === ext.toLowerCase())) { toast('כתבו שם לקובץ'); inp.focus(); return false; }
+      if (!nm || (ext && nm.toLowerCase() === ext.toLowerCase())) { toast(o && o.folder ? 'כתבו שם לתיקייה' : 'כתבו שם לקובץ'); inp.focus(); return false; }
       if (ext && !fileExt(nm)) nm += ext;
       if (nm === was) return true;
       try { await G.drive.rename(id, nm); }
-      catch (e) { toast('השם לא השתנה: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לשנות את שם הקובץ' : gErr(e))); return false; }
+      catch (e) { toast('השם לא השתנה: ' + (e && (e.status === 403 || e.status === 404) ? 'אין הרשאה לשנות את השם' : gErr(e))); return false; }
       if (o) o.done(nm); else docRenamed(id, nm);
-      toast('שם הקובץ עודכן: ' + nm);
+      toast((o && o.folder ? 'שם התיקייה עודכן: ' : 'שם הקובץ עודכן: ') + nm);
       return true;
     });
     const inp = $('[data-docnm]', dlg);
@@ -22711,7 +22846,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
   function watchVersion() {
     if (location.protocol === 'file:') return;
     let base = null, fresh = false;
-    const busy = () => mscan.busy || filingNow > 0 || picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!$('.mb-dlgbg,.ff,.ffs-bg') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const busy = () => mscan.busy || zipBusy > 0 || filingNow > 0 || picking() || (typeof mbPending !== 'undefined' && mbPending.size > 0) || $('#modalBg').classList.contains('show') || !!$('.mb-dlgbg,.ff,.ffs-bg') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const reload = () => { if (!busy()) location.reload(); };
     function bar() {
       if ($('#newVersionBar')) return;
