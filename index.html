@@ -2112,6 +2112,35 @@ body.mail-mode .topbar { background: #f6f8fc; border-bottom: 0; }
 .mb-cw.min .mb-cwb { display: none; }
 .mb-cw.full { position: fixed; inset: 5vh 8vw; width: auto; height: auto; max-width: none; border-radius: 8px; z-index: 950; }
 body.mb-cfull-open::after { content: ''; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 899; }
+/* A mail is being written on a page that shows files: the two stand side by side, so no file is under the window.
+   It follows the window itself: closed, minimized or sent, the files take the whole width again. */
+.main { transition: padding-inline-end .2s ease; }
+@media (prefers-reduced-motion: reduce) { .main { transition: none; } }
+@media screen and (min-width: 1101px) {
+  body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.mb-dock > .mb-cw:not(.min)) {
+    --cw: min(540px, 40vw); --cwside: calc(var(--cw) + 16px);
+    .main { padding-inline-end: var(--cwside); }
+    /* Several mails share the height, one above the other. */
+    .mb-dock { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 8px; width: var(--cw); height: calc(100vh - 12px); }
+    .mb-cw:not(.full) { width: 100%; }
+    .mb-cw:not(.min):not(.full) { flex: 1 1 0; height: auto; min-height: 0; }
+    .mb-cw.min { flex: 0 0 40px; }
+    /* What opens from the left edge opens beside the mail. */
+    .fpv.show { left: var(--cwside); width: min(560px, 40vw, calc(100vw - var(--cwside))); }
+    .ai-fab { left: calc(var(--cwside) + 20px); }
+    .ai-panel { left: calc(var(--cwside) + 8px); }
+  }
+}
+@media screen and (min-width: 1101px) and (max-width: 1300px) {
+  body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.mb-dock > .mb-cw:not(.min)) .top-logo { height: 64px; }
+}
+@media screen and (min-width: 1101px) and (max-width: 1599px) {
+  /* The details view keeps the name and the date, as on a narrow screen. */
+  body:not(.mail-mode):is(.files-mode, :has(.main .dtiles)):has(.mb-dock > .mb-cw:not(.min)) .main .dtiles.fx.dlist {
+    > .dl-head, > .dtile, > .dfile { grid-template-columns: 22px 24px minmax(0, 1fr) 100px; }
+    .dl-type, .dl-size, > .dl-head > :nth-child(5), > .dl-head > :nth-child(6) { display: none; }
+  }
+}
 .mb-cw.dropping { outline: 3px dashed #0b57d0; outline-offset: -6px; }
 .mb-cwh { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 0; padding: 0 8px 0 16px; padding-inline: 16px 8px; background: #f2f6fc; color: #041e49; cursor: pointer; }
 .mb-cwh .mb-ic { color: #444746; }
@@ -3729,6 +3758,7 @@ html.fm-lock { overflow: hidden; }
     if (addMap[v]) { addBtn.style.display = ''; $('.lbl', addBtn).textContent = addMap[v]; }
     else addBtn.style.display = 'none';
     document.body.classList.toggle('mail-mode', v === 'mail');
+    document.body.classList.toggle('files-mode', v === 'drive' || v === 'folder');
     viewNow = v;
     VIEWS[v].render(content());
     if (window.FemyMap && window.FemyMap.isFull()) window.FemyMap.show(); // what a sync changed
