@@ -22470,6 +22470,9 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
     draw(); ready = true;
     return { get: () => { if (inp.value.trim()) parse(inp.value); return list.map((x) => (x.name ? `"${x.name.replace(/"/g, '')}" <${x.email}>` : x.email)).join(', '); }, emails: () => list.map((x) => x.email), focus: () => inp.focus(), count: () => list.length + (inp.value.trim() ? 1 : 0) };
   }
+  // The writing direction of a mail: right to left, also while it is empty (dir="auto" puts the cursor of an empty
+  // field on the left), and left to right only when its text starts in Latin letters.
+  const mbDir = (t) => (/^[^A-Za-z\u00C0-\u024F\u0590-\u08FF]*[A-Za-z\u00C0-\u024F]/.test(t || '') ? 'ltr' : 'rtl');
   function mbCompose(o, inlineHost) {
     o = o || {};
     if (!GOOGLE || !G.valid()) { toast('חברו קודם את חשבון ה-Google'); return; }
@@ -22492,8 +22495,8 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
         <div class="mb-crow mb-crecip">${inline ? `<button type="button" class="mb-ic xs" data-ckind title="סוג התשובה">${ms(o.kind === 'fwd' ? 'forward' : o.kind === 'replyall' ? 'reply_all' : 'reply', 'flip')}</button>` : '<label>אל</label>'}<div class="mb-chw" data-to></div><span class="mb-ccbtns"><a href="#" data-showcc>עותק</a><a href="#" data-showbcc>עותק מוסתר</a></span>${inline ? `<button type="button" class="mb-ic xs" data-popout title="פתיחה בחלון נפרד">${ms('open_in_new')}</button>` : ''}</div>
         <div class="mb-crow" data-ccrow hidden><label>עותק</label><div class="mb-chw" data-cc></div></div>
         <div class="mb-crow" data-bccrow hidden><label>עותק מוסתר</label><div class="mb-chw" data-bcc></div></div>
-        ${inline ? '' : `<div class="mb-crow"><input class="mb-csubj" data-subj placeholder="נושא" value="${esc(o.subject || '')}" dir="auto"></div>`}
-        <div class="mb-ced" contenteditable="true" dir="auto" data-ed></div>
+        ${inline ? '' : `<div class="mb-crow"><input class="mb-csubj" data-subj placeholder="נושא" value="${esc(o.subject || '')}" dir="${mbDir(o.subject)}"></div>`}
+        <div class="mb-ced" contenteditable="true" dir="rtl" data-ed></div>
         ${o.quote ? `<button type="button" class="mb-quotebtn" data-showquote title="הצגת התוכן המצוטט">${ms('more_horiz')}</button>` : ''}
         <div class="mb-catt" data-atts></div>
         <div class="mb-fmt" data-fmt hidden>
@@ -22519,6 +22522,9 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
     const S = { draftId: o.draftId || '', saving: null, dirty: false, files: (o.fwdFiles || []).slice(), adding: [], closed: false, noDraft: false };
     const ed = $('[data-ed]', el);
     ed.innerHTML = o.html || (o.text ? esc(o.text).replace(/\n/g, '<br>') : '');
+    // A draft saved here is wrapped in a div with its direction: taken off, the window sets the direction itself.
+    const wrap = ed.childNodes.length === 1 && ed.firstElementChild;
+    if (wrap && wrap.tagName === 'DIV' && wrap.attributes.length === 1 && wrap.hasAttribute('dir')) wrap.replaceWith(...wrap.childNodes);
     // The Gmail signature, as Gmail shows it in a new mail (above a forwarded mail; a reply's quote is kept apart).
     // An opened draft keeps what it has. Sending adds it anyway when it is missing, so it is never left out.
     if (!o.draftId && G.gmail.signature) G.gmail.signature().then((sig) => {
@@ -22565,7 +22571,10 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
     };
     const stillAdding = () => { if (!S.adding.length) return false; mbSnack('הקובץ עדיין מצורף למייל. נסו שוב בעוד רגע.'); return true; };
     let saveT = 0;
-    function mark() { S.dirty = true; $('[data-saved]', el).textContent = ''; clearTimeout(saveT); saveT = setTimeout(() => save(), 2500); }
+    // By what the user wrote only: the signature and the quoted mail do not change it.
+    const setDir = () => { const d = mbDir(ownRange().toString()); if (ed.dir !== d) ed.dir = d; if (subjInp) subjInp.dir = mbDir(subjInp.value); };
+    setDir();
+    function mark() { S.dirty = true; setDir(); $('[data-saved]', el).textContent = ''; clearTimeout(saveT); saveT = setTimeout(() => save(), 2500); }
     // A window with nothing but the automatic copy is still empty: closing it leaves no draft.
     const ccEmpty = () => !cc.count() || (autoCc && cc.count() === 1 && (cc.emails()[0] || '').toLowerCase() === NEW_MAIL_CC.email);
     const empty = () => !to.count() && ccEmpty() && !bcc.count() && !(subjInp && subjInp.value.trim() && !o.subject) && !ed.textContent.trim() && !S.files.length;
@@ -22627,7 +22636,7 @@ files הם הקבצים המצורפים, עם תחילת התוכן שלהם כ
       }
       return out;
     }
-    const mail = async () => ({ to: to.get(), cc: cc.get(), bcc: bcc.get(), subject: subjInp ? subjInp.value : o.subject || '', text: bodyText(), html: `<div dir="auto">${bodyHtml()}</div>`, attachments: await files(), threadId: o.threadId || undefined, inReplyTo: o.inReplyTo, references: o.references });
+    const mail = async () => ({ to: to.get(), cc: cc.get(), bcc: bcc.get(), subject: subjInp ? subjInp.value : o.subject || '', text: bodyText(), html: `<div dir="${ed.dir}">${bodyHtml()}</div>`, attachments: await files(), threadId: o.threadId || undefined, inReplyTo: o.inReplyTo, references: o.references });
     async function save() {
       if (S.closed && !S.flush) return;
       if (!S.dirty || S.noDraft || empty()) return;
