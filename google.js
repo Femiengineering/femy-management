@@ -556,7 +556,8 @@
       };
     });
     const target = (m) => (m.emoji && m.inReplyTo && !m.labels.includes('DRAFT') ? all.find((x) => !x.emoji && x.messageId === m.inReplyTo) : null);
-    return all.filter((m) => {
+    // ids: of every mail in it, reactions too, to tell later whether another one came.
+    return Object.assign(all.filter((m) => {
       const to = target(m); if (!to) return true;
       if (m.labels.includes('TRASH') && !to.labels.includes('TRASH')) return false;
       to.reactions.push({ emoji: m.emoji, from: m.from, mine: m.labels.includes('SENT') });
@@ -564,7 +565,7 @@
       if (m.unread) to.unread = true;
       ['UNREAD', 'INBOX'].forEach((l) => { if (m.labels.includes(l) && !to.labels.includes(l)) to.labels.push(l); });
       return false;
-    });
+    }), { ids: all.map((m) => m.id) });
   }
   // A file attached to a mail, as a Blob.
   async function attachment(messageId, att) {
@@ -873,6 +874,8 @@
     keepView('labels', out);
     return out;
   }
+  // Some labels with their counts, in one request.
+  async function labelCounts(ids) { return (await readMany(ids.map((id) => '/labels/' + encodeURIComponent(id)), 50)).filter(Boolean); }
   // Only the names and ids, without the counts (fast).
   async function labelList() { return (await json(GM + '/labels')).labels || []; }
   // The ids of every conversation with a label (up to 500).
@@ -1375,7 +1378,7 @@
     contacts: { search: contactSearch },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
     gmail: { inbox, list, unreadCount, conversation, attachment, markRead, send, react, draft, link: mailLink, findThread, findSent, thread, threadOf, searchLink,
-      labels, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads, keep: keepView, kept,
+      labels, labelCounts, labelList, threadIds, createLabel, updateLabel, deleteLabel, threads, modify, modifyMessage, trashThreads, untrashThreads, drafts, getDraft, saveDraft, sendDraft, deleteDraft, canModify, countThreads, keep: keepView, kept,
       signature, sigBlock, hasSig, fixDraftSigs },
     docs: { create: docCreate, get: docGet, update: docUpdate },
     sheets: { tabs: sheetTabs, values: sheetValues, write: sheetWrite, update: sheetUpdate },
