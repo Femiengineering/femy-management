@@ -9809,7 +9809,7 @@ html.fm-lock { overflow: hidden; }
       <div class="fpv-acts">
         ${IS_MOBILE ? `<a class="btn primary" href="${esc(driveFileUrl(f))}" target="_blank" rel="noopener">📄 פתיחה</a>` : `<button type="button" class="btn primary" data-fpopen title="${local ? 'פותח את הקובץ מ-Google Drive למחשב, בתוכנה שלו (Word, Excel, Acrobat, AutoCAD...)' : 'פותח את הקובץ בתוכנה שלו במחשב (Acrobat, Word, Excel...). בפעם הראשונה צריך התקנה חד-פעמית קטנה'}">🖥 פתיחה${local ? '' : ' במחשב'}</button>`}
         ${local ? '<button type="button" class="btn" data-fpdir title="פותח בסייר הקבצים את התיקייה שבה הקובץ נמצא">📂 התיקייה במחשב</button>' : ''}
-        ${driveFillKind(f) ? `<button type="button" class="btn" data-fpfill title="${DRIVE_FILL_TIP}">✍️ ערוך/מלא</button>` : ''}
+        ${driveFillKind(f) ? `<button type="button" class="btn" data-fpfill title="${driveFillTip(f)}">✍️ ערוך/מלא</button>` : ''}
         <button type="button" class="btn" data-fpai title="Claude קורא את הקובץ: סיכום, חיפוש ושאלות">✨ Claude</button>
         <button type="button" class="btn" data-fpdown title="הורדת עותק של הקובץ">⬇ הורדה</button>
         ${GOOGLE && f.id ? '<button type="button" class="btn" data-fpren title="שינוי שם הקובץ ב-Google Drive">✏️ שינוי שם</button>' : ''}
@@ -10316,8 +10316,10 @@ html.fm-lock { overflow: hidden; }
       } });
   }
   // ---------- Filling a file of the files explorer ----------
-  // The same window, for a file in Drive. What is saved is a new file beside the original, which is never changed.
-  const DRIVE_FILL_TIP = 'הקלדה, סימונים וחתימה על הקובץ. נשמר כקובץ חדש באותה תיקייה, והמקור לא משתנה';
+  // The same window, for a file in Drive. A PDF or a picture is saved over the original (Drive keeps the old
+  // version for about 30 days). A Word file or a Google Doc is filled as a PDF, so that is saved as a new file beside it.
+  const driveFillTip = (f) => 'הקלדה, סימונים וחתימה על הקובץ. ' + (driveFillOver(f) ? 'השמירה מחליפה את הקובץ' : 'נשמר כקובץ חדש באותה תיקייה, והמקור לא משתנה');
+  const driveFillOver = (f) => driveFillKind(f) === 'pdf' || /^image\/(jpeg|png)$/i.test(fileMime(f)); // other pictures are saved as JPG, so not over the original
   // 'pdf', 'image', 'word' (also a Google Doc: both are filled as a PDF), or '' for a file that can't be filled.
   function driveFillKind(f) {
     if (!GOOGLE) return '';
@@ -10331,19 +10333,32 @@ html.fm-lock { overflow: hidden; }
   // parts: the file's path under the projects folder, when it is known (as in openFilePreview).
   async function openDriveFill(f, parts) {
     const kind = driveFillKind(f); if (!kind) return;
-    let b = null;
+    const over = driveFillOver(f), sumOf = async () => (await G.drive.meta(f.id, 'id,md5Checksum')).md5Checksum || '';
+    let b = null, sum = '';
     try {
       await driveSignIn();
       toast(kind === 'word' ? 'ממיר את הקובץ ל-PDF למילוי...' : 'פותח את הקובץ למילוי...', 15000);
+      if (over) sum = await sumOf();
       if (gKind(f)) b = await gdocPdf(f.id);
       else { b = await G.drive.readBlob(f.id); if (kind === 'word') b = await wordToPdf(f.name, b); }
       b = new Blob([b], { type: kind === 'image' ? fileMime(f) : 'application/pdf' });
     } catch (x) { toast('הקובץ לא נטען: ' + gErr(x), 5000); return; }
     toast('הקובץ מוכן למילוי', 1200);
     window.FemyFill.open({ blob: b, name: f.name, pdf: kind !== 'image', pdfjs: loadPdfjs, store: signStore, download: downloadBlob, err: gErr,
-      sendLabel: '💾 שמירה ב-Drive', sending: 'שומר ב-Drive...', closeAsk: 'לסגור בלי לשמור?', closeTip: 'סגירה בלי לשמור',
+      sendLabel: over ? '💾 שמירה (מחליף את הקובץ)' : '💾 שמירה כ-PDF חדש', sending: 'שומר ב-Drive...', closeAsk: 'לסגור בלי לשמור?', closeTip: 'סגירה בלי לשמור',
       send: async (r) => {
         await driveSignIn();
+        let noRight = false;
+        if (over) {
+          if ((await sumOf()) !== sum && !confirm('הקובץ השתנה ב-Drive מאז שפתחתם אותו כאן. להחליף בכל זאת את הגרסה החדשה?')) return false;
+          try {
+            await G.drive.save(f.name, r.blob, f.id, null, { noFallback: true, keepName: true });
+            refreshFilesPage();
+            openFilePreview(Object.assign({}, f, { size: r.blob.size, modifiedTime: new Date().toISOString() }), parts, null);
+            toast(`"${f.name}" נשמר במקום הקודם. אפשר לשחזר ב-Drive במשך כ-30 יום`, 5000);
+            return true;
+          } catch (x) { if (x.status !== 403 && x.status !== 404) throw x; noRight = true; } // not allowed to change it: a new file
+        }
         const folder = ((await G.drive.meta(f.id, 'id,parents')).parents || [])[0] || null; // none: a file only shared with the user
         // Filling a filled file again: "- מלא (2)", not "- מלא - מלא". A file that is already there is not written over.
         const [, base, ext] = r.name.replace(/ - מלא(?: \(\d+\))?( - מלא\.\w+)$/, '$1').match(/^(.*)(\.\w+)$/s);
@@ -10355,7 +10370,7 @@ html.fm-lock { overflow: hidden; }
         const path = made.inFolder && parts ? Promise.resolve(parts).then((l) => l && l.slice(0, -1).concat([name])) : null;
         refreshFilesPage();
         openFilePreview({ id: made.id, name, mimeType: r.blob.type, webViewLink: made.webViewLink, size: r.blob.size, modifiedTime: new Date().toISOString() }, path, null);
-        toast(made.inFolder ? `נשמר באותה תיקייה: "${name}"` : `אין הרשאה לשמור בתיקייה של הקובץ. "${name}" נשמר בתיקייה "פמי הנדסה - מערכת ניהול"`, 5000);
+        toast(made.inFolder ? `${noRight ? 'אין הרשאה להחליף את הקובץ, לכן נשמר קובץ חדש לידו' : 'נשמר באותה תיקייה'}: "${name}"` : `אין הרשאה לשמור בתיקייה של הקובץ. "${name}" נשמר בתיקייה "פמי הנדסה - מערכת ניהול"`, 5000);
       } });
   }
   // The files list on the screen is read again, at the same place on the page.
