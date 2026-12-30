@@ -19490,6 +19490,71 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     const f = eventToForm(e);
     openEventForm(Object.assign(f, { scope, eventId: undefined, orig: undefined, recurrence: master.recurrence, split: { master, inst: e } }));
   }
+  // ---------- The people of the user's own mail, for completing names as in Google Calendar ----------
+  // Names and addresses from the mails sent and received (From / To / Cc only). Kept in this browser under the
+  // connected Gmail address, with the kept mail list, and deleted with it. Every opening of the meeting form reads
+  // the new mails and some older ones, in the background.
+  const MP = { owner: '', map: new Map(), seen: new Set(), loaded: null, at: 0 };
+  const MP_BOT = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?|notifications?)([-+._@]|$)/i;
+  function mpPut(email, name, score) {
+    const k = String(email || '').toLowerCase();
+    if (!isEmail(k) || k === MP.owner || MP_BOT.test(k)) return;
+    const x = MP.map.get(k) || { email: k, name: '', score: 0 };
+    if (name && !isEmail(name) && !x.name) x.name = name;
+    x.score += score;
+    MP.map.set(k, x);
+  }
+  // Someone the user wrote to counts more than someone who only wrote.
+  function mpLearn(list) {
+    list.forEach((m) => {
+      if (MP.seen.has(m.id)) return;
+      MP.seen.add(m.id);
+      parseAddrList(m.from).forEach((p) => mpPut(p.email, p.name, 1));
+      parseAddrList([m.to, m.cc].filter(Boolean).join(',')).forEach((p) => mpPut(p.email, p.name, m.sent ? 3 : 0));
+    });
+  }
+  function mpSave() {
+    const list = [...MP.map.values()].sort((a, b) => b.score - a.score).slice(0, 3000).map((x) => [x.email, x.name, x.score]);
+    G.gmail.keep('people', { seen: [...MP.seen].slice(-3000), list });
+  }
+  // What this browser already knows. Another account starts from nothing.
+  function mpLoad() {
+    const me = (G.status().email || '').toLowerCase();
+    if (MP.loaded && MP.owner === me) return MP.loaded;
+    Object.assign(MP, { owner: me, map: new Map(), seen: new Set(), at: 0 });
+    MP.loaded = Promise.all([G.gmail.kept('people'), G.gmail.keptRows()]).then(([k, rows]) => {
+      if (MP.owner !== me) return;
+      if (k) { (k.list || []).forEach(([m, n, s]) => mpPut(m, n, s)); (k.seen || []).forEach((id) => MP.seen.add(id)); }
+      rows.forEach((t) => { t.people.forEach((p) => parseAddrList(p.from).forEach((x) => mpPut(x.email, x.name, 0))); parseAddrList(t.to).forEach((x) => mpPut(x.email, x.name, 0)); });
+    }).catch(() => {});
+    return MP.loaded;
+  }
+  // onMore: called when more people are known.
+  async function mpRefresh(onMore) {
+    await mpLoad(); onMore();
+    if (Date.now() - MP.at < 300000) return;
+    MP.at = Date.now();
+    const me = MP.owner;
+    for (const [q, max] of [['in:sent', 90], ['-in:sent -in:drafts -category:promotions -category:social', 60]]) {
+      const got = await G.gmail.heads(q, { max, skip: MP.seen, bg: true });
+      if (MP.owner !== me) return;
+      mpLearn(got); mpSave(); onMore();
+    }
+  }
+  // Straight from Gmail, for someone from an older mail. Gmail finds whole words, so it completes what is kept.
+  async function mpSearch(t) {
+    const w = t.replace(/[(){}"\\:]/g, ' ').trim();
+    if (w.length < 2) return;
+    await mpLoad();
+    const me = MP.owner, got = await G.gmail.heads(`{from:(${w}) to:(${w}) cc:(${w})}`, { max: 10 });
+    if (MP.owner === me) { mpLearn(got); mpSave(); }
+  }
+  // Every typed word is in the name or the address. Lower is better: the start of the name, of another word, inside.
+  function nameRank(p, t) {
+    const s = (p.name + ' ' + p.email).toLowerCase(), words = t.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.every((w) => s.includes(w))) return -1;
+    return s.startsWith(words[0]) ? 0 : words.every((w) => s.split(/[\s"'().@_-]+/).some((x) => x.startsWith(w))) ? 1 : 2;
+  }
   function openEventForm(ev) {
     const e = Object.assign({ kind: ev ? 'event' : 'zoom', title: '', date: todayStr(), start: '09:00', end: '10:00', location: '', attendees: [], description: '', zoom: null }, ev || {});
     // { email, name }
@@ -19603,7 +19668,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const email = String(p.email || '').trim().toLowerCase();
       if (!isEmail(email)) { toast('כתובת אימייל לא תקינה: ' + email); return false; }
       if (!people.some((x) => x.email === email)) people.push({ email, name: p.name || '' });
-      q.value = ''; sugg.innerHTML = ''; drawPeople(); q.focus();
+      q.value = ''; seq++; clearTimeout(timer); found = []; pick = -1; sugg.innerHTML = ''; drawPeople(); q.focus();
       return true;
     };
     box.addEventListener('click', (x) => {
@@ -19616,31 +19681,48 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const out = new Map();
       (db.contacts || []).forEach((c) => String(c.email || '').split(/[\s,;]+/).filter(isEmail).forEach((m) => { if (!out.has(m.toLowerCase())) out.set(m.toLowerCase(), { email: m.toLowerCase(), name: c.name || '', sub: c.role || c.company || '' }); }));
       evSeen.forEach((ev2) => (ev2.attendees || []).forEach((a) => { const m = String(a.email || '').toLowerCase(); if (isEmail(m) && !a.self && !a.resource && !out.has(m)) out.set(m, { email: m, name: a.displayName || '', sub: '' }); }));
+      if (G.status().connected && MP.owner === (G.status().email || '').toLowerCase()) [...MP.map.values()].sort((a, b) => b.score - a.score).forEach((p) => {
+        const x = out.get(p.email);
+        if (!x) out.set(p.email, { email: p.email, name: p.name, sub: 'מהמיילים' }); else if (!x.name) x.name = p.name;
+      });
       return [...out.values()];
     };
-    let found = [], pick = -1, seq = 0, timer = null;
+    // The first suggestion is marked, so Enter takes it, as in Google Calendar. moved: the user chose with the arrows.
+    let found = [], pick = -1, seq = 0, timer = null, moved = false;
     const drawSugg = () => {
+      if (pick < 0 && found.length) pick = 0;
       sugg.innerHTML = found.map((p, i) => `<button type="button" data-pick="${i}" class="${i === pick ? 'on' : ''}"><b>${esc(p.name || p.email)}</b>${p.name ? `<small>${esc(p.email)}</small>` : ''}${p.sub ? `<span class="hint">${esc(p.sub)}</span>` : ''}</button>`).join('');
     };
-    const search = () => {
-      const t = q.value.trim().toLowerCase();
-      pick = -1;
-      if (!t) { found = []; drawSugg(); return; }
+    const known = (t) => {
       const taken = new Set(people.map((p) => p.email));
-      found = local().filter((p) => !taken.has(p.email) && (p.email.includes(t) || p.name.toLowerCase().includes(t))).slice(0, 8);
-      if (isEmail(t) && !found.some((p) => p.email === t) && !taken.has(t)) found.unshift({ email: t, name: '', sub: 'הוספת הכתובת' });
-      drawSugg();
-      const my = ++seq;
+      return local().filter((p) => !taken.has(p.email)).map((p) => [nameRank(p, t), p]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    };
+    // Later answers go under what is already shown, so the list does not move under the user's hand.
+    const more = (list) => {
+      const have = new Set(found.map((p) => p.email).concat(people.map((p) => p.email)));
+      const extra = list.filter((p) => !have.has(p.email));
+      if (extra.length) { found = found.concat(extra).slice(0, 14); drawSugg(); }
+    };
+    const search = () => {
+      const t = q.value.trim().toLowerCase(), my = ++seq;
       clearTimeout(timer);
+      pick = -1; moved = false;
+      if (!t) { found = []; drawSugg(); return; }
+      found = known(t).slice(0, 8);
+      if (isEmail(t) && !found.some((p) => p.email === t) && !people.some((p) => p.email === t)) found.unshift({ email: t, name: '', sub: 'הוספת הכתובת' });
+      drawSugg();
+      if (!G.status().valid) return;
+      const now = () => my === seq && body.isConnected;
       timer = setTimeout(() => {
         G.contacts.search(t).then((list) => {
-          if (my !== seq || !body.isConnected) return;
-          const have = new Set(found.map((p) => p.email).concat([...taken]));
-          found = found.concat(list.filter((p) => !have.has(p.email)).map((p) => Object.assign({ sub: 'אנשי קשר Google' }, p))).slice(0, 14);
-          drawSugg();
+          if (!now()) return;
+          more(list.map((p) => Object.assign({ sub: 'אנשי קשר Google' }, p)));
+          if (G.contacts.off()) $('[data-chint]', body).textContent = 'ההצעות מגיעות מהמיילים. כדי לחפש גם באנשי הקשר של Google צריך להפעיל את People API (docs/ZOOM-SETUP.md)';
         }).catch(() => {});
-      }, 250);
+        if (found.length < 4) mpSearch(t).then(() => { if (now()) more(known(t)); }).catch(() => {});
+      }, 300);
     };
+    if (G.status().valid) mpRefresh(() => { const t = q.value.trim().toLowerCase(); if (t && body.isConnected && document.activeElement === q) more(known(t)); }).catch(() => {});
     // Pasting a list (e.g. from Gmail: "שם" <mail>, "שם" <mail>) adds everyone on it, with the names.
     q.addEventListener('paste', (x) => {
       const t = (x.clipboardData || window.clipboardData).getData('text');
@@ -19659,15 +19741,15 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       if (x.key === 'ArrowDown' || x.key === 'ArrowUp') {
         if (!found.length) return;
         x.preventDefault();
-        pick = (pick + (x.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; drawSugg();
+        moved = true; pick = (pick + (x.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; drawSugg();
       } else if (x.key === 'Enter' || x.key === ',' || x.key === ';' || x.key === 'Tab') {
         const t = q.value.trim().replace(/[,;]+$/, '');
         if (!t) { if (x.key === 'Enter') x.preventDefault(); return; }
         if (x.key === 'Tab' && !(pick >= 0 || isEmail(t) || found.length === 1)) return;
         x.preventDefault();
-        if (pick >= 0 && found[pick]) add(found[pick]);
-        else if (isEmail(t)) add({ email: t });
-        else if (found.length === 1) add(found[0]);
+        // A whole address that was typed is taken as it is, not the first one that looks like it.
+        if (isEmail(t) && !moved) add(found.find((p) => p.email === t.toLowerCase()) || { email: t });
+        else if (pick >= 0 && found[pick]) add(found[pick]);
         else toast('בחרו איש קשר מהרשימה, או הקלידו כתובת אימייל מלאה');
       } else if (x.key === 'Backspace' && !q.value && people.length) { people.pop(); drawPeople(); }
     });
