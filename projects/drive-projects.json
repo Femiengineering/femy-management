@@ -997,6 +997,29 @@
     "alt": -0.95,
     "front": { "r": 33.5, "u": -12.3, "b": 300, "h": 1.2, "pin": true }
    }
+  },
+  {
+   "id": "drv-netivot-821",
+   "set": "2026-12-31",
+   "model": {
+    "id": "1UDi5HpPeuE2q8_rHK0NIiSRrNBXbA6J0",
+    "name": "Netivot_School_821.glb",
+    "ext": "glb",
+    "c": [
+     34.5752229,
+     31.4368462
+    ],
+    "rot": -0.33,
+    "s": 1,
+    "alt": -2.1,
+    "front": {
+     "r": 6,
+     "u": -78,
+     "b": 18,
+     "h": 0.6,
+     "pin": true
+    }
+   }
   }
  ],
  "finishProtocols": [

@@ -123,7 +123,8 @@
     if (v.floors) return v.floors;
     const out = [], box = new T3.Box3(); v.base.updateMatrixWorld(true);
     (function look(o) {
-      const n = String(o.name || '').replace(/_/g, ' ').trim().replace(/^\d+[ .-]+(?=\D)/, '');
+      // userData.name is the name as written in the file: three.js numbers repeated names, so a part "Floor" becomes "Floor_2".
+      const n = String(o.userData.name || o.name || '').replace(/_/g, ' ').trim().replace(/^\d+[ .-]+(?=\D)/, '');
       const nth = /^(basement|ground|first|second|third|fourth|fifth)(?: (?:floor|level|storey))?$/i.exec(n), num = /^(?:floor|level|storey) ?(-?\d+)$/i.exec(n);
       const name = nth ? NTH[nth[1].toLowerCase()] : num ? (Number(num[1]) ? 'קומה ' + num[1] : NTH.ground) : /^(קומת|קומה|מרתף)(?= |$)/.test(n) ? n : '';
       if (!name || !o.children.length || out.some((x) => x.name === name)) { o.children.forEach(look); return; }
@@ -832,6 +833,7 @@
       if (!o.isMesh || [].concat(o.material).every((x) => x.transparent)) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (box.min.y > y || box.max.y < y) return;
+      if (box.max.x - box.min.x > w * 0.95 && box.max.z - box.min.z > d * 0.95 && isOld(o, v)) return; // the land around, higher than the cut: filled, it would hide the rooms
       // One body with a few materials comes as a few meshes, side by side under one parent.
       const home = o.parent && o.parent.children.every((x) => x.isMesh) ? o.parent : o; if (!parts.has(home)) parts.set(home, { segs: [], old: isOld(o, v) });
       const segs = parts.get(home).segs, pos = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : pos.count, flip = o.matrixWorld.determinant() < 0 ? -1 : 1;
