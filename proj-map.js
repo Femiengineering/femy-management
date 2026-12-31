@@ -178,7 +178,7 @@
     root = document.createElement('section');
     root.className = 'fmap'; root.setAttribute('aria-label', 'מפת הפרויקטים');
     root.innerHTML = `<div class="fm-map" dir="ltr"></div>
-      <div class="fm-top"><button type="button" class="fm-b pri" data-f="side" aria-expanded="false">☰ פרויקטים</button><span class="fm-seg"><button type="button" data-base="map">מפה</button><button type="button" data-base="sat">לוויין</button></span><button type="button" class="fm-b tg on" data-f="d3" aria-pressed="true" title="תבליט השטח והבניינים בתלת מימד">3D</button><span class="fm-sp"></span><button type="button" class="fm-b" data-f="israel" title="חזרה למפת כל הארץ">🇮🇱 כל הארץ</button><button type="button" class="fm-b" data-f="close">✕ סגירה</button></div>
+      <div class="fm-top"><button type="button" class="fm-b pri" data-f="side" aria-expanded="false">☰ פרויקטים</button><span class="fm-seg"><button type="button" data-base="map">מפה</button><button type="button" data-base="sat">לוויין</button></span><button type="button" class="fm-b tg on" data-f="d3" aria-pressed="true" title="תבליט השטח והבניינים בתלת מימד">3D</button><span class="fm-sp"></span><button type="button" class="fm-b fm-loc" data-f="me" title="המיקום הנוכחי שלי על המפה" aria-label="מיקום שלי"><i></i><span>מיקום שלי</span></button><button type="button" class="fm-b" data-f="israel" title="חזרה למפת כל הארץ">🇮🇱 כל הארץ</button><button type="button" class="fm-b" data-f="close">✕ סגירה</button></div>
       <aside class="fm-side" aria-label="רשימת הפרויקטים" hidden>
         <div class="fm-sh"><b>פרויקטים</b><button type="button" class="fm-x" data-f="side" title="סגירת הרשימה" aria-label="סגירת הרשימה">✕</button></div>
         <div class="fm-seg wide"><button type="button" data-by="city">לפי עיר</button><button type="button" data-by="client">לפי לקוח</button></div>
@@ -200,7 +200,7 @@
   // Takes the map off the screen. It keeps its place for the next time.
   function close() {
     if (!isFull()) return;
-    goLater = null; endWalk(); stopPlacing(); stopEdit();
+    goLater = null; endWalk(); stopPlacing(); stopEdit(); stopMe();
     root.remove(); document.documentElement.classList.remove('fm-lock');
     host.layers();
   }
@@ -211,7 +211,7 @@
       L.addProtocol('flat', async (q, ab) => { const [z, x, y] = q.url.split('/').slice(-3).map(Number); return { data: await flatTile(z, x, y, ab && ab.signal) }; });
       map = new L.Map({
         container: $('.fm-map'), bounds: ISRAEL, fitBoundsOptions: { padding: 12 }, pitch: 30,
-        minZoom: 5.5, maxZoom: 23, maxPitch: 80, maxBounds: [[28, 26.5], [42, 36.5]], renderWorldCopies: false, attributionControl: false,
+        minZoom: 5.5, maxZoom: 23, maxPitch: 80, maxBounds: BOUNDS, renderWorldCopies: false, attributionControl: false,
         canvasContextAttributes: { antialias: true },
         locale: {
           'NavigationControl.ZoomIn': 'התקרבות', 'NavigationControl.ZoomOut': 'התרחקות', 'NavigationControl.ResetBearing': 'גרירה: סיבוב והטיה. לחיצה: חזרה לצפון', 'AttributionControl.ToggleAttribution': 'מקורות המפה', 'Map.Title': 'מפת הפרויקטים',
@@ -228,6 +228,7 @@
             dem: { type: 'raster-dem', tiles: [demUrl()], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a>' },
             shade: { type: 'raster-dem', tiles: [demUrl()], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
             veil: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 18, tolerance: 0.1 },
+            me: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
             bld: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
           },
           terrain: { source: 'dem', exaggeration: 1 },
@@ -238,6 +239,7 @@
             { id: 'shade', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': 0.35 } },
             { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } },
             { id: 'veil', type: 'fill', source: 'veil', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0, 'fill-antialias': false } },
+            { id: 'me', type: 'fill', source: 'me', paint: { 'fill-color': '#1a73e8', 'fill-opacity': 0.16 } },
             { id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'building', minzoom: 14.5, filter: BLD, paint: { 'fill-extrusion-color': '#ebe4d6', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.96 } },
           ],
         },
@@ -254,6 +256,8 @@
     // ends: the camera would stay at sea level, under the ground of Jerusalem.
     map.on('moveend', () => { map._elevationFreeze = false; map.triggerRepaint(); if (!walk) near(); drawPins(); });
     map.on('zoom', setBase);
+    // The height of the camera settles after the last 'move', and a marker follows only 'move'.
+    map.on('render', () => { if (me && me.mark && !walk) me.mark.setLngLat(me.c); });
     map.on('click', (e) => mapClick([e.lngLat.lng, e.lngLat.lat]));
     map.once('style.load', () => {
       ready = true; $('.fm-load').hidden = true; setBase();
@@ -397,6 +401,7 @@
     if (!ready) return;
     markers.forEach((m) => m.remove()); markers = [];
     root.classList.toggle('at', !!active);
+    map.setLayoutProperty('me', 'visibility', walk ? 'none' : 'visible');
     if (walk) return;
     const list = shown.filter((p) => at(p) && !floorOf(p)).map((p) => ({ p, c: at(p), xy: map.project(at(p)) }));
     const act = active && proj(active);
@@ -425,6 +430,51 @@
       }
       markers.push(new L.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat(c).addTo(map));
     });
+  }
+
+  // ---------- Where the user is ----------
+  // A blue dot that follows the device while the map is open, with a circle of how exact it is. The place stays in the
+  // browser: it is not saved and not sent. The map comes to it only on a click, so it never moves under the user's hands.
+  const BOUNDS = [[28, 26.5], [42, 36.5]]; // the map does not go out of here
+  let me = null; // { id (of the watch), c, acc (meters), fly, mark }
+  function findMe() {
+    if (!ready) return;
+    if (!navigator.geolocation) { host.toast('הדפדפן לא תומך באיתור מיקום'); return; }
+    endWalk();
+    if (me) { me.fly = true; if (me.c) flyToMe(); return; }
+    const m = me = { fly: true };
+    $('.fm-loc').classList.add('busy');
+    m.id = navigator.geolocation.watchPosition((g) => { if (me === m) placeMe(g.coords); }, (e) => {
+      if (me !== m || (m.c && e.code !== 1)) return; // a moment without reception: the last place stays
+      stopMe();
+      host.toast(e.code === 1 ? 'אין הרשאה למיקום. יש לאשר גישה למיקום לאתר הזה בהגדרות הדפדפן או הטלפון, וללחוץ שוב.' : 'המיקום לא נמצא. ודאו ששירותי המיקום במכשיר פועלים, ונסו שוב.');
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+  }
+  function placeMe(g) {
+    const c = [g.longitude, g.latitude];
+    $('.fm-loc').classList.remove('busy');
+    if (c.some((v, i) => v < BOUNDS[0][i] || v > BOUNDS[1][i])) { stopMe(); host.toast('המיקום שלך מחוץ לאזור של המפה'); return; }
+    me.c = c; me.acc = g.accuracy || 0;
+    if (!me.mark) {
+      const el = document.createElement('div'); el.className = 'fm-here'; el.title = 'המיקום שלי';
+      me.mark = new L.Marker({ element: el, anchor: 'center', opacityWhenCovered: '1' }).setLngLat(c).addTo(map);
+    } else me.mark.setLngLat(c);
+    const ring = Array.from({ length: 65 }, (_, i) => local(c, i % 64 * 5.625, 0, me.acc));
+    map.getSource('me').setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+    if (me.fly) flyToMe();
+  }
+  function flyToMe() {
+    me.fly = false; if (walk) return;
+    const b = new L.LngLatBounds(); [[-1, -1], [1, 1]].forEach(([x, y]) => b.extend(move(me.c, x * me.acc, y * me.acc)));
+    const cam = map.cameraForBounds(b, { padding: 60, maxZoom: 17 });
+    map.flyTo({ center: me.c, zoom: cam ? cam.zoom : 15, animate: !calm(), speed: 1.6, maxDuration: 3500 });
+    if (me.acc > 500) host.toast(`המיקום משוער: המכשיר מדווח על דיוק של כ-${me.acc < 1000 ? Math.round(me.acc / 10) * 10 + ' מ׳' : round(me.acc / 1000, 1) + ' ק״מ'}`);
+  }
+  function stopMe() {
+    if (!me) return;
+    navigator.geolocation.clearWatch(me.id); if (me.mark) me.mark.remove(); me = null;
+    $('.fm-loc').classList.remove('busy');
+    map.getSource('me').setData({ type: 'FeatureCollection', features: [] });
   }
 
   // ---------- Coming to a project ----------
@@ -1305,6 +1355,7 @@
       case 'side': toggleSide(); break;
       case 'unplace': stopPlacing(); near(); break;
       case 'israel': endWalk(); stopEdit(); stopPlacing(); if (ready) { setActive(''); bar(); drawSide(); map.fitBounds(ISRAEL, { padding: 12, pitch: d3 ? 30 : 0, bearing: 0, animate: !calm() }); } break;
+      case 'me': findMe(); break;
       case 'close': close(); break;
       case 'd3': if (ready) toggle3d(); break;
       case 'walk': startWalk(); break;
