@@ -168,6 +168,7 @@
   let shown = [];             // the projects of the list now
   let markers = [];           // the pins on the screen
   let active = '';            // the project the map is at
+  let coming = '';            // the project the map is flying to now
   let base = 'auto';          // 'auto' (a map from afar, a satellite photo from near), 'map', 'sat'
   let d3 = true;              // the shape of the land and the buildings stand up
   let placing = '';           // the project that is being marked
@@ -277,7 +278,7 @@
     map.on('error', (e) => { console.warn('map', e && e.error && e.error.message); });
     // MapLibre 5.24 stops following the height of the land when a flight starts, and does not start again when it
     // ends: the camera would stay at sea level, under the ground of Jerusalem.
-    map.on('moveend', () => { map._elevationFreeze = false; map.triggerRepaint(); if (!walk) near(); drawPins(); });
+    map.on('moveend', () => { coming = ''; map._elevationFreeze = false; map.triggerRepaint(); if (!walk) near(); drawPins(); });
     map.on('zoom', setBase);
     // The height of the camera settles after the last 'move', and a marker follows only 'move'.
     map.on('render', () => { if (me && me.mark && !walk) me.mark.setLngLat(me.c); });
@@ -421,6 +422,14 @@
   }
 
   // ---------- The pins ----------
+  // The pin of the project the map is at would stand in the middle of it and hide it, so it goes while the map is close
+  // (also on the way there), and comes back when the map moves away. Wide projects fill the screen from higher up.
+  function closeTo(p) {
+    if (!p || p.id !== active || placing) return false;
+    if (coming === p.id) return true;
+    const cam = map.cameraForBounds(reach(p), { bearing: 0, maxZoom: 19.5 });
+    return map.getZoom() >= Math.min(16, cam ? cam.zoom - 1.5 : 16);
+  }
   // Pins that would cover each other from afar become one circle with their number; clicking it comes closer.
   function drawPins() {
     if (!ready) return;
@@ -428,9 +437,9 @@
     root.classList.toggle('at', !!active);
     map.setLayoutProperty('me', 'visibility', walk ? 'none' : 'visible');
     if (walk) return;
-    const list = shown.filter((p) => at(p) && !floorOf(p)).map((p) => ({ p, c: at(p), xy: map.project(at(p)) }));
+    const list = shown.filter((p) => at(p) && !floorOf(p) && !closeTo(p)).map((p) => ({ p, c: at(p), xy: map.project(at(p)) }));
     const act = active && proj(active);
-    if (act && at(act) && !floorOf(act) && !list.some((x) => x.p === act)) list.push({ p: act, c: at(act), xy: map.project(at(act)) });
+    if (act && at(act) && !floorOf(act) && !closeTo(act) && !list.some((x) => x.p === act)) list.push({ p: act, c: at(act), xy: map.project(at(act)) });
     const groups = [], z = map.getZoom();
     list.forEach((x) => {
       const g = z < 15 && groups.find((q) => Math.hypot(q.xy.x - x.xy.x, q.xy.y - x.xy.y) < 34);
@@ -524,6 +533,7 @@
     const pad = { top: 80, bottom: edit && !wide() ? root.clientHeight * 0.48 : 110, left: 40, right: edit && wide() ? 340 : 40 };
     const cam = any && map.cameraForBounds(reach(p), { padding: pad, maxZoom: 19.5 });
     map.flyTo(Object.assign({ center: c, zoom: 17 }, cam ? { center: cam.center, zoom: cam.zoom } : {}, { pitch: flat || !d3 && !has3 ? 0 : has3 ? 60 : 50, bearing: flat ? 0 : has3 ? -20 : 0, animate: !calm(), speed: 1.6, maxDuration: 3500 }));
+    coming = map.isMoving() ? id : ''; // without an animation the map is already there
     drawPins(); bar(); overlays(); drawSide();
   }
   // Opens one floor of the project ('' = back outside): its plan, with the model cut above it.
