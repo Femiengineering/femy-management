@@ -1020,6 +1020,36 @@
      "pin": true
     }
    }
+  },
+  {
+   "id": "drv-netivot-911",
+   "set": "2027-01-01",
+   "model": {
+    "id": "1fB6E906HJLQ7nlQ_hC4eMBTvUX1khCpR",
+    "name": "Netivot_Synagogue_911.glb",
+    "ext": "glb",
+    "c": [
+     34.5795882,
+     31.4388786
+    ],
+    "rot": 23.1,
+    "s": 1,
+    "alt": -1.1,
+    "land": {
+     "h": 138.45,
+     "c": [
+      34.5795882,
+      31.4388786
+     ]
+    },
+    "front": {
+     "r": -3.4,
+     "u": -28,
+     "b": 0,
+     "h": 0.14,
+     "pin": true
+    }
+   }
   }
  ],
  "finishProtocols": [

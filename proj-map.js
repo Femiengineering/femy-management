@@ -10,7 +10,8 @@
  *              rot (degrees, clockwise), op (0..1), clear (white is see-through), pw (width on paper, meters), hide },
  *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide,
  *              front: { r, u, b, h } (where a walk starts: meters right / up of its center and the direction, all in the
- *              model's own axes, and the height of the ground there; pin: chosen by a user, so it is kept exactly) },
+ *              model's own axes, and the height of the ground there; pin: chosen by a user, so it is kept exactly),
+ *              land: { h, c } (the measured height of the land under it, above the sea, and where it was measured) },
  *     inner: [{ id, name, img, iw, ih, pw, c, w, rot, clear, alt (the height of the floor above the ground) }] }
  *
  * The page gives it `host` (see init in index.html): the data, saving, choosing files. The libraries in vendor/
@@ -128,7 +129,7 @@
       const nth = /^(basement|ground|first|second|third|fourth|fifth)(?: (?:floor|level|storey))?$/i.exec(n), num = /^(?:floor|level|storey) ?(-?\d+)$/i.exec(n);
       const name = nth ? NTH[nth[1].toLowerCase()] : num ? (Number(num[1]) ? 'קומה ' + num[1] : NTH.ground) : /^(קומת|קומה|מרתף)(?= |$)/.test(n) ? n : '';
       if (!name || !o.children.length || out.some((x) => x.name === name)) { o.children.forEach(look); return; }
-      const slab = o.children.find((c) => /slab|^floor|רצפה/i.test(c.name) && !/ceiling|roof|תקרה/i.test(c.name));
+      const slab = o.children.find((c) => /slab|^floor|רצפה/i.test(c.name) && !/ceiling|roof|tops|תקרה/i.test(c.name));
       box.setFromObject(slab || o); if (!box.isEmpty()) out.push({ id: 'own-' + out.length, name, y: slab ? box.max.y : box.min.y });
     })(v.base);
     return (v.floors = out);
@@ -270,8 +271,10 @@
   const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
   // The heights of the land come from a coarse survey (a point every 8 meters, often with a building that stood there), so
   // a model could sink into a slope that is not there. Under a model, and 10 meters around it, the land is flat at the
-  // height of its middle, and joins the land around it over the next 40.
-  let sites = [];  // { c, rot, w, d (half sizes, meters) }
+  // height of its middle, and joins the land around it over the next 40. A model with a measured height of its own
+  // (land) uses that one, as long as it was not moved away from there.
+  let sites = [];  // { c, rot, w, d (half sizes, meters), h (the measured height, or null) }
+  const landOf = (m) => m.land && Math.hypot(...metersBetween(m.land.c, m.c)) < 5 ? m.land.h : null;
   let siteSig = '';
   const demUrl = () => 'flat://' + encodeURIComponent(siteSig) + '/{z}/{x}/{y}';
   const tileOf = (c, z) => { const n = 2 ** z; return [(c[0] + 180) / 360 * n, (1 - Math.asinh(Math.tan(rad(c[1]))) / Math.PI) / 2 * n]; };
@@ -294,7 +297,7 @@
     const buf = await demTile(z, x, y, signal), n = 2 ** z, px = 40075016.686 / n / 256 * Math.cos(rad(31.5));
     const here = sites.filter((s) => { const [sx, sy] = tileOf(s.c, z), far = (Math.hypot(s.w, s.d) + 50) / px / 256; return sx > x - far && sx < x + 1 + far && sy > y - far && sy < y + 1 + far; });
     if (!here.length) return buf;
-    const hs = await Promise.all(here.map((s) => heightAt(s.c))), t = await demPixels(buf), a = t.d.data, W = t.c.width;
+    const hs = await Promise.all(here.map((s) => s.h === null ? heightAt(s.c) : 32768 + s.h)), t = await demPixels(buf), a = t.d.data, W = t.c.width;
     here.forEach((s, k) => {
       const [sx, sy] = tileOf(s.c, z), cos = Math.cos(rad(s.rot)), sin = Math.sin(rad(s.rot)), m = px * 256 / W;
       for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
@@ -308,10 +311,10 @@
     return (await new Promise((res) => t.c.toBlob(res))).arrayBuffer();
   }
   function flatLand(list) {
-    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2 } : null; }).filter(Boolean);
+    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2, h: landOf(m) } : null; }).filter(Boolean);
     // A model out of view keeps its flat land, so going around the map does not load the heights again and again.
     sites.forEach((s) => { if (now.length < 6 && !now.some((q) => Math.hypot(...metersBetween(q.c, s.c)) < 200) && !edit) now.push(s); });
-    const sig = now.map((s) => [s.c[0].toFixed(5), s.c[1].toFixed(5), Math.round(s.rot), Math.round(s.w), Math.round(s.d)].join()).sort().join(';');
+    const sig = now.map((s) => [s.c[0].toFixed(5), s.c[1].toFixed(5), Math.round(s.rot), Math.round(s.w), Math.round(s.d), s.h].join()).sort().join(';');
     if (sig === siteSig || (edit && edit.drag)) return;
     sites = now; siteSig = sig;
     ['dem', 'shade'].forEach((k) => map.getSource(k).setTiles([demUrl()]));
@@ -824,6 +827,9 @@
   // What a cut at the height y (in the model's own units) goes through, filled as in a plan: a see-through canvas, and
   // its place. The walls of a model are hollow, and often without a top or a bottom, so the filling is worked out from
   // their sides: along each row of pixels, a side that faces left goes into a wall and one that faces right goes out.
+  // The two faces of one wall can also be parts of their own (stone outside, plaster inside), so the walls of a floor are
+  // read together, and one by one only where together they stay open.
+  const WALL = /wall|clad|plaster|stone|קיר|חיפוי|טיח/i;
   function section(v, y) {
     v.cuts = v.cuts || new Map(); const key = y.toFixed(2); if (v.cuts.has(key)) return v.cuts.get(key);
     const t = T3, [w, , d] = v.size, S = Math.min(3200 / Math.max(w, d), 60 / guessScale(v.size) / guessScale(v.size)), W = Math.max(1, Math.ceil(w * S)), H = Math.max(1, Math.ceil(d * S)), parts = new Map();
@@ -835,7 +841,7 @@
       box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (box.min.y > y || box.max.y < y) return;
       if (box.max.x - box.min.x > w * 0.95 && box.max.z - box.min.z > d * 0.95 && isOld(o, v)) return; // the land around, higher than the cut: filled, it would hide the rooms
       // One body with a few materials comes as a few meshes, side by side under one parent.
-      const home = o.parent && o.parent.children.every((x) => x.isMesh) ? o.parent : o; if (!parts.has(home)) parts.set(home, { segs: [], old: isOld(o, v) });
+      const home = o.parent && o.parent.children.every((x) => x.isMesh) ? o.parent : o; if (!parts.has(home)) parts.set(home, { segs: [], old: isOld(o, v), shell: WALL.test(home.name) ? home.parent : null });
       const segs = parts.get(home).segs, pos = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : pos.count, flip = o.matrixWorld.determinant() < 0 ? -1 : 1;
       const at = (i, q) => q.fromBufferAttribute(pos, ix ? ix.getX(i) : i).applyMatrix4(o.matrixWorld);
       for (let i = 0; i + 2 < n; i += 3) {
@@ -847,17 +853,29 @@
       }
     });
     const el = document.createElement('canvas'); el.width = W; el.height = H; const g = el.getContext('2d');
-    Array.from(parts.values()).sort((p, q) => q.old - p.old).forEach(({ segs, old }) => {
-      const rows = new Map(); g.fillStyle = old ? '#a3aab4' : '#29364a';
+    const rowsOf = (segs) => {
+      const rows = new Map();
       for (let i = 0; i < segs.length; i += 5) {
         const [x0, z0, x1, z1, way] = segs.slice(i, i + 5), lo = Math.min(z0, z1), hi = Math.max(z0, z1);
         for (let r = Math.max(0, Math.ceil(lo - 0.5)); r + 0.5 < hi && r < H; r++) { if (!rows.has(r)) rows.set(r, []); rows.get(r).push([x0 + (x1 - x0) * (r + 0.5 - z0) / (z1 - z0), way]); }
       }
-      rows.forEach((l, r) => {
-        if (l.reduce((q, x) => q + x[1], 0)) return; // an open body has no inside
-        l.sort((p, q) => p[0] - q[0]); let on = 0, from = 0;
-        l.forEach(([x, way]) => { const was = on; on += way; if (was <= 0 && on > 0) from = x; else if (was > 0 && on <= 0) g.fillRect(from, r, x - from, 1); });
-      });
+      return rows;
+    };
+    const fillRow = (l, r) => {
+      if (l.reduce((q, x) => q + x[1], 0)) return false; // an open body has no inside
+      l.sort((p, q) => p[0] - q[0]); let on = 0, from = 0;
+      l.forEach(([x, way]) => { const was = on; on += way; if (was <= 0 && on > 0) from = x; else if (was > 0 && on <= 0) g.fillRect(from, r, x - from, 1); });
+      return true;
+    };
+    const shells = new Map();
+    Array.from(parts.values()).sort((p, q) => q.old - p.old).forEach((p) => {
+      p.rows = rowsOf(p.segs); g.fillStyle = p.old ? '#a3aab4' : '#29364a';
+      if (p.shell) { if (!shells.has(p.shell)) shells.set(p.shell, []); shells.get(p.shell).push(p); } else p.rows.forEach(fillRow);
+    });
+    shells.forEach((list) => {
+      g.fillStyle = list[0].old ? '#a3aab4' : '#29364a'; const all = new Map();
+      list.forEach((p) => p.rows.forEach((l, r) => all.set(r, (all.get(r) || []).concat(l))));
+      all.forEach((l, r) => { if (!fillRow(l, r)) list.forEach((p) => { if (p.rows.has(r)) fillRow(p.rows.get(r), r); }); });
     });
     const out = { el, x: -w / 2, z: -d / 2, w, d, y }; if (v.cuts.size > 6) v.cuts.clear(); v.cuts.set(key, out); return out;
   }
