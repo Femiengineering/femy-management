@@ -11,7 +11,8 @@
  *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide,
  *              front: { r, u, b, h } (where a walk starts: meters right / up of its center and the direction, all in the
  *              model's own axes, and the height of the ground there; pin: chosen by a user, so it is kept exactly),
- *              land: { h, c } (the measured height of the land under it, above the sea, and where it was measured) },
+ *              land: { h, c, ring } (the measured height of the land under it, above the sea, where it was measured, and
+ *              the outline of the yard: only the buildings inside it are not drawn) },
  *     inner: [{ id, name, img, iw, ih, pw, c, w, rot, clear, alt (the height of the floor above the ground) }] }
  *
  * The page gives it `host` (see init in index.html): the data, saving, choosing files. The libraries in vendor/
@@ -294,7 +295,7 @@
   // height of its middle, and joins the land around it over the next 40. A model with a measured height of its own
   // (land) uses that one, as long as it was not moved away from there.
   let sites = [];  // { c, rot, w, d (half sizes, meters), h (the measured height, or null) }
-  const landOf = (m) => m.land && Math.hypot(...metersBetween(m.land.c, m.c)) < 5 ? m.land.h : null;
+  const atLand = (m) => !!m.land && Math.hypot(...metersBetween(m.land.c, m.c)) < 5, landOf = (m) => atLand(m) ? m.land.h : null;
   let siteSig = '';
   const demUrl = () => 'flat://' + encodeURIComponent(siteSig) + '/{z}/{x}/{y}';
   const tileOf = (c, z) => { const n = 2 ** z; return [(c[0] + 180) / 360 * n, (1 - Math.asinh(Math.tan(rad(c[1]))) / Math.PI) / 2 * n]; };
@@ -363,7 +364,7 @@
     list.forEach((p) => {
       const m = p.map, v = m.model && !m.model.hide && models.get(modelKey(m.model));
       if (m.plan && !m.plan.hide) boxes.push(corners(m.plan));
-      if (v && v.size) boxes.push(modelCorners(m.model, v));
+      if (v && v.size) boxes.push(atLand(m.model) && m.model.land.ring || modelCorners(m.model, v));
       else if (floorOf(p) && floorOf(p).img) boxes.push(corners(floorOf(p)));
     });
     const sig = JSON.stringify(boxes); if (sig === bldSig) return; bldSig = sig;
