@@ -11,8 +11,9 @@
  *     model: { id (Drive file, or "local-..."), name, ext, c: [lng, lat], rot, s (scale), alt (meters), z (Z is up), hide,
  *              front: { r, u, b, h } (where a walk starts: meters right / up of its center and the direction, all in the
  *              model's own axes, and the height of the ground there; pin: chosen by a user, so it is kept exactly),
- *              land: { h, c, ring } (the measured height of the land under it, above the sea, where it was measured, and
- *              the outline of the yard: only the buildings inside it are not drawn) },
+ *              land: { h, c, ring, line } (the measured height of the land under it, above the sea, where it was measured, and
+ *              the outline of the yard: only the buildings inside it are not drawn; line: for a street on a slope, points along it,
+ *              [lng, lat, height of the land under the model, height of the street], above the sea) },
  *     inner: [{ id, name, img, iw, ih, pw, c, w, rot, clear, alt (the height of the floor above the ground) }] }
  *
  * The drawings of the project that are in Drive (mapSheets in drive-projects.json) are only ids of files: { kind, id, name,
@@ -315,7 +316,18 @@
   // (land) uses that one, as long as it was not moved away from there.
   // Two projects can share one plot, each with a measured height: inside the outline (ring) of the lower one the land
   // is at its own height, and not at the height of its neighbour, which would cover its yards.
-  let sites = [];  // { c, rot, w, d (half sizes, meters), h (the measured height, or null), ring (its outline, or null) }
+  // Under a street on a slope (land.line) the land goes down with it, and a walk goes along at the height of the street.
+  let sites = [];  // { c, rot, w, d (half sizes, meters), h (the measured height, or null), ring (its outline, or null), line (or null) }
+  // The height along a line of [x, y, height] at the place nearest to a point.
+  function along(pts, x, y) {
+    let best = Infinity, h = pts[0][2];
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [ax, ay, ah] = pts[k], [bx, by, bh] = pts[k + 1], ex = bx - ax, ey = by - ay;
+      const f = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1), 0, 1), d = Math.hypot(ax + f * ex - x, ay + f * ey - y);
+      if (d < best) { best = d; h = ah + f * (bh - ah); }
+    }
+    return h;
+  }
   const atLand = (m) => !!m.land && Math.hypot(...metersBetween(m.land.c, m.c)) < 5, landOf = (m) => atLand(m) ? m.land.h : null;
   let siteSig = '';
   const demUrl = () => 'flat://' + encodeURIComponent(siteSig) + '/{z}/{x}/{y}';
@@ -351,11 +363,12 @@
     if (!here.length) return buf;
     const hs = await Promise.all(here.map((s) => s.h === null ? heightAt(s.c) : 32768 + s.h)), t = await demPixels(buf), a = t.d.data, W = t.c.width;
     here.forEach((s, k) => {
+      const down = s.line && s.line.map((q) => { const [e, n] = metersBetween(s.c, q); return [e, -n, 32768 + q[2]]; });
       const [sx, sy] = tileOf(s.c, z), cos = Math.cos(rad(s.rot)), sin = Math.sin(rad(s.rot)), m = px * 256 / W;
       for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
         const e = (i + 0.5 - (sx - x) * W) * m, u = (j + 0.5 - (sy - y) * W) * m; // meters east and south of the middle
         const off = Math.max(Math.abs(e * cos + u * sin) - s.w, Math.abs(-e * sin + u * cos) - s.d); if (off > 50) continue;
-        const o = (j * W + i) * 4, f = clamp((50 - off) / 40, 0, 1), v = (a[o] * 256 + a[o + 1] + a[o + 2] / 256) * (1 - f) + hs[k] * f;
+        const o = (j * W + i) * 4, f = clamp((50 - off) / 40, 0, 1), v = (a[o] * 256 + a[o + 1] + a[o + 2] / 256) * (1 - f) + (down ? along(down, e, u) : hs[k]) * f;
         a[o] = Math.floor(v / 256); a[o + 1] = Math.floor(v % 256); a[o + 2] = Math.floor((v % 1) * 256);
       }
     });
@@ -372,10 +385,10 @@
     return (await new Promise((res) => t.c.toBlob(res))).arrayBuffer();
   }
   function flatLand(list) {
-    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2, h: landOf(m), ring: atLand(m) && m.land.ring || null } : null; }).filter(Boolean);
+    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2, h: landOf(m), ring: atLand(m) && m.land.ring || null, line: atLand(m) && m.land.line || null } : null; }).filter(Boolean);
     // A model out of view keeps its flat land, so going around the map does not load the heights again and again.
     sites.forEach((s) => { if (now.length < 6 && !now.some((q) => Math.hypot(...metersBetween(q.c, s.c)) < 200) && !edit) now.push(s); });
-    const sig = now.map((s) => [s.c[0].toFixed(5), s.c[1].toFixed(5), Math.round(s.rot), Math.round(s.w), Math.round(s.d), s.h].join()).sort().join(';');
+    const sig = now.map((s) => [s.c[0].toFixed(5), s.c[1].toFixed(5), Math.round(s.rot), Math.round(s.w), Math.round(s.d), s.h, s.line ? s.line.map((q) => q[2]) : ''].join()).sort().join(';');
     if (sig === siteSig || (edit && edit.drag)) return;
     sites = now; siteSig = sig;
     ['dem', 'shade'].forEach((k) => map.getSource(k).setTiles([demUrl()]));
@@ -1178,6 +1191,8 @@
   }
   const AHEAD = 20;
   function look() {
+    const m = (proj(active).map || {}).model; // along a street on a slope, the walk goes up and down with it
+    if (m && !m.hide && atLand(m) && m.land.line) walk.ground = along(m.land.line.map((q) => metersBetween([walk.lng, walk.lat], q).concat(q[3])), 0, 0) - m.land.h;
     walk.pitch = clamp(walk.pitch, 20, 125); walk.alt = clamp(walk.alt, 0.5, 300);
     // The map is set by the point it looks at: here, always AHEAD meters in front of the eyes (also above the ground).
     const t = map.transform, up = -Math.cos(rad(walk.pitch)) * AHEAD, h = walk.alt + walk.ground;
