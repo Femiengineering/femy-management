@@ -130,7 +130,7 @@
       const nth = /^(basement|ground|first|second|third|fourth|fifth)(?: (?:floor|level|storey))?$/i.exec(n), num = /^(?:floor|level|storey) ?(-?\d+)$/i.exec(n);
       const name = nth ? NTH[nth[1].toLowerCase()] : num ? (Number(num[1]) ? 'קומה ' + num[1] : NTH.ground) : /^(קומת|קומה|מרתף)(?= |$)/.test(n) ? n : '';
       if (!name || !o.children.length || out.some((x) => x.name === name)) { o.children.forEach(look); return; }
-      const slab = o.children.find((c) => /slab|^floor|רצפה/i.test(c.name) && !/ceiling|roof|tops|תקרה/i.test(c.name));
+      const slab = o.children.find((c) => /slab|^floor|רצפה/i.test(c.name) && !/ceiling|soffit|roof|tops|תקרה/i.test(c.name));
       box.setFromObject(slab || o); if (!box.isEmpty()) out.push({ id: 'own-' + out.length, name, y: slab ? box.max.y : box.min.y });
     })(v.base);
     return (v.floors = out);
@@ -872,21 +872,25 @@
   // What a cut at the height y (in the model's own units) goes through, filled as in a plan: a see-through canvas, and
   // its place. The walls of a model are hollow, and often without a top or a bottom, so the filling is worked out from
   // their sides: along each row of pixels, a side that faces left goes into a wall and one that faces right goes out.
-  // The two faces of one wall can also be parts of their own (stone outside, plaster inside), so the walls of a floor are
-  // read together, and one by one only where together they stay open.
+  // The two faces of one wall can also be parts of their own (stone outside, plaster inside), and even of other groups (an
+  // "Envelope" beside the floors): alone, the outer face would fill the building from side to side. So the walls of a
+  // whole building are read together. Where they stay open, the walls of each floor, and then each part.
   const WALL = /wall|clad|plaster|stone|קיר|חיפוי|טיח/i;
   function section(v, y) {
     v.cuts = v.cuts || new Map(); const key = y.toFixed(2); if (v.cuts.has(key)) return v.cuts.get(key);
     const t = T3, [w, , d] = v.size, S = Math.min(3200 / Math.max(w, d), 60 / guessScale(v.size) / guessScale(v.size)), W = Math.max(1, Math.ceil(w * S)), H = Math.max(1, Math.ceil(d * S)), parts = new Map();
     const a = new t.Vector3(), b = new t.Vector3(), c = new t.Vector3(), box = new t.Box3();
+    let file = v.base; while (file.children.length === 1 && !file.children[0].isMesh) file = file.children[0]; // what holds the buildings
+    const building = (o) => { while (o.parent !== file && o !== file && o.parent) o = o.parent; return o.isMesh ? file : o; };
+    const wood = new Set(treesOf(v)); // leaves are not closed bodies: filled, they become stripes
     v.base.updateMatrixWorld(true);
     v.base.traverse((o) => {
-      if (!o.isMesh || !o.visible || [].concat(o.material).every((x) => x.transparent)) return;
+      if (!o.isMesh || !o.visible || wood.has(o) || [].concat(o.material).every((x) => x.transparent)) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (box.min.y > y || box.max.y < y) return;
       if (box.max.x - box.min.x > w * 0.95 && box.max.z - box.min.z > d * 0.95 && isOld(o, v)) return; // the land around, higher than the cut: filled, it would hide the rooms
       // One body with a few materials comes as a few meshes, side by side under one parent.
-      const home = o.parent && o.parent.children.every((x) => x.isMesh) ? o.parent : o; if (!parts.has(home)) parts.set(home, { segs: [], old: isOld(o, v), shell: WALL.test(home.name) ? home.parent : null });
+      const home = o.parent && o.parent.children.every((x) => x.isMesh) ? o.parent : o; if (!parts.has(home)) parts.set(home, { segs: [], old: isOld(o, v), wall: WALL.test(home.name), home });
       const segs = parts.get(home).segs, pos = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : pos.count, flip = o.matrixWorld.determinant() < 0 ? -1 : 1;
       const at = (i, q) => q.fromBufferAttribute(pos, ix ? ix.getX(i) : i).applyMatrix4(o.matrixWorld);
       for (let i = 0; i + 2 < n; i += 3) {
@@ -912,16 +916,20 @@
       l.forEach(([x, way]) => { const was = on; on += way; if (was <= 0 && on > 0) from = x; else if (was > 0 && on <= 0) g.fillRect(from, r, x - from, 1); });
       return true;
     };
-    const shells = new Map();
-    Array.from(parts.values()).sort((p, q) => q.old - p.old).forEach((p) => {
-      p.rows = rowsOf(p.segs); g.fillStyle = p.old ? '#a3aab4' : '#29364a';
-      if (p.shell) { if (!shells.has(p.shell)) shells.set(p.shell, []); shells.get(p.shell).push(p); } else p.rows.forEach(fillRow);
-    });
-    shells.forEach((list) => {
-      g.fillStyle = list[0].old ? '#a3aab4' : '#29364a'; const all = new Map();
-      list.forEach((p) => p.rows.forEach((l, r) => all.set(r, (all.get(r) || []).concat(l))));
-      all.forEach((l, r) => { if (!fillRow(l, r)) list.forEach((p) => { if (p.rows.has(r)) fillRow(p.rows.get(r), r); }); });
-    });
+    const byGroup = (list, of) => { const m = new Map(); list.forEach((p) => { const k = of(p); if (!m.has(k)) m.set(k, []); m.get(k).push(p); }); return Array.from(m.values()); };
+    const joined = (list) => { const all = new Map(); list.forEach((p) => p.rows.forEach((l, r) => all.set(r, (all.get(r) || []).concat(l)))); return all; };
+    const closed = (l) => !!l && !l.reduce((q, x) => q + x[1], 0);
+    const list = Array.from(parts.values()).sort((p, q) => q.old - p.old), ink = (p) => { g.fillStyle = p.old ? '#a3aab4' : '#29364a'; };
+    list.forEach((p) => { p.rows = rowsOf(p.segs); if (!p.wall) { ink(p); p.rows.forEach(fillRow); } });
+    [true, false].forEach((old) => byGroup(list.filter((p) => p.wall && p.old === old), (p) => building(p.home)).forEach((walls) => {
+      ink(walls[0]); const all = joined(walls), floors = byGroup(walls, (p) => p.home.parent).map((ps) => ({ ps, rows: joined(ps) }));
+      all.forEach((l, r) => {
+        if (fillRow(l, r)) return;
+        const near = [all.get(r - 1), all.get(r + 1)].find(closed); // one row that runs exactly through a corner: as the row beside it
+        if (near) fillRow(near, r);
+        else floors.forEach((f) => { if (f.rows.has(r) && !fillRow(f.rows.get(r), r)) f.ps.forEach((p) => { if (p.rows.has(r)) fillRow(p.rows.get(r), r); }); });
+      });
+    }));
     const out = { el, x: -w / 2, z: -d / 2, w, d, y }; if (v.cuts.size > 6) v.cuts.clear(); v.cuts.set(key, out); return out;
   }
   function takePictures(ren, gl) {
