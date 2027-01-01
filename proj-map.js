@@ -134,6 +134,24 @@
     })(v.base);
     return (v.floors = out);
   }
+  // The trees of a model, by the names of its parts ("Street" is not one), or by what they are made of. Shrubs stay.
+  const TREE = /(^|[^s])trees?(?![a-z])|^עץ|עצים/i, LEAF = /(^|[_ ])(trunk|bark|leaves|foliage)([_ ]|$)/i, SHRUB = /shrub|bush|hedge|שיח/i;
+  function treesOf(v) {
+    if (v.trees) return v.trees;
+    const all = [], out = [];
+    v.base.traverse((o) => {
+      if (!o.isMesh) return; all.push(o); let tree = false, shrub = false;
+      for (let x = o; x && x !== v.base; x = x.parent) { const n = String(x.userData.name || x.name || ''); if (TREE.test(n)) tree = true; if (SHRUB.test(n)) shrub = true; }
+      if (tree || (!shrub && [].concat(o.material || []).some((x) => x && LEAF.test(x.name)))) out.push(o);
+    });
+    return (v.trees = out.length < all.length ? out : []); // a whole file called "Tree House" is not a tree
+  }
+  // Shows or hides them, and lets go of what was drawn with them.
+  function setTrees(v) {
+    if ((v.treesOn !== false) === trees) return;
+    v.treesOn = trees; if (!treesOf(v).length) return;
+    v.trees.forEach((o) => { o.visible = trees; }); v.pics = {}; v.cuts = null;
+  }
   function dropModel(m) {
     if (m && m.stage) m.stage.dispose();
     if (m && m.obj) m.obj.traverse((o) => {
@@ -157,6 +175,7 @@
   let floor = '';             // the interior plan that is open, of the active project ('' = the building from outside)
   let editAfter = '';         // the tab to open after the project is marked
   let pip = { level: '', big: false, shut: false }; // the small window of a walk: the floor it shows ('' = from outside)
+  let trees = true; try { trees = localStorage.getItem('femy-map-trees') !== 'off'; } catch (e) { /* private window */ } // the trees of the models are shown (on this device)
   let walk = null;            // { lng, lat, alt, bearing, pitch, keys }
   const plans = new Map();    // project id -> { sig, url, busy }
   const models = new Map();   // model key -> { obj, base, size, busy, err }
@@ -193,6 +212,7 @@
       <div class="fm-walk" hidden>
         <div class="fm-pad" dir="ltr"><button type="button" data-k="up" aria-label="קדימה">▲</button><button type="button" data-k="left" aria-label="שמאלה">◀</button><button type="button" data-k="down" aria-label="אחורה">▼</button><button type="button" data-k="right" aria-label="ימינה">▶</button></div>
         <div class="fm-alt"><button type="button" data-k="rise" aria-label="עלייה">⬆</button><output></output><button type="button" data-k="sink" aria-label="ירידה">⬇</button></div>
+        <button type="button" class="fm-b tg" data-f="trees" title="הצגה או הסתרה של העצים במודלים" hidden>🌳 עצים</button>
         <button type="button" class="fm-b pri" data-f="unwalk">✕ סיום הליכה</button></div>
       <div class="fm-load">טוען את המפה...</div>`;
     root.addEventListener('click', onClick);
@@ -521,6 +541,17 @@
     bar(); overlays(); if (was !== active) drawSide();
   }
 
+  const TREES = 'הצגה או הסתרה של העצים במודלים';
+  // The same button during a walk, where the strip is hidden.
+  function walkTrees() {
+    const b = $('.fm-walk [data-f="trees"]'), p = walk && proj(active), m = p && p.map.model, v = m && !m.hide && models.get(modelKey(m));
+    b.hidden = !(v && v.base && treesOf(v).length); b.classList.toggle('on', trees); b.setAttribute('aria-pressed', trees);
+  }
+  function toggleTrees() {
+    trees = !trees; try { localStorage.setItem('femy-map-trees', trees ? 'on' : 'off'); } catch (e) { /* private window */ }
+    models.forEach((v) => { if (v.base) setTrees(v); });
+    bar(); if (walk) { walkTrees(); drawPip(); } map.triggerRepaint();
+  }
   // The strip of the project the map is at.
   function bar() {
     const el = $('.fm-bar'), p = active && proj(active);
@@ -529,8 +560,9 @@
     const mo = m.model && models.get(modelKey(m.model));
     const tgl = (k, label) => (m[k] ? `<button type="button" class="fm-b tg${m[k].hide ? '' : ' on'}" data-show="${k}" aria-pressed="${!m[k].hide}">${label}</button>` : '');
     const fl = levels(p);
+    const wood = mo && mo.base && !m.model.hide && treesOf(mo).length;
     const html = `<div class="fm-name"><b>${esc(p.name)}</b><small>${esc([p.client, st.label].filter(Boolean).join(' · '))}</small></div>
-      <div class="fm-acts">${tgl('plan', '📐 תכנית')}${tgl('model', '🏢 תלת מימד')}
+      <div class="fm-acts">${tgl('plan', '📐 תכנית')}${tgl('model', '🏢 תלת מימד')}${wood ? `<button type="button" class="fm-b tg${trees ? ' on' : ''}" data-f="trees" aria-pressed="${trees}" title="${TREES}">🌳 עצים</button>` : ''}
         ${m.plan && !m.plan.hide ? `<label class="fm-op" title="שקיפות התכנית">שקיפות<input type="range" min="0.1" max="1" step="0.05" value="${m.plan.op || 0.85}" data-op></label>` : ''}
         <button type="button" class="fm-b" data-f="walk" title="הליכה בגובה העיניים בתוך הפרויקט">🚶 הליכה</button>
         <button type="button" class="fm-b" data-f="edit">✏️ ${m.plan || m.model || fl.length ? 'עריכה' : 'הוספת תכנית / מודל'}</button>
@@ -621,7 +653,7 @@
       const buf = await host.modelFile(m);
       v.obj = await readModel(buf, m.ext); Object.assign(v, standModel(v.obj, m.z));
     })().then(() => { v.busy = false; }, (e) => { console.warn('model', e); v.busy = false; v.err = (e && e.message) || 'שגיאה'; })
-      .then(() => { overlays(); bar(); if (edit) editPanel(); if (walk) drawPip(); });
+      .then(() => { overlays(); bar(); if (edit) editPanel(); if (walk) { walkTrees(); drawPip(); } });
     return v.promise;
   }
   // The interior plans: an image lying flat at the height of its floor.
@@ -701,13 +733,14 @@
     const flat = (mat, y, order) => { const o = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat); o.position.y = y; o.renderOrder = order; scene.add(o); return o; };
     const near = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 };
     const cast = flat(new t.ShadowMaterial(Object.assign({ color: 0x10151f, opacity: 0.5 }, near)), 0, -2); cast.receiveShadow = true; cast.scale.set(far * 3, 1, far * 3);
-    const touch = contact(ren, v, slab), under = flat(new t.MeshBasicMaterial(Object.assign({ color: 0x10151f, alphaMap: touch.tex, opacity: 0.55, toneMapped: false }, near)), 0, slab ? 2 : -1);
+    let touch = contact(ren, v, slab), shade = trees; const under = flat(new t.MeshBasicMaterial(Object.assign({ color: 0x10151f, alphaMap: touch.tex, opacity: 0.55, toneMapped: false }, near)), 0, slab ? 2 : -1);
     under.scale.set(touch.w, 1, touch.d);
     const small = new t.WebGLRenderTarget(4, 4), eye = new t.Camera(); let sig = '';
     return {
       scene, slab,
       light(m, cut) {
-        const k = m.s || 1, q = [m.rot, m.alt, k, cut].join(); if (q === sig) return; sig = q;
+        const k = m.s || 1, q = [m.rot, m.alt, k, cut, trees].join(); if (q === sig) return; sig = q;
+        if (shade !== trees) { shade = trees; touch.tex.dispose(); touch = contact(ren, v, slab); under.material.alphaMap = touch.tex; }
         sun.position.copy(sunDir()).applyAxisAngle(new t.Vector3(0, 1, 0), rad(m.rot || 0)).multiplyScalar(far * 1.2); sun.position.y += h / 2;
         const floor = (0.03 - (m.alt || 0)) / k; // the land itself, seen from inside the model
         cast.position.y = floor; under.position.y = slab ? Math.max(top + 0.02 / k, floor) : floor;
@@ -792,6 +825,7 @@
           ren.clippingPlanes = cut ? [knife] : [];
           // MapLibre draws into a part of the depth range. The shadows need all of it.
           const depth = gl.getParameter(gl.DEPTH_RANGE); gl.depthRange(0, 1);
+          setTrees(v);
           if (!v.stage) v.stage = stage(ren, v, sky);
           v.stage.light(m, cut);
           gl.depthRange(depth[0], depth[1]);
@@ -836,7 +870,7 @@
     const a = new t.Vector3(), b = new t.Vector3(), c = new t.Vector3(), box = new t.Box3();
     v.base.updateMatrixWorld(true);
     v.base.traverse((o) => {
-      if (!o.isMesh || [].concat(o.material).every((x) => x.transparent)) return;
+      if (!o.isMesh || !o.visible || [].concat(o.material).every((x) => x.transparent)) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (box.min.y > y || box.max.y < y) return;
       if (box.max.x - box.min.x > w * 0.95 && box.max.z - box.min.z > d * 0.95 && isOld(o, v)) return; // the land around, higher than the cut: filled, it would hide the rooms
@@ -987,7 +1021,7 @@
     ray.far = 40 / k;
     for (let i = 0; i < 16; i++) {
       const b = w.bearing + i * 22.5, a = rad(b - (m.rot || 0)); ray.set(eye, new T3.Vector3(Math.sin(a), 0, -Math.cos(a)));
-      const h = ray.intersectObject(v.base, true)[0], d = h ? h.distance : ray.far; if (d > far * 1.1) { far = d; best = b; }
+      const h = ray.intersectObject(v.base, true).find((x) => x.object.visible), d = h ? h.distance : ray.far; if (d > far * 1.1) { far = d; best = b; }
     }
     return best;
   }
@@ -1022,7 +1056,7 @@
     ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard', 'boxZoom'].forEach((h) => map[h].disable());
     map.setMaxPitch(130); map.setMaxZoom(26); map.setCenterClampedToGround(false);
     setLand(); root.classList.add('walking'); $('.fm-walk').hidden = false;
-    drawPins(); bar(); overlays(); if (solid && !f) toFront(); else look();
+    drawPins(); bar(); overlays(); walkTrees(); if (solid && !f) toFront(); else look();
     drawPip();
     msg(matchMedia('(pointer: coarse)').matches ? 'החצים להליכה, גרירה על המסך להסתכלות, ⬆ ⬇ לשינוי גובה' : 'חצים או WASD להליכה, גרירה בעכבר להסתכלות, גלגלת לקדימה ואחורה, Q / E לשינוי גובה', 6000);
   }
@@ -1379,6 +1413,7 @@
       case 'close': close(); break;
       case 'd3': if (ready) toggle3d(); break;
       case 'walk': startWalk(); break;
+      case 'trees': toggleTrees(); break;
       case 'pipbig': pip.big = !pip.big; drawPip(); break;
       case 'pipshut': pip.shut = !pip.shut; drawPip(); break;
       case 'setfront': setFront(); break;
