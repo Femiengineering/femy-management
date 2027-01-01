@@ -15,6 +15,12 @@
  *              the outline of the yard: only the buildings inside it are not drawn) },
  *     inner: [{ id, name, img, iw, ih, pw, c, w, rot, clear, alt (the height of the floor above the ground) }] }
  *
+ * The drawings of the project that are in Drive (mapSheets in drive-projects.json) are only ids of files: { kind, id, name,
+ * on }. Each is read from Drive with the account of the person who looks, when it is opened, and is kept only in the
+ * memory of the page: nothing of the drawing is saved, in the site or in the shared data. on: how it lies on the model,
+ * { box: [x, y, w, h] (the part of the page, 0..1), ratio (width / height of the page it was measured on), x, y (the
+ * middle of that part, meters right / up of the middle of the model), w (meters), rot, h (height, in the model) }.
+ *
  * The page gives it `host` (see init in index.html): the data, saving, choosing files. The libraries in vendor/
  * (MapLibre GL for the map, three.js for the models) load only when the map is opened. The element is made once, and
  * sits on the body, outside the page's content, so a redraw of the page does not move the map.
@@ -175,6 +181,8 @@
   let edit = null;            // { pid, tab ('plan' | 'model' | 'inner'), marks: [] }
   let align = null;           // the two-point alignment: { pid, step, a, A, b }
   let floor = '';             // the interior plan that is open, of the active project ('' = the building from outside)
+  let kind = '';              // the kind of drawings whose list is open in the strip ('' = closed)
+  let sheet = null;           // the drawing from Drive that lies on the model of the active project, or null
   let editAfter = '';         // the tab to open after the project is marked
   let pip = { level: '', big: false, shut: false }; // the small window of a walk: the floor it shows ('' = from outside)
   let trees = true; try { trees = localStorage.getItem('femy-map-trees') !== 'off'; } catch (e) { /* private window */ } // the trees of the models are shown (on this device)
@@ -192,8 +200,16 @@
     const own = ownFloors(v).map((f) => ({ id: f.id, name: f.name, alt: (m.alt || 0) + f.y * (m.s || 1), own: true }));
     return added.concat(own.filter((f) => !added.some((x) => Math.abs((x.alt || 0) - f.alt) < 1.5))).sort((a, b) => (a.alt || 0) - (b.alt || 0));
   }
-  const floorOf = (p) => (p && p.id === active && floor && (edit ? floors(p) : levels(p)).find((f) => f.id === floor)) || null;
-  const setActive = (id) => { if (id !== active) { active = id; floor = ''; } };
+  const floorOf = (p) => (p && p.id === active && sheet && !edit && canLay(p, sheet) ? sheetFloor(p) : p && p.id === active && floor && (edit ? floors(p) : levels(p)).find((f) => f.id === floor)) || null;
+  const setActive = (id) => { if (id !== active) { active = id; floor = ''; sheet = null; kind = ''; } };
+  const KINDS = { arch: '📐 אדריכלות', struct: '🏗️ קונסטרוקציה', site: '🌳 פיתוח' };
+  const canLay = (p, s) => !!(s.on && p && p.map && p.map.model && !p.map.model.hide);
+  // A drawing from Drive that is open on the model, as a floor: its place is measured from the model, so it moves with it.
+  function sheetFloor(p) {
+    const m = p.map.model, o = sheet.on, k = m.s || 1;
+    return { id: 'sheet', name: sheet.name, sheet, img: 'drive:' + sheet.id, iw: o.box[2] * o.ratio, ih: o.box[3], w: o.w * k, rot: (m.rot || 0) + o.rot,
+      c: local(m.c, m.rot || 0, o.x * k, o.y * k), alt: (m.alt || 0) + o.h * k };
+  }
   const modelKey = (m) => m.id + (m.z ? '|z' : '');
   const isFull = () => !!root && root.isConnected;
 
@@ -565,7 +581,7 @@
     drawPins(); bar(); overlays(); drawSide();
   }
   // Opens one floor of the project ('' = back outside): its plan, with the model cut above it.
-  function openFloor(id) { floor = id; drawPins(); bar(); overlays(); }
+  function openFloor(id) { floor = id; sheet = null; drawPins(); bar(); overlays(); }
   // The project the map came close to becomes the active one.
   function near() {
     if (!ready || edit || placing) { overlays(); return; }
@@ -591,6 +607,23 @@
     models.forEach((v) => { if (v.base) setTrees(v); });
     bar(); if (walk) { walkTrees(); drawPip(); } map.triggerRepaint();
   }
+  // The name and the date of each drawing are read from Drive, for those who may see it.
+  const info = new Map(); // file id -> { name, date } or { err }
+  function readInfo(p) {
+    host.sheets(p.id).filter((s) => s.kind === kind && !(info.get(s.id) || {}).name).forEach((s) => {
+      info.set(s.id, {}); host.sheetInfo(s).then((i) => info.set(s.id, i), (e) => info.set(s.id, { err: (e && e.message) || 'שגיאה' })).then(bar);
+    });
+  }
+  // Lays a drawing on the model, cut open at its floor (null = takes it off). One whose reading failed is read again.
+  function laySheet(s) {
+    sheet = s; floor = ''; if (s) { const k = floorKey({ img: 'drive:' + s.id }), v = sheets.get(k); if (v && v.err) sheets.delete(k); }
+    if (s) kind = ''; drawPins(); overlays(); bar();
+    const f = s && floorOf(proj(active)); if (!f) return;
+    // Comes over it, with the drawing the right way up.
+    const b = new L.LngLatBounds(); corners(f).forEach((c) => b.extend(c));
+    const cam = map.cameraForBounds(b, { padding: { top: 70, bottom: wide() ? 150 : 190, left: 30, right: 30 }, bearing: f.rot, maxZoom: 21 });
+    if (cam) map.easeTo({ center: cam.center, zoom: cam.zoom, bearing: f.rot, pitch: 30, duration: calm() ? 0 : 1200 });
+  }
   // The strip of the project the map is at.
   function bar() {
     const el = $('.fm-bar'), p = active && proj(active);
@@ -600,6 +633,7 @@
     const tgl = (k, label) => (m[k] ? `<button type="button" class="fm-b tg${m[k].hide ? '' : ' on'}" data-show="${k}" aria-pressed="${!m[k].hide}">${label}</button>` : '');
     const fl = levels(p);
     const wood = mo && mo.base && !m.model.hide && treesOf(mo).length;
+    const dr = host.sheets ? host.sheets(p.id) : [], f = floorOf(p), lay = f && f.sheet && sheets.get(floorKey(f));
     const html = `<div class="fm-name"><b>${esc(p.name)}</b><small>${esc([p.client, st.label].filter(Boolean).join(' · '))}</small></div>
       <div class="fm-acts">${tgl('plan', '📐 תכנית')}${tgl('model', '🏢 תלת מימד')}${wood ? `<button type="button" class="fm-b tg${trees ? ' on' : ''}" data-f="trees" aria-pressed="${trees}" title="${TREES}">🌳 עצים</button>` : ''}
         ${m.plan && !m.plan.hide ? `<label class="fm-op" title="שקיפות התכנית">שקיפות<input type="range" min="0.1" max="1" step="0.05" value="${m.plan.op || 0.85}" data-op></label>` : ''}
@@ -607,10 +641,15 @@
         <button type="button" class="fm-b" data-f="edit">✏️ ${m.plan || m.model || fl.length ? 'עריכה' : 'הוספת תכנית / מודל'}</button>
         <button type="button" class="fm-b pri" data-f="open">לדף הפרויקט</button></div>
       ${fl.length ? `<div class="fm-fl" role="group" aria-label="תכניות פנים"><span>🏠 פנים:</span><button type="button" class="fm-ch${floorOf(p) ? '' : ' on'}" data-floor="">מבחוץ</button>${fl.map((f) => `<button type="button" class="fm-ch${f.id === floor ? ' on' : ''}" data-floor="${esc(f.id)}">${esc(f.name)}</button>`).join('')}</div>` : ''}
+      ${dr.length ? `<div class="fm-fl" role="group" aria-label="תכניות מה-Drive"><span>תכניות:</span>${Object.keys(KINDS).filter((k) => dr.some((s) => s.kind === k)).map((k) => `<button type="button" class="fm-ch${k === kind ? ' on' : ''}" data-kind="${k}" aria-expanded="${k === kind}">${KINDS[k]} (${dr.filter((s) => s.kind === k).length})</button>`).join('')}${f && f.sheet ? `<button type="button" class="fm-link" data-lay="">✕ הסרת "${esc(f.name)}" מהמבנה</button>` : ''}</div>` : ''}
+      ${lay && lay.busy ? '<div class="fm-note">טוען את התכנית מה-Drive...</div>' : lay && lay.err ? `<div class="fm-note bad">התכנית לא הונחה: ${esc(lay.err)}</div>` : ''}
+      ${kind ? `<div class="fm-dr">${dr.filter((s) => s.kind === kind).map((s) => { const i = info.get(s.id) || {}; return `<div><span><b>${esc(s.name)}</b><small>${i.err ? `<span class="bad">${esc(i.err)}</span>` : i.name ? `<bdi>${esc(i.name)}</bdi> · ${esc(i.date)}` : 'בודק ב-Drive...'}</small></span>
+        <button type="button" class="fm-b" data-view="${esc(s.id)}">פתיחה</button>${canLay(p, s) ? `<button type="button" class="fm-b tg${sheet === s ? ' on' : ''}" data-lay="${esc(s.id)}" aria-pressed="${sheet === s}">על המבנה</button>` : ''}</div>`; }).join('')}</div>` : ''}
       ${mo && mo.busy ? '<div class="fm-note">טוען את המודל...</div>' : mo && mo.err ? `<div class="fm-note bad">המודל לא נטען: ${esc(mo.err)} <button type="button" class="fm-link" data-f="retry">ניסיון נוסף</button></div>` : ''}`;
     el.hidden = false;
     if (el.contains(document.activeElement) && document.activeElement.matches('[data-op]')) return; // its slider is being moved
-    if (el._html === html) return; el._html = html; el.innerHTML = html;
+    if (el._html === html) return; const was = el.querySelector('.fm-dr'), y = was ? was.scrollTop : 0;
+    el._html = html; el.innerHTML = html; const now = el.querySelector('.fm-dr'); if (now) now.scrollTop = y;
     const op = el.querySelector('[data-op]');
     if (op) { op.addEventListener('input', () => { m.plan.op = Number(op.value); overlays(); }); op.addEventListener('change', () => { host.save(); op.blur(); }); }
   }
@@ -622,6 +661,7 @@
   }
   // The image, with its white paper made see-through (a grey pixel keeps some of its cover).
   async function planImage(pl) {
+    if (pl.sheet) return host.sheetImage(pl.sheet, matchMedia('(pointer: coarse)').matches ? 2400 : 4096);
     const data = await host.photo(pl.img); if (!data) throw new Error('התכנית עוד לא הגיעה למכשיר הזה');
     if (!pl.clear) return data;
     const im = new Image(); im.src = data; await im.decode();
@@ -706,12 +746,15 @@
       const url = await planImage(f), im = new Image(); im.src = url; await im.decode();
       if (url.startsWith('blob:')) URL.revokeObjectURL(url);
       v.tex = new T3.Texture(im); v.tex.colorSpace = T3.SRGBColorSpace; v.tex.anisotropy = 8; v.tex.needsUpdate = true;
-    })().then(() => { v.busy = false; map.triggerRepaint(); }, (e) => { console.warn('floor', e); setTimeout(() => sheets.delete(k), 20000); });
+    })().then(() => { v.busy = false; if (f.sheet) bar(); map.triggerRepaint(); }, (e) => {
+      console.warn('floor', e); if (!f.sheet) { setTimeout(() => sheets.delete(k), 20000); return; }
+      v.busy = false; v.err = (e && e.message) || 'שגיאה'; bar();
+    });
   }
   // The height to lay the plan at: just over the floor of the model itself, which it would otherwise be hidden in.
   // Looks down into the model at points across the plan; the height most of them meet is the floor.
   function onSlab(f, m, v) {
-    const alt = f.alt || 0; if (f.own) return alt; if (!v) return alt + 0.06;
+    const alt = f.alt || 0; if (f.own || f.sheet) return alt; if (!v) return alt + 0.06;
     const sig = [f.c, f.w, f.rot, alt, m.c, m.rot, m.s, m.alt, modelKey(m)].join();
     const had = v.slabs && v.slabs[f.id];
     if (had && had.sig === sig) return had.h;
@@ -817,6 +860,13 @@
     const tex = new t.DataTexture(out, N, N); tex.minFilter = tex.magFilter = t.LinearFilter; tex.needsUpdate = true;
     return { tex, w, d };
   }
+  // What lies on the floors of the model: not drawn over a drawing from Drive, which has it all in its own lines.
+  const LOOSE = /furniture|finish|seating|sanitary|toilet|kitchen|cabinet|planter|equipment|pergola|shrub|plant|flower|hedge|ריהוט|ריצוף/i;
+  function looseOf(v) {
+    if (v.loose) return v.loose;
+    v.loose = []; (function look(o) { if (o !== v.base && LOOSE.test(o.userData.name || o.name || '')) v.loose.push(o); else o.children.forEach(look); })(v.base);
+    return v.loose;
+  }
   const CUT = 1.2; // meters above an open floor, where the model is cut so that its rooms are seen from above
   function modelLayer() {
     let ren = null, scene = null, cam = null, sheet = null, knife = null, sky = null, cap = null;
@@ -868,7 +918,8 @@
           if (!v.stage) v.stage = stage(ren, v, sky);
           v.stage.light(m, cut);
           gl.depthRange(depth[0], depth[1]);
-          put(m.c, g + (m.alt || 0), m.s || 1, m.rot, v.stage.scene);
+          const off = cut && f.sheet ? looseOf(v).concat(treesOf(v)).filter((o) => o.visible) : []; off.forEach((o) => { o.visible = false; });
+          put(m.c, g + (m.alt || 0), m.s || 1, m.rot, v.stage.scene); off.forEach((o) => { o.visible = true; });
           ren.clippingPlanes = [];
           if (cut && !edit) { // the walls are filled where they are cut
             const q = section(v, knife.constant), o = cap.mesh;
@@ -1094,7 +1145,7 @@
   }
   function startWalk() {
     const p = proj(active); if (!p || !at(p)) return;
-    stopEdit(); const open = floorOf(p), f = open && open.img ? open : null; // on a plan that was added: in the middle of it
+    stopEdit(); sheet = null; const open = floorOf(p), f = open && open.img ? open : null; // on a plan that was added: in the middle of it
     const m = p.map, mo = m.model && !m.model.hide && models.get(modelKey(m.model)), solid = mo && mo.size;
     map.stop();
     const s = f ? f.c : local(m.plan && !m.plan.hide ? m.plan.c : at(p), 0, 0, -25);
@@ -1443,6 +1494,9 @@
     if (d.by) { by = d.by; try { localStorage.setItem('femy-map-by', by); } catch (x) { /* private window */ } drawSide(); return; }
     if (d.fold) { if (folded.has(d.fold)) folded.delete(d.fold); else folded.add(d.fold); drawSide(); return; }
     if (d.floor !== undefined) { if (edit) { stopAlign(); edit.on = ''; openFloor(d.floor); editPanel(); } else openFloor(d.floor); return; }
+    if (d.kind && p) { kind = kind === d.kind ? '' : d.kind; if (kind) readInfo(p); bar(); return; }
+    if (d.view && p) { const s = host.sheets(p.id).find((x) => x.id === d.view), i = info.get(d.view) || {}; if (s) host.openSheet(s, i); return; }
+    if (d.lay !== undefined && p) { const s = d.lay && host.sheets(p.id).find((x) => x.id === d.lay); laySheet(s && s !== sheet ? s : null); return; }
     if (d.level !== undefined) { pip.level = d.level; drawPip(); return; }
     if (d.tab && edit) { stopAlign(); edit.tab = d.tab; if (d.tab === 'inner') pickFloor(proj(edit.pid)); else floor = ''; drawPins(); editPanel(); overlays(); return; }
     if (d.show && p) { const o = p.map[d.show]; if (o.hide) delete o.hide; else o.hide = true; host.save(); bar(); overlays(); return; }

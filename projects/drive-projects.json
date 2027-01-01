@@ -983,6 +983,46 @@
    }
   }
  ],
+ "mapSheets": [
+  {
+   "id": "drv-netivot-rav-sherut",
+   "sheets": [
+    {"kind": "arch", "id": "16IIe6yXS4s8YkXmE2QbxBqdxzPoRYt_d", "name": "קומת קרקע", "on": {"box": [0.1, 0.1774, 0.6953, 0.6744], "ratio": 1.4161, "x": -17.96, "y": -3.78, "w": 41.35, "rot": -34.16, "h": 2.8}},
+    {"kind": "arch", "id": "1DG7EwDcse1GpgxsAiZkRS2ehQy-X9RDt", "name": "קומה ראשונה", "on": {"box": [0.095, 0.1589, 0.6953, 0.6744], "ratio": 1.4161, "x": -17.96, "y": -3.78, "w": 41.35, "rot": -34.16, "h": 7.0}},
+    {"kind": "arch", "id": "1mTGq1zeoXtUrvDKxLJxupOIG-AI_E3wP", "name": "גגות", "on": {"box": [0.132, 0.1679, 0.6953, 0.6744], "ratio": 1.4161, "x": -17.96, "y": -3.78, "w": 41.35, "rot": -34.16, "h": 10.85}},
+    {"kind": "arch", "id": "1ueUZ5wtJCZ3oHGfL2pvEYjB6V2VlHzCw", "name": "ריצוף קומת קרקע", "on": {"box": [0.0967, 0.1518, 0.6953, 0.6744], "ratio": 1.4161, "x": -17.96, "y": -3.78, "w": 41.35, "rot": -34.16, "h": 2.8}},
+    {"kind": "arch", "id": "1Bo2DSPyS5QIY9Y0t5b_cwagMzJAyt1vp", "name": "ריצוף קומה ראשונה", "on": {"box": [0.1026, 0.147, 0.6953, 0.6744], "ratio": 1.4161, "x": -17.96, "y": -3.78, "w": 41.35, "rot": -34.16, "h": 7.0}},
+    {"kind": "arch", "id": "1_-sjBondGahmY7uOaYGaqjTdoQNtGb48", "name": "תקרות קומת קרקע", "on": {"box": [0.1257, 0.2077, 0.6784, 0.6506], "ratio": 1.4161, "x": -17.96, "y": -3.78, "w": 40.35, "rot": -34.16, "h": 2.8}},
+    {"kind": "arch", "id": "1xYIbqY6zeWTVAecfF60e5LegFWfqSeM0", "name": "תקרות קומה ראשונה", "on": {"box": [0.1467, 0.3244, 0.6507, 0.3851], "ratio": 1.4161, "x": -17.62, "y": -2.82, "w": 38.7, "rot": -34.16, "h": 7.0}},
+    {"kind": "arch", "id": "1tANiLeVZkL3gxzwBoc88yHbBmCK15oF6", "name": "חזיתות צפון ודרום"},
+    {"kind": "arch", "id": "14oks8KGYYTbpH9YoZdO0JPhxcyMtQLEX", "name": "חזיתות מזרח ומערב"},
+    {"kind": "arch", "id": "1KBqunsg1U_oxXO1Cramd5Kyl0Vguzexg", "name": "חתכים א, ב"},
+    {"kind": "arch", "id": "1B92TecenWVDm3RF98PhCQH9xsDvAQX1p", "name": "חתכים ג, ד, ה"},
+    {"kind": "arch", "id": "1eBXAY0uCSPsKmdinb877h-wAbXkvIE71", "name": "חתכים ו, ז"},
+    {"kind": "arch", "id": "1IgtNUOmto3q6TzmvKLvdvkKrSuEJxM12", "name": "מדרגות פנים"},
+    {"kind": "arch", "id": "1qTR9mnda2cP_JzkiY1euooCr4tNgvEqh", "name": "מדרגות חוץ"},
+    {"kind": "arch", "id": "15UxjqlmRr0D8wM2bIF0Wp-mCAwX0_CZJ", "name": "ממ\"מים"},
+    {"kind": "arch", "id": "1BuWSH-8YU6_YHQkP_te_kiVvQcrgF5HM", "name": "פריסות שירותים 10"},
+    {"kind": "arch", "id": "1tEyCwluu5AypDkmQUEsbAue0CIyXgM8o", "name": "פריסות שירותים 11"},
+    {"kind": "arch", "id": "1kiiKxMnHNHD9yf-2zg30v8R7U-eiQuUR", "name": "פריסות מטבחון"},
+    {"kind": "arch", "id": "1FCqJLVQgaCY7U9_p7_93mk1qN42pUhoG", "name": "פרגולה"},
+    {"kind": "arch", "id": "163yA4eBrxLLB3cE0PlSeFfXh4F1UsHh1", "name": "גיליון פרטים"},
+    {"kind": "struct", "id": "1q-08--z3KwYh5Nlkx2Aj0yN83DFdVIVM", "name": "יסודות", "on": {"box": [0.4028, 0.0071, 0.5044, 0.6494], "ratio": 1.9014, "x": -17.96, "y": -3.78, "w": 40.35, "rot": -34.16, "h": 2.8}},
+    {"kind": "struct", "id": "1jrvkcyg5O3IQCCob9IOVDwq-vOFBHiP3", "name": "קומת קרקע", "on": {"box": [0.3629, 0.0315, 0.5325, 0.6399], "ratio": 1.7831, "x": -17.96, "y": -3.78, "w": 39.95, "rot": -34.16, "h": 2.8}},
+    {"kind": "struct", "id": "1HMinr3dtJCuL5nXBy7K1q1vPG67i8LNS", "name": "ברזל קומת קרקע", "on": {"box": [0.0378, 0.0873, 0.4306, 0.6114], "ratio": 2.139, "x": -17.96, "y": -3.78, "w": 38.75, "rot": -34.16, "h": 2.8}},
+    {"kind": "struct", "id": "1q8q4FwXtP1xKAbo3NxTD3ra2JUjRFfkf", "name": "קומה א'", "on": {"box": [0.2647, 0.041, 0.5916, 0.6399], "ratio": 1.6049, "x": -17.96, "y": -3.78, "w": 39.95, "rot": -34.16, "h": 7.0}},
+    {"kind": "struct", "id": "1QvRHE9II5Cv4yUHtlqklvaa70Ia6u2gw", "name": "ברזל קומה א'", "on": {"box": [0.4903, 0.0648, 0.4306, 0.6114], "ratio": 2.139, "x": -17.96, "y": -3.78, "w": 38.75, "rot": -34.16, "h": 7.0}},
+    {"kind": "struct", "id": "15cqW1AtSLuznK9JjnQOI0w_pNuZIqs-E", "name": "קומת גג", "on": {"box": [0.1329, 0.079, 0.651, 0.3844], "ratio": 1.413, "x": -17.62, "y": -2.82, "w": 38.7, "rot": -34.16, "h": 10.85}},
+    {"kind": "struct", "id": "1wGhJaW767N1vVd2ZUjhfsnpnyAC45PXU", "name": "ברזל קומת גג", "on": {"box": [0.225, 0.0725, 0.6375, 0.3654], "ratio": 1.413, "x": -17.62, "y": -2.82, "w": 37.9, "rot": -34.16, "h": 10.85}},
+    {"kind": "struct", "id": "1BJaYWq4yf2N7k0OEkYvAXXbJSsfe1NdS", "name": "מדרגות ופרטי קירות"},
+    {"kind": "struct", "id": "1BVEq8t5Ope2sqKAYm3l4bXSQYdSOUFrx", "name": "פרטי בניה"},
+    {"kind": "struct", "id": "1WAZPr_3Ovhc11VtmJTbPdfhyI1Z2Bc-p", "name": "ממ\"ד (008)"},
+    {"kind": "struct", "id": "1byz-eiKXcT4U8aK9XOl2jfgJRyofu9cu", "name": "ממ\"ד (009)"},
+    {"kind": "site", "id": "1iJkSPgJKwwDyG_A3jgnonjkrTKl0ndbD", "name": "תכנית פיתוח 1:100"},
+    {"kind": "site", "id": "1d8u9kdxynkJeOoc16goYk7ysIPm549n9", "name": "פרטי פיתוח"}
+   ]
+  }
+ ],
  "mapModels": [
   {
    "id": "drv-netivot-derech",
