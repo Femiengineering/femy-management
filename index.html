@@ -19186,6 +19186,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
     location.reload();
   }
 
+  const G_LOGO = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.2l7.9 6.2C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 2.9-2.2 5.4-4.7 7.1l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.5z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C1 16.6 0 20.2 0 24s1 7.4 2.7 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>';
   function gate(state, info) {
     const g = $('#authGate'), b = $('#authBody');
     if (state === 'ready') { g.hidden = true; return; }
@@ -19200,7 +19201,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       <button class="btn primary" data-recheck>אימתתי</button><button class="btn" data-resend>שליחת הקישור שוב</button>${out}`;
     else {
       b.innerHTML = `
-        <button class="btn g-btn" id="gIn"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.2l7.9 6.2C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 2.9-2.2 5.4-4.7 7.1l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.5z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C1 16.6 0 20.2 0 24s1 7.4 2.7 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>כניסה עם Google</button>
+        <button class="btn g-btn" id="gIn">${G_LOGO}כניסה עם Google</button>
         <div class="auth-or">או עם אימייל וסיסמה</div>
         <form id="pwForm">
           <input class="input" id="auName" placeholder="שם מלא" autocomplete="name" style="display:none">
@@ -19288,7 +19289,7 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
       const r = await fetch('auth/me', { cache: 'no-store' });
       if (r.ok) { localStorage.setItem(SESSION_KEY, JSON.stringify(await r.json())); location.reload(); return; }
     } catch (e) { /* no such server: the form below */ }
-    const g = $('#authGate'), b = $('#authBody');
+    const g = $('#authGate'), b = $('#authBody'), google = GOOGLE && G.status().persistent;
     g.hidden = false;
     b.innerHTML = `
       <form id="lgForm">
@@ -19296,40 +19297,69 @@ else say('הקובץ לא נמצא במחשב:\n' + p + '\n\nודאו ש-Google 
         <input class="input" id="lgPw" type="password" dir="ltr" placeholder="סיסמה" autocomplete="current-password" required>
         <div class="auth-err" id="lgErr"></div>
         <button class="btn primary" type="submit" id="lgSubmit">כניסה</button>
-      </form>`;
+      </form>
+      ${google ? `<div class="auth-or">או בלי סיסמה</div>
+      <button class="btn g-btn" type="button" id="lgGoogle">${G_LOGO}כניסה עם Google</button>
+      <div class="auth-links" style="justify-content:center"><button type="button" id="lgForgot">שכחתי סיסמה</button></div>` : ''}`;
     $('#lgUser').focus();
+    const userList = async () => {
+      const r = await fetch('users-auth.json', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const users = await r.json();
+      return Array.isArray(users) ? users : [];
+    };
+    const byName = (users, un) => users.find((x) => String(x.username || '').toLowerCase() === un);
+    const loadMsg = () => (navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'טעינת רשימת המשתמשים נכשלה');
+    if (google) {
+      G.loadGis().catch(() => {}); // up front, so the click opens Google's window right away
+      // Who forgot the password gets in with the Google account of the same address. Only addresses in users-auth.json.
+      $('#lgForgot').addEventListener('click', () => { $('#lgErr').textContent = 'אין צורך בסיסמה: לחצו "כניסה עם Google" ובחרו את חשבון המייל שאיתו אתם נכנסים למערכת.'; });
+      $('#lgGoogle').addEventListener('click', async () => {
+        const btn = $('#lgGoogle'), err = (m) => { $('#lgErr').textContent = m; };
+        err(''); btn.disabled = true;
+        try {
+          const acc = await G.signIn($('#lgUser').value.trim());
+          let u;
+          try { u = byName(await userList(), acc.email); } catch (x) { acc.refuse(); throw new Error(loadMsg()); }
+          if (!acc.email || !u) { acc.refuse(); throw new Error('החשבון ' + acc.email + ' לא מורשה להיכנס למערכת. בחרו את החשבון של העבודה.'); }
+          acc.accept(acc.email);
+          localEnter(u);
+        } catch (x) { err(gErr(x)); btn.disabled = false; }
+      });
+    }
     $('#lgForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const err = (m) => { $('#lgErr').textContent = m; };
       err(''); $('#lgSubmit').disabled = true;
       const un = $('#lgUser').value.trim().toLowerCase(), pw = $('#lgPw').value;
       try {
-        const r = await fetch('users-auth.json', { cache: 'no-store' });
-        if (!r.ok) throw new Error('http ' + r.status);
-        const users = await r.json();
-        const cand = (Array.isArray(users) ? users : []).find((x) => String(x.username || '').toLowerCase() === un);
+        const cand = byName(await userList(), un);
         const u = cand && await pwMatches(cand, pw) ? cand : null;
         if (!u) { err('אימייל או סיסמה שגויים'); $('#lgSubmit').disabled = false; return; }
-        const key = un + '_' + BASE_KEY;
-        // Usernames used to be short names (e.g. "moti"); move that user's data to the email-based key.
-        const oldKey = un.split('@')[0] + '_' + BASE_KEY;
-        if (oldKey !== key && !localStorage.getItem(key) && localStorage.getItem(oldKey)) {
-          localStorage.setItem(key, localStorage.getItem(oldKey));
-          localStorage.removeItem(oldKey);
-        }
-        // Data saved in this browser before sign-in existed moves only to the admin (moti@femy.co.il), never to another user.
-        if (u.role === 'admin' && !localStorage.getItem(key) && localStorage.getItem(BASE_KEY)) {
-          localStorage.setItem(key, localStorage.getItem(BASE_KEY));
-          localStorage.setItem(BASE_KEY + '-before-login', localStorage.getItem(BASE_KEY));
-          localStorage.removeItem(BASE_KEY);
-        }
-        localStorage.setItem(SESSION_KEY, JSON.stringify({ username: un, name: u.name || un, role: u.role || 'user' }));
-        location.reload();
+        localEnter(u);
       } catch (x) {
-        err(navigator.onLine === false ? 'אין חיבור לאינטרנט' : 'טעינת רשימת המשתמשים נכשלה');
+        err(loadMsg());
         $('#lgSubmit').disabled = false;
       }
     });
+  }
+  // Opens the site for a user of users-auth.json whose password, or Google account, was checked.
+  function localEnter(u) {
+    const un = String(u.username).toLowerCase(), key = un + '_' + BASE_KEY;
+    // Usernames used to be short names (e.g. "moti"); move that user's data to the email-based key.
+    const oldKey = un.split('@')[0] + '_' + BASE_KEY;
+    if (oldKey !== key && !localStorage.getItem(key) && localStorage.getItem(oldKey)) {
+      localStorage.setItem(key, localStorage.getItem(oldKey));
+      localStorage.removeItem(oldKey);
+    }
+    // Data saved in this browser before sign-in existed moves only to the admin (moti@femy.co.il), never to another user.
+    if (u.role === 'admin' && !localStorage.getItem(key) && localStorage.getItem(BASE_KEY)) {
+      localStorage.setItem(key, localStorage.getItem(BASE_KEY));
+      localStorage.setItem(BASE_KEY + '-before-login', localStorage.getItem(BASE_KEY));
+      localStorage.removeItem(BASE_KEY);
+    }
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ username: un, name: u.name || un, role: u.role || 'user' }));
+    location.reload();
   }
   async function localSignOut() {
     if (!confirm('לצאת מהמערכת במכשיר הזה?')) return;

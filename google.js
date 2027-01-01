@@ -249,6 +249,32 @@
     return pending;
   }
 
+  // Sign-in to the site itself with Google (the sign-in page, for who forgot the password). Nobody is signed in yet, so
+  // nothing is stored here and the rest of the site is not told: the caller checks the email against the site's users,
+  // then accept(user) keeps the connection under that user, or refuse() drops it. The address comes from the connection
+  // server, which asks Google for it. Call it straight from a click.
+  function signIn(email) {
+    if (!persistent) return Promise.reject(new Error('הכניסה עם Google לא הוגדרה באתר'));
+    if (gisMissing()) return notReady();
+    return new Promise((resolve, reject) => {
+      google.accounts.oauth2.initCodeClient({
+        client_id: cfg.clientId, scope: SCOPES.join(' '), ux_mode: 'popup', include_granted_scopes: true, login_hint: email || undefined,
+        callback: (r) => {
+          if (!r || r.error || !r.code) { reject(new Error(r && r.error === 'access_denied' ? 'הכניסה לא אושרה בחלון של Google' : 'הכניסה עם Google נכשלה. נסו שוב')); return; }
+          post('/exchange', { code: r.code }).then((j) => resolve({
+            email: String(j.email || '').toLowerCase(),
+            accept(key) {
+              const one = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000, scope: j.scope, email: j.email || '', device: j.device };
+              localStorage.setItem(STORE + String(key).toLowerCase(), JSON.stringify(one));
+            },
+            refuse() { post('/forget', { device: j.device }).catch(() => {}); },
+          }), (e) => reject(e.code === 'no_refresh_token' ? new Error('עוד שלב אחד: לחצו שוב על "כניסה עם Google" ואשרו את כל ההרשאות') : e));
+        },
+        error_callback: (e) => reject(popupError(e)),
+      }).requestCode();
+    });
+  }
+
   // A one-hour token straight from Google's popup, without the connection server: for when the server cannot be
   // reached. The device stays connected to the server as before. Call it straight from a click.
   function direct() {
@@ -1465,7 +1491,7 @@
   }
 
   window.FemyGoogle = {
-    enabled, init, status, valid, silent, deviceKey, onChange, token, connect, direct, disconnect, forget,
+    enabled, init, status, valid, silent, deviceKey, onChange, token, connect, signIn, loadGis, direct, disconnect, forget,
     calendar: { events, create: createEvent, patch: patchEvent, remove: removeEvent, respond: respondEvent, get: getEvent },
     contacts: { search: contactSearch, off: () => peopleOff },
     zoom: { status: zoomStatus, create: zoomCreate, update: zoomUpdate, remove: zoomRemove, upcoming: zoomUpcoming },
