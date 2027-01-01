@@ -295,7 +295,9 @@
   // a model could sink into a slope that is not there. Under a model, and 10 meters around it, the land is flat at the
   // height of its middle, and joins the land around it over the next 40. A model with a measured height of its own
   // (land) uses that one, as long as it was not moved away from there.
-  let sites = [];  // { c, rot, w, d (half sizes, meters), h (the measured height, or null) }
+  // Two projects can share one plot, each with a measured height: inside the outline (ring) of the lower one the land
+  // is at its own height, and not at the height of its neighbour, which would cover its yards.
+  let sites = [];  // { c, rot, w, d (half sizes, meters), h (the measured height, or null), ring (its outline, or null) }
   const atLand = (m) => !!m.land && Math.hypot(...metersBetween(m.land.c, m.c)) < 5, landOf = (m) => atLand(m) ? m.land.h : null;
   let siteSig = '';
   const demUrl = () => 'flat://' + encodeURIComponent(siteSig) + '/{z}/{x}/{y}';
@@ -315,6 +317,16 @@
     })();
     heights.set(k, h); h.catch(() => heights.delete(k)); return h;
   }
+  // How far a point is from a closed outline; 0 inside it.
+  function gap(pts, x, y) {
+    let inside = false, d = Infinity;
+    pts.forEach(([ax, ay], k) => {
+      const [bx, by] = pts[(k + 1) % pts.length], ex = bx - ax, ey = by - ay;
+      if ((ay > y) !== (by > y) && x < ax + (y - ay) / ey * ex) inside = !inside;
+      const f = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1), 0, 1); d = Math.min(d, Math.hypot(ax + f * ex - x, ay + f * ey - y));
+    });
+    return inside ? 0 : d;
+  }
   async function flatTile(z, x, y, signal) {
     const buf = await demTile(z, x, y, signal), n = 2 ** z, px = 40075016.686 / n / 256 * Math.cos(rad(31.5));
     const here = sites.filter((s) => { const [sx, sy] = tileOf(s.c, z), far = (Math.hypot(s.w, s.d) + 50) / px / 256; return sx > x - far && sx < x + 1 + far && sy > y - far && sy < y + 1 + far; });
@@ -329,11 +341,20 @@
         a[o] = Math.floor(v / 256); a[o + 1] = Math.floor(v % 256); a[o + 2] = Math.floor((v % 1) * 256);
       }
     });
+    const shared = (s) => s.ring && here.some((q) => q.ring && q.h > s.h && Math.hypot(...metersBetween(q.c, s.c)) < Math.max(q.w, q.d));
+    here.filter(shared).sort((p, q) => q.h - p.h).forEach((s) => {
+      const m = px * 256 / W, pts = s.ring.map((c) => { const [tx, ty] = tileOf(c, z); return [(tx - x) * W, (ty - y) * W]; });
+      const reach = Math.min(1, 10 / m), lo = (k) => Math.max(0, Math.floor(Math.min(...pts.map((q) => q[k])) - 1)), hi = (k) => Math.min(W - 1, Math.ceil(Math.max(...pts.map((q) => q[k])) + 1));
+      for (let j = lo(1); j <= hi(1); j++) for (let i = lo(0); i <= hi(0); i++) {
+        const o = (j * W + i) * 4, v = 32768 + s.h; if (a[o] * 256 + a[o + 1] + a[o + 2] / 256 <= v || gap(pts, i + 0.5, j + 0.5) > reach) continue;
+        a[o] = Math.floor(v / 256); a[o + 1] = Math.floor(v % 256); a[o + 2] = Math.floor((v % 1) * 256);
+      }
+    });
     t.g.putImageData(t.d, 0, 0);
     return (await new Promise((res) => t.c.toBlob(res))).arrayBuffer();
   }
   function flatLand(list) {
-    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2, h: landOf(m) } : null; }).filter(Boolean);
+    const now = list.filter((p) => p.map.model && !p.map.model.hide).map((p) => { const m = p.map.model, v = models.get(modelKey(m)), k = m.s || 1; return v && v.size ? { c: m.c, rot: m.rot || 0, w: v.size[0] * k / 2, d: v.size[2] * k / 2, h: landOf(m), ring: atLand(m) && m.land.ring || null } : null; }).filter(Boolean);
     // A model out of view keeps its flat land, so going around the map does not load the heights again and again.
     sites.forEach((s) => { if (now.length < 6 && !now.some((q) => Math.hypot(...metersBetween(q.c, s.c)) < 200) && !edit) now.push(s); });
     const sig = now.map((s) => [s.c[0].toFixed(5), s.c[1].toFixed(5), Math.round(s.rot), Math.round(s.w), Math.round(s.d), s.h].join()).sort().join(';');
@@ -358,6 +379,13 @@
   }
   // The height of the land under a point, as the map shows it.
   const land = (c) => (map.getTerrain() && map.queryTerrainElevation(c)) || 0;
+  // A model with a measured height stands at it: its middle can be on the land of a lower neighbour.
+  // Without the shape of the land (in a walk) the land of the open project is the zero, and a neighbour keeps its step from it.
+  const landUnder = (m) => {
+    if (!atLand(m)) return land(m.c); if (map.getTerrain()) return m.land.h;
+    const p = active && proj(active), a = p && p.map && p.map.model;
+    return a && a !== m && atLand(a) && Math.hypot(...metersBetween(a.c, m.c)) < 150 ? m.land.h - a.land.h : 0;
+  };
   // Where a plan or a model lies, the buildings that stand there today are not drawn.
   let bldSig = '', bldT = null;
   function clearSite(list) {
@@ -807,7 +835,7 @@
           sky = skyLight(ren);
                     // The open floor covers what was drawn before it; the model is drawn after it, so its walls stand on the plan.
           sheet = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, depthFunc: t.AlwaysDepth, side: t.DoubleSide, toneMapped: false })); scene.add(sheet);
-          cap = { scene: new t.Scene(), of: null, mesh: new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, side: t.DoubleSide, toneMapped: false })) }; cap.scene.add(cap.mesh);
+          cap = { scene: new t.Scene(), of: null, mesh: new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, alphaTest: 0.01, side: t.DoubleSide, toneMapped: false })) }; cap.scene.add(cap.mesh);
           knife = new t.Plane(new t.Vector3(0, -1, 0), 0);
         }
         const view = new t.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
@@ -825,7 +853,7 @@
         };
         list.forEach(({ m, f, v, s }) => {
           // While a floor is set in its place it is drawn on the ground itself, where its handles are.
-          const g = land((m || f).c) - (f && edit ? f.alt || 0 : 0);
+          const g = (m ? landUnder(m) : land(f.c)) - (f && edit ? f.alt || 0 : 0);
           if (s) {
             sheet.material.map = s.tex; sheet.material.opacity = align ? 0.6 : 1; sheet.material.needsUpdate = true;
             sheet.scale.set(f.w, 1, f.w * f.ih / f.iw); put(f.c, g + onSlab(f, m, v), 1, f.rot, scene);
