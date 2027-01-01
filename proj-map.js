@@ -183,6 +183,8 @@
   let floor = '';             // the interior plan that is open, of the active project ('' = the building from outside)
   let kind = '';              // the kind of drawings whose list is open in the strip ('' = closed)
   let sheet = null;           // the drawing from Drive that lies on the model of the active project, or null
+  let whole = true;           // that drawing lies over the whole model, see-through (false = on its floor, with the model cut open)
+  let paper = 0.35;           // how much its white paper covers then
   let editAfter = '';         // the tab to open after the project is marked
   let pip = { level: '', big: false, shut: false }; // the small window of a walk: the floor it shows ('' = from outside)
   let trees = true; try { trees = localStorage.getItem('femy-map-trees') !== 'off'; } catch (e) { /* private window */ } // the trees of the models are shown (on this device)
@@ -207,7 +209,7 @@
   // A drawing from Drive that is open on the model, as a floor: its place is measured from the model, so it moves with it.
   function sheetFloor(p) {
     const m = p.map.model, o = sheet.on, k = m.s || 1;
-    return { id: 'sheet', name: sheet.name, sheet, img: 'drive:' + sheet.id, iw: o.box[2] * o.ratio, ih: o.box[3], w: o.w * k, rot: (m.rot || 0) + o.rot,
+    return { id: 'sheet', name: sheet.name, sheet, img: 'drive:' + sheet.id, iw: o.box[2] * o.ratio, ih: o.box[3], w: o.w * k, rot: (m.rot || 0) + o.rot, over: whole, site: sheet.kind === 'site',
       c: local(m.c, m.rot || 0, o.x * k, o.y * k), alt: (m.alt || 0) + o.h * k };
   }
   const modelKey = (m) => m.id + (m.z ? '|z' : '');
@@ -614,7 +616,7 @@
       info.set(s.id, {}); host.sheetInfo(s).then((i) => info.set(s.id, i), (e) => info.set(s.id, { err: (e && e.message) || 'שגיאה' })).then(bar);
     });
   }
-  // Lays a drawing on the model, cut open at its floor (null = takes it off). One whose reading failed is read again.
+  // Lays a drawing on the model: over all of it, or cut open at its floor (null = takes it off). One whose reading failed is read again.
   function laySheet(s) {
     sheet = s; floor = ''; if (s) { const k = floorKey({ img: 'drive:' + s.id }), v = sheets.get(k); if (v && v.err) sheets.delete(k); }
     if (s) kind = ''; drawPins(); overlays(); bar();
@@ -622,7 +624,7 @@
     // Comes over it, with the drawing the right way up.
     const b = new L.LngLatBounds(); corners(f).forEach((c) => b.extend(c));
     const cam = map.cameraForBounds(b, { padding: { top: 70, bottom: wide() ? 150 : 190, left: 30, right: 30 }, bearing: f.rot, maxZoom: 21 });
-    if (cam) map.easeTo({ center: cam.center, zoom: cam.zoom, bearing: f.rot, pitch: 30, duration: calm() ? 0 : 1200 });
+    if (cam) map.easeTo({ center: cam.center, zoom: cam.zoom, bearing: f.rot, pitch: f.over ? 0 : 30, duration: calm() ? 0 : 1200 });
   }
   // The strip of the project the map is at.
   function bar() {
@@ -642,14 +644,17 @@
         <button type="button" class="fm-b pri" data-f="open">לדף הפרויקט</button></div>
       ${fl.length ? `<div class="fm-fl" role="group" aria-label="תכניות פנים"><span>🏠 פנים:</span><button type="button" class="fm-ch${floorOf(p) ? '' : ' on'}" data-floor="">מבחוץ</button>${fl.map((f) => `<button type="button" class="fm-ch${f.id === floor ? ' on' : ''}" data-floor="${esc(f.id)}">${esc(f.name)}</button>`).join('')}</div>` : ''}
       ${dr.length ? `<div class="fm-fl" role="group" aria-label="תכניות מה-Drive"><span>תכניות:</span>${Object.keys(KINDS).filter((k) => dr.some((s) => s.kind === k)).map((k) => `<button type="button" class="fm-ch${k === kind ? ' on' : ''}" data-kind="${k}" aria-expanded="${k === kind}">${KINDS[k]} (${dr.filter((s) => s.kind === k).length})</button>`).join('')}${f && f.sheet ? `<button type="button" class="fm-link" data-lay="">✕ הסרת "${esc(f.name)}" מהמבנה</button>` : ''}</div>` : ''}
+      ${f && f.sheet ? `<div class="fm-fl" role="group" aria-label="תצוגת התכנית על המבנה"><span>תצוגה:</span><button type="button" class="fm-ch${whole ? ' on' : ''}" data-whole="1" aria-pressed="${whole}">מעל המודל</button><button type="button" class="fm-ch${whole ? '' : ' on'}" data-whole="" aria-pressed="${!whole}">חתך בקומה</button>${whole ? `<label class="fm-op" title="כמה הרקע הלבן של התכנית מכסה את המודל">רקע<input type="range" min="0" max="1" step="0.05" value="${paper}" data-paper></label>` : ''}</div>` : ''}
       ${lay && lay.busy ? '<div class="fm-note">טוען את התכנית מה-Drive...</div>' : lay && lay.err ? `<div class="fm-note bad">התכנית לא הונחה: ${esc(lay.err)}</div>` : ''}
       ${kind ? `<div class="fm-dr">${dr.filter((s) => s.kind === kind).map((s) => { const i = info.get(s.id) || {}; return `<div><span><b>${esc(s.name)}</b><small>${i.err ? `<span class="bad">${esc(i.err)}</span>` : i.name ? `<bdi>${esc(i.name)}</bdi> · ${esc(i.date)}` : 'בודק ב-Drive...'}</small></span>
         <button type="button" class="fm-b" data-view="${esc(s.id)}">פתיחה</button>${canLay(p, s) ? `<button type="button" class="fm-b tg${sheet === s ? ' on' : ''}" data-lay="${esc(s.id)}" aria-pressed="${sheet === s}">על המבנה</button>` : ''}</div>`; }).join('')}</div>` : ''}
       ${mo && mo.busy ? '<div class="fm-note">טוען את המודל...</div>' : mo && mo.err ? `<div class="fm-note bad">המודל לא נטען: ${esc(mo.err)} <button type="button" class="fm-link" data-f="retry">ניסיון נוסף</button></div>` : ''}`;
     el.hidden = false;
-    if (el.contains(document.activeElement) && document.activeElement.matches('[data-op]')) return; // its slider is being moved
+    if (el.contains(document.activeElement) && document.activeElement.matches('[data-op], [data-paper]')) return; // its slider is being moved
     if (el._html === html) return; const was = el.querySelector('.fm-dr'), y = was ? was.scrollTop : 0;
     el._html = html; el.innerHTML = html; const now = el.querySelector('.fm-dr'); if (now) now.scrollTop = y;
+    const veil = el.querySelector('[data-paper]');
+    if (veil) { veil.addEventListener('input', () => { paper = Number(veil.value); map.triggerRepaint(); }); veil.addEventListener('change', () => veil.blur()); }
     const op = el.querySelector('[data-op]');
     if (op) { op.addEventListener('input', () => { m.plan.op = Number(op.value); overlays(); }); op.addEventListener('change', () => { host.save(); op.blur(); }); }
   }
@@ -869,7 +874,7 @@
   }
   const CUT = 1.2; // meters above an open floor, where the model is cut so that its rooms are seen from above
   function modelLayer() {
-    let ren = null, scene = null, cam = null, sheet = null, knife = null, sky = null, cap = null;
+    let ren = null, scene = null, cam = null, sheet = null, veil = null, knife = null, sky = null, cap = null;
     return {
       id: 'models', type: 'custom', renderingMode: '3d',
       render(gl, args) {
@@ -885,6 +890,13 @@
           sky = skyLight(ren);
                     // The open floor covers what was drawn before it; the model is drawn after it, so its walls stand on the plan.
           sheet = new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, depthFunc: t.AlwaysDepth, side: t.DoubleSide, toneMapped: false })); scene.add(sheet);
+          // A drawing over the whole model: its lines stay, and its white paper lets the model be seen through it.
+          // A thin line comes out of the texture mixed with the white around it: its own colour is taken back out of the mix.
+          veil = { scene: new t.Scene(), paper: { value: 0 }, mesh: new t.Mesh(sheet.geometry, sheet.material.clone()) }; veil.scene.add(veil.mesh);
+          veil.mesh.material.onBeforeCompile = (x) => {
+            x.uniforms.paper = veil.paper;
+            x.fragmentShader = 'uniform float paper;\n' + x.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n float far = max(1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), 0.001), ink = smoothstep(0.04, 0.4, far); diffuseColor.rgb = mix(vec3(1.0), 1.0 - (1.0 - diffuseColor.rgb) / far, ink); diffuseColor.a *= mix(paper, 1.0, ink);');
+          };
           cap = { scene: new t.Scene(), of: null, mesh: new t.Mesh(new t.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new t.MeshBasicMaterial({ transparent: true, alphaTest: 0.01, side: t.DoubleSide, toneMapped: false })) }; cap.scene.add(cap.mesh);
           knife = new t.Plane(new t.Vector3(0, -1, 0), 0);
         }
@@ -904,12 +916,13 @@
         list.forEach(({ m, f, v, s }) => {
           // While a floor is set in its place it is drawn on the ground itself, where its handles are.
           const g = (m ? landUnder(m) : land(f.c)) - (f && edit ? f.alt || 0 : 0);
-          if (s) {
+          const over = f && f.over && v && !walk;
+          if (s && !over) {
             sheet.material.map = s.tex; sheet.material.opacity = align ? 0.6 : 1; sheet.material.needsUpdate = true;
             sheet.scale.set(f.w, 1, f.w * f.ih / f.iw); put(f.c, g + onSlab(f, m, v), 1, f.rot, scene);
           }
           if (!v) return;
-          const cut = f && !walk;
+          const cut = f && !walk && !over;
           if (cut) knife.constant = (onSlab(f, m, v) + CUT - (m.alt || 0)) / (m.s || 1);
           ren.clippingPlanes = cut ? [knife] : [];
           // MapLibre draws into a part of the depth range. The shadows need all of it.
@@ -925,6 +938,11 @@
             const q = section(v, knife.constant), o = cap.mesh;
             if (cap.of !== q) { cap.of = q; if (o.material.map) o.material.map.dispose(); o.material.map = new t.Texture(q.el); o.material.map.colorSpace = t.SRGBColorSpace; o.material.map.anisotropy = 8; o.material.map.needsUpdate = true; o.material.needsUpdate = true; }
             o.position.y = q.y; o.scale.set(q.w, 1, q.d); put(m.c, g + (m.alt || 0), m.s || 1, m.rot, cap.scene);
+          }
+          // At the height of the roof, where it meets the outline of the building. A drawing of the yard stays at the yard.
+          if (s && over) {
+            const q = veil.mesh, x = q.material; if (x.map !== s.tex) { x.map = s.tex; x.needsUpdate = true; } veil.paper.value = paper;
+            q.scale.set(f.w, 1, f.w * f.ih / f.iw); put(f.c, g + (f.site ? f.alt : Math.max(f.alt, (m.alt || 0) + core(v).max.y * (m.s || 1))), 1, f.rot, veil.scene);
           }
         });
         if (walk) takePictures(ren, gl);
@@ -1497,6 +1515,7 @@
     if (d.kind && p) { kind = kind === d.kind ? '' : d.kind; if (kind) readInfo(p); bar(); return; }
     if (d.view && p) { const s = host.sheets(p.id).find((x) => x.id === d.view), i = info.get(d.view) || {}; if (s) host.openSheet(s, i); return; }
     if (d.lay !== undefined && p) { const s = d.lay && host.sheets(p.id).find((x) => x.id === d.lay); laySheet(s && s !== sheet ? s : null); return; }
+    if (d.whole !== undefined) { whole = !!d.whole; overlays(); bar(); return; }
     if (d.level !== undefined) { pip.level = d.level; drawPip(); return; }
     if (d.tab && edit) { stopAlign(); edit.tab = d.tab; if (d.tab === 'inner') pickFloor(proj(edit.pid)); else floor = ''; drawPins(); editPanel(); overlays(); return; }
     if (d.show && p) { const o = p.map[d.show]; if (o.hide) delete o.hide; else o.hide = true; host.save(); bar(); overlays(); return; }
