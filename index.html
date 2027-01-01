@@ -2544,6 +2544,8 @@ html.fm-lock { overflow: hidden; }
 .fm-name { display: flex; flex-direction: column; line-height: 1.3; } .fm-name small { color: var(--muted); font-size: 12px; }
 .fm-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fm-op { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .fm-op input { width: 80px; }
+.fm-dr { display: flex; flex-direction: column; max-height: min(34vh, 300px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
+.fm-dr > div { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--border); } .fm-dr > div > span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.35; } .fm-dr small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } .fm-dr .bad { color: var(--red); }
 .fm-note { font-size: 12.5px; color: var(--muted); } .fm-note.bad, .fm-edit .bad { color: var(--red); }
 .fm-edit { position: absolute; top: 54px; inset-inline-start: calc(10px + var(--sd, 0px)); z-index: 4; width: 290px; max-width: calc(100% - 20px); max-height: calc(100% - 96px); overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 6px 24px rgba(16,24,40,.28); font-size: 13.5px; }
 .fm-edit > * { flex-shrink: 0; }
@@ -5733,7 +5735,42 @@ html.fm-lock { overflow: hidden; }
     status: (p) => byId(PROJECT_STATUS, p.status) || { label: 'ללא סטטוס', color: 'gray' },
     open: (id) => goProject(id), layers: () => layerSync(), photo: (id) => photoGet(id),
     pickPlan: pmapPickPlan, pickModel: pmapPickModel, modelFile: pmapModelFile,
+    sheets: pmapSheets, sheetInfo: pmapSheetInfo, sheetImage: pmapSheetImage,
+    openSheet: (s, i) => openFilePreview(i.file || { id: s.id, name: s.name + '.pdf', mimeType: 'application/pdf' }, null, null),
   });
+  // The drawings of each project, by their Drive ids (mapSheets in drive-projects.json). The files stay in Drive: each is
+  // read with the Google account of the person who looks, and is never saved here or in the shared data.
+  let mapSheets = null;
+  function pmapSheets(pid) {
+    if (!mapSheets) {
+      mapSheets = [];
+      fetch('projects/drive-projects.json', { cache: 'no-cache' }).then((r) => r.json()).then((d) => { mapSheets = d.mapSheets || []; if (window.FemyMap.isFull()) window.FemyMap.show(); }).catch((e) => { console.warn('map sheets', e); setTimeout(() => { mapSheets = null; }, 20000); });
+    }
+    return (mapSheets.find((x) => x.id === pid) || { sheets: [] }).sheets;
+  }
+  const sheetErr = (e) => new Error(e && (e.status === 404 || e.status === 403) ? 'אין לחשבון ה-Google שלך הרשאה לקובץ הזה' : gErr(e));
+  const sheetGoogle = () => { if (!(GOOGLE && G.valid() && G.drive)) throw new Error('צריך לחבר את חשבון ה-Google'); };
+  async function pmapSheetInfo(s) {
+    sheetGoogle();
+    let f; try { f = await G.drive.meta(s.id, 'id,name,mimeType,size,modifiedTime,webViewLink,iconLink,trashed'); } catch (e) { throw sheetErr(e); }
+    if (f.trashed) throw new Error('הקובץ נמצא בסל המחזור של Drive');
+    return { name: f.name, date: fmtDate(f.modifiedTime.slice(0, 10)), file: f };
+  }
+  // The part of the drawing that lies on the building, as a picture in the memory of this page only.
+  async function pmapSheetImage(s, max) {
+    sheetGoogle();
+    let buf; try { buf = await G.drive.readBuffer(s.id); } catch (e) { throw sheetErr(e); }
+    const doc = await (await loadPdfjs()).getDocument({ data: buf, isEvalSupported: false }).promise;
+    try {
+      const page = await doc.getPage(1), v = page.getViewport({ scale: 1 }), [x, y, w, h] = s.on.box;
+      // Another page size means that the file was replaced, and its place on the building is not known any more.
+      if (Math.abs(v.width / v.height / s.on.ratio - 1) > 0.01) throw new Error('הגיליון הוחלף בגודל אחר, וצריך ליישר אותו מחדש. אפשר לפתוח אותו לבד');
+      const k = max / Math.max(w * v.width, h * v.height), c = document.createElement('canvas');
+      c.width = Math.round(w * v.width * k); c.height = Math.round(h * v.height * k);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: page.getViewport({ scale: k, offsetX: -x * v.width * k, offsetY: -y * v.height * k }), background: '#fff' }).promise;
+      return URL.createObjectURL(await new Promise((r) => c.toBlob(r)));
+    } finally { doc.destroy(); }
+  }
   // Opens the map over the page; id: at this project, tab: with this part of it open for editing.
   function pmapOpen(id, tab) { window.FemyMap.show(id, tab); smoothIn(window.FemyMap.el(), true); }
   // Choosing a file: from the device, or from the project's Drive folder -> { file } or { drive: f }, or null.
@@ -9341,7 +9378,7 @@ html.fm-lock { overflow: hidden; }
     vt.finished.catch((e) => { console.warn('page', e); }).then(end);
   }
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !window.FemyMap || !window.FemyMap.isFull() || tbub || cbub || $('#modalBg').classList.contains('show') || $('#aiPanel').contains(e.target)) return;
+    if (e.key !== 'Escape' || !window.FemyMap || !window.FemyMap.isFull() || tbub || cbub || $('#filePreview.show') || $('#modalBg').classList.contains('show') || $('#aiPanel').contains(e.target)) return;
     window.FemyMap.exitFull();
   });
   // Before the other Escape handlers, so one press closes only the top window.
